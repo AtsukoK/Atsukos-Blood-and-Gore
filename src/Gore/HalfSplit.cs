@@ -1,0 +1,197 @@
+using System.Collections.Generic;
+using EFT;
+using UnityEngine;
+
+namespace Atsuko.Gore
+{
+    // 1.0.40 (user: "why can't the top stay as the ragdoll?"): cut in half WITHOUT freezing the upper body into a solid piece.
+    //  - the ragdoll joint(s) that tie the upper body (Spine1 and down from it) to the pelvis are handed to an unseen loose rigidbody
+    //    (no gravity, no collider, tiny mass) instead of the pelvis: the joint object stays (the game keeps lists of its joints: a
+    //    destroyed one would break its clean-up, as the destroyed helmet did in 1.0.34), but nothing holds the halves together now;
+    //  - every skin on the body is split at the waist where its weights change over (ragged by noise): each vertex goes wholly to its
+    //    side's bones (no skin stretched across the gap), the triangles across it are dropped; both halves stay skinned, so both bend;
+    //  - a torn stump on each side (on the pelvis and on Spine1), blood, a push on the upper half away from the blast.
+    internal static partial class Cutter
+    {
+        sealed class JointAnchor : MonoBehaviour
+        {
+            public Joint J; public Transform Body; float next;
+            void Update()
+            {
+                if (Time.time < next) return;
+                next = Time.time + 2f;
+                if (J == null || Body == null || !Body.gameObject.activeInHierarchy) Destroy(gameObject);
+            }
+        }
+
+        // the first bone above the pelvis (towards the head) that is a ragdoll part (has a rigidbody): bones between it and the pelvis
+        // move with the pelvis, so the split must be there (else the skin of those bones would stretch to the flying half)
+        internal static Transform UpperRoot(Player p, Transform s1)
+        {
+            var pelvis = s1 != null ? s1.parent : null;
+            var head = p.PlayerBones?.Head?.Original;
+            if (pelvis == null || head == null) return null;
+            var chain = new List<Transform>();
+            for (var t = head; t != null && t != pelvis; t = t.parent) chain.Add(t);
+            for (int i = chain.Count - 1; i >= 0; i--)
+            {
+                if (!chain[i].name.StartsWith("Base Human")) continue;
+                var rb = chain[i].GetComponent<Rigidbody>();
+                if (rb != null) return chain[i];
+            }
+            return null;
+        }
+
+        internal static bool RagdollReady(Player p, Transform s1)
+        {
+            var root = UpperRoot(p, s1);
+            if (root == null) return false;
+            var upper = new HashSet<Transform>(root.GetComponentsInChildren<Transform>(true));
+            foreach (var j in ((Component)p).GetComponentsInChildren<Joint>(true))
+            {
+                if (j == null || j.connectedBody == null) continue;
+                if (upper.Contains(j.transform) != upper.Contains(j.connectedBody.transform)) return true;
+            }
+            return false;
+        }
+
+        internal static bool SplitHalf(Player p, Transform s1, Transform s2, Vector3 away, float push)
+        {
+            var b = Get(p);
+            var root = UpperRoot(p, s1);
+            if (root == null) { Plugin.Log.LogInfo("[Gore] cut in half: no ragdoll part above the pelvis"); return false; }
+            var pelvis = root.parent;   // what the stump hangs on (moves with the pelvis part)
+            Plugin.Log.LogInfo($"[Gore] cut in half: split above {pelvis.name} at {root.name}");
+            s1 = root;
+            var upper = new HashSet<Transform>(root.GetComponentsInChildren<Transform>(true));
+            var body = ((Component)p).transform;
+
+            // 1. the joints across the waist go to loose anchors
+            int freed = 0;
+            foreach (var j in ((Component)p).GetComponentsInChildren<Joint>(true))
+            {
+                if (j == null || j.connectedBody == null) continue;
+                bool a = upper.Contains(j.transform), c = upper.Contains(j.connectedBody.transform);
+                if (a == c) continue;
+                var go = new GameObject("Gore joint anchor");
+                go.transform.position = j.transform.TransformPoint(j.anchor);
+                go.transform.rotation = j.transform.rotation;
+                var rb = go.AddComponent<Rigidbody>();
+                rb.mass = 0.01f; rb.useGravity = false; rb.drag = 0f; rb.angularDrag = 0.05f;
+                rb.velocity = j.connectedBody.velocity;
+                var an = go.AddComponent<JointAnchor>(); an.J = j; an.Body = body;
+                j.autoConfigureConnectedAnchor = true;
+                j.connectedBody = rb;
+                freed++;
+            }
+            if (freed == 0) { Plugin.Log.LogInfo("[Gore] cut in half: no ragdoll joint across the waist"); return false; }
+
+            // 2. the skins split at the waist
+            float seed = Random.Range(1f, 90f);
+            var upEdge = new List<Vector3>(); var lowEdge = new List<Vector3>();
+            var skinsAll = Skins(p);
+            foreach (var s in body.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                if (s != null && !skinsAll.Contains(s) && !Ours(s.transform) && !s.name.Contains("(gore")) skinsAll.Add(s);
+            int split = 0, dropped = 0;
+            foreach (var s in skinsAll)
+            {
+                var m = Own(b, s);
+                if (m == null) continue;
+                var bones = s.bones; var bw = m.boneWeights;
+                if (bones == null || bw == null || bw.Length != m.vertexCount) continue;
+                var up = new bool[bones.Length]; int nu = 0;
+                int s1i = -1, pi = -1;
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    if (bones[i] == null) continue;
+                    if (upper.Contains(bones[i])) { up[i] = true; nu++; }
+                    if (bones[i] == s1) s1i = i; else if (bones[i] == pelvis) pi = i;
+                }
+                if (nu == 0 || nu == bones.Length) continue;
+                Vector3[] wv; try { wv = Baked(s); } catch { continue; }
+                if (wv.Length != bw.Length) continue;
+                bool shown = Shown(s);
+                var side = new bool[bw.Length]; bool anyUp = false, anyLow = false;
+                for (int i = 0; i < bw.Length; i++)
+                {
+                    var w = bw[i];
+                    float u = (up[w.boneIndex0] ? w.weight0 : 0) + (up[w.boneIndex1] ? w.weight1 : 0) + (up[w.boneIndex2] ? w.weight2 : 0) + (up[w.boneIndex3] ? w.weight3 : 0);
+                    float tot = w.weight0 + w.weight1 + w.weight2 + w.weight3;
+                    if (tot > 1e-5f) u /= tot;
+                    float nz = 0f;
+                    if (u > 0.02f && u < 0.98f) nz = (Mathf.PerlinNoise(wv[i].x * 9f + seed, wv[i].z * 9f + wv[i].y * 4f) - 0.5f) * 0.5f;
+                    side[i] = u + nz > 0.5f;
+                    if (side[i]) anyUp = true; else anyLow = true;
+                    // wholly to its own side's bones
+                    float k0 = up[w.boneIndex0] == side[i] ? w.weight0 : 0f, k1 = up[w.boneIndex1] == side[i] ? w.weight1 : 0f;
+                    float k2 = up[w.boneIndex2] == side[i] ? w.weight2 : 0f, k3 = up[w.boneIndex3] == side[i] ? w.weight3 : 0f;
+                    float sum = k0 + k1 + k2 + k3;
+                    if (sum > 1e-5f) { w.weight0 = k0 / sum; w.weight1 = k1 / sum; w.weight2 = k2 / sum; w.weight3 = k3 / sum; }
+                    else
+                    {
+                        int to = side[i] ? s1i : pi;
+                        if (to >= 0) { w.boneIndex0 = to; w.weight0 = 1f; w.weight1 = w.weight2 = w.weight3 = 0f; }
+                    }
+                    bw[i] = w;
+                }
+                if (!anyUp || !anyLow) continue;
+                for (int sm = 0; sm < m.subMeshCount; sm++)
+                {
+                    var tri = m.GetTriangles(sm);
+                    var keep = new List<int>(tri.Length);
+                    for (int t = 0; t + 2 < tri.Length; t += 3)
+                    {
+                        int a = tri[t], bb = tri[t + 1], c = tri[t + 2];
+                        if (side[a] == side[bb] && side[bb] == side[c]) { keep.Add(a); keep.Add(bb); keep.Add(c); continue; }
+                        dropped++;
+                        if (shown)
+                            for (int q = 0; q < 3; q++) { int v = tri[t + q]; (side[v] ? upEdge : lowEdge).Add(wv[v]); }
+                    }
+                    m.SetTriangles(keep, sm);
+                }
+                GoreMesh.SetWeights(m, bw);   // 1.0.54: keeps the skin layout (was m.boneWeights = bw: always 4 bones per vertex)
+                s.updateWhenOffscreen = true;   // the halves may lie apart: never culled by the old bounds
+                split++;
+            }
+            if (split == 0) { Plugin.Log.LogInfo("[Gore] cut in half: no skin to split (the joints are loose anyway)"); }
+            b.Halved = true;
+
+            // 3. the torn ends
+            var hd = p.PlayerBones?.Head?.Original;
+            Vector3 ax = hd != null ? hd.position - pelvis.position : root.position - pelvis.position; ax = ax.sqrMagnitude > 1e-6f ? ax.normalized : Vector3.up;
+            Vector3 C = Vector3.zero; int nc = 0;
+            foreach (var v in lowEdge) { C += v; nc++; }
+            foreach (var v in upEdge) { C += v; nc++; }
+            C = nc > 0 ? C / nc : s1.position;
+            float rs = 0f; foreach (var v in lowEdge) { var d = v - C; rs += (d - ax * Vector3.Dot(d, ax)).magnitude; }
+            float r0 = lowEdge.Count > 0 ? Mathf.Clamp(rs / lowEdge.Count, 0.07f, 0.24f) : 0.14f;
+            float rad = r0;
+            try
+            {
+                if (lowEdge.Count >= 6) { var st = Stump.Build("Gore stump", pelvis, lowEdge, C, ax, r0, seed, out rad); b.Made.Add(st); }
+                if (upEdge.Count >= 6) { var st2 = Stump.Build("Gore cut face", s1, upEdge, C, -ax, r0, seed + 11f, out _); b.Made.Add(st2); }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] cut in half stumps: " + e.Message); }
+            Blood.Wound(p, pelvis, C, ax, rad, true);
+            Blood.Wound(p, s1, C, -ax, rad, true);
+            Blood.Gush(pelvis, C, ax, 1.4f);
+            Blood.Gush(s1, C, -ax, 1.2f);
+
+            // 4. the upper half thrown
+            Ragdolls.WakeBody(p);
+            int pushed = 0;
+            Vector3 vel = (away + Vector3.up * 0.5f).normalized * push;
+            foreach (var rb in ((Component)p).GetComponentsInChildren<Rigidbody>(true))
+            {
+                if (rb == null || rb.isKinematic || !upper.Contains(rb.transform)) continue;
+                rb.velocity += vel;
+                rb.angularVelocity += Random.insideUnitSphere * 3f;
+                pushed++;
+            }
+            foreach (var rb in ((Component)p).GetComponentsInChildren<Rigidbody>(true))
+                if (rb != null && !rb.isKinematic && !upper.Contains(rb.transform) && rb.GetComponent<JointAnchor>() == null) rb.velocity += -away * push * 0.25f;
+            Plugin.Log.LogInfo($"[Gore] ragdoll cut in half: joints freed {freed}, skins split {split}, triangles out {dropped}, edges {lowEdge.Count}/{upEdge.Count}, radius {rad:0.000}, upper parts pushed {pushed}");
+            return true;
+        }
+    }
+}

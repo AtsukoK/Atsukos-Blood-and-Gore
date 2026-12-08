@@ -1,0 +1,701 @@
+using System;
+using System.Collections.Generic;
+using DeferredDecals;
+using HarmonyLib;
+using Systems.Effects;
+using UnityEngine;
+using ManagedMesh = DeferredDecals.DeferredDecalRenderer.ManagedMesh;
+
+namespace Atsuko.BloodFlow
+{
+    // One kind of world blood: its own copy of the game's blood decal material and its own decal mesh, registered with the game's
+    // DeferredDecalRenderer (its static decals: every material in _meshesDict is drawn, box by box, in the G-buffer, both eyes).
+    // Each decal is a box of 24 vertices; a slot can be written again (a pool growing, a run lengthening).
+    internal sealed class Kind
+    {
+        public string Name;
+        // split into chunks of World.Chunk decals, each its own material copy + mesh: a change sends only its chunk to the GPU
+        public Material[] Mats;
+        public ManagedMesh[] Meshes;
+        public bool[] ChunkDirty;
+        public int Cap, Next, Live, ChunkSize = World.Chunk;
+        public int[] Owner;
+        public bool Dirty;
+        public float UploadEvery, NextUpload;
+        public Texture Own;
+        public int OwnRows, OwnCols, GameRows, GameCols;
+        public string MainProp;
+        public readonly List<KeyValuePair<string, Texture>> Original = new List<KeyValuePair<string, Texture>>();
+        public bool UsingOwn, PreferGame;
+        public bool Grid;     // 0.14.0 stamp atlas: tile = one cell of an 8 x 8 grid, square, its +v along the box's forward (no stretched rows)
+        public Vector2 MainScale = Vector2.one, MainOffset;
+        public List<Vector4>[] Uv3, Uv4, Uv5;     // own-shader kinds: more per-decal data, set on the mesh after the game's own channels
+        public int Rows => UsingOwn ? OwnRows : GameRows;
+        public int Cols => UsingOwn ? OwnCols : GameCols;
+    }
+
+    internal static class World
+    {
+        internal static Kind Stains, Drops, Pools, Runs, Spatter, Smears, Flows, Needles, Streaks, Puddles, Splats, Wounds, Flesh;
+        internal static Kind CutEdges;
+        // 1.0.29: the torn edge's band width (Gore setting "Torn edge width", live)
+        // 1.0.31 (Gore wound mode Paint then cut): painted flesh wounds stop at torn muscle (no painted ribs / gut / bone: the real cut
+        // shows those); a global the flesh shader reads (0 = no cap)
+        internal static void PaintCap()
+        {
+            float cap = Atsuko.Gore.Plugin.PaintFirst && Atsuko.Gore.Plugin.PaintMaxLevel != null ? Atsuko.Gore.Plugin.PaintMaxLevel.Value : 0f;
+            Shader.SetGlobalFloat("_BFMaxLevel", cap);
+        }
+
+        internal static void EdgeWidth()
+        {
+            if (CutEdges == null) return;
+            float w = Atsuko.Gore.Plugin.CutEdgeWidth != null ? Atsuko.Gore.Plugin.CutEdgeWidth.Value : 2f;
+            foreach (var m in CutEdges.Mats) if (m != null) m.SetFloat("_Edge", w);
+        }    // 1.0.27: the painted torn edge + blood round Gore's cut-mode openings (CutEdge.cs)
+        internal static Kind Stamped;     // 0.14.6: the splat sheets drawn by our own decal shader (Shaders/BloodStamp.shader): they spread and dry
+        // shaders from Atsuko.BloodFlow.bundle (built with Unity 2022.3.43f1, unity/BloodFlowAssets): one decal per run / pool / drop,
+        // shape and growth worked out on the GPU
+        internal static Shader RunShader, PoolShader, SplatShader, WoundShader, FleshShader, StampShader, CutEdgeShader;
+        internal static Texture2D GutTex, MuscleTex, RibTex, LungTex;   // the flesh shader's pictures (Textures/Flesh*.png in the bundle)
+        internal static Texture2D StampAtlas;     // 0.14.0: the splat sheets (Textures/StampAtlas.png): 4 groups of 16 cells, see World.Stamp
+        internal static Texture2D DripAtlas;      // 0.14.23: wall splats with painted drips (Textures/DripAtlas.png, 4 x 4), see World.Stamp
+        internal static Texture2D ImpactAtlas;    // 0.14.6: what a landing drop leaves (Textures/ImpactAtlas.png): 32 round + 32 angled, see World.Stamp
+        internal static Texture2D SplatAtlas;     // the splat outlines (distance field), Textures/SplatAtlas.png in the bundle
+        static readonly int timeId = Shader.PropertyToID("_BloodFlowTime");
+        static readonly List<Kind> all = new List<Kind>();
+        static readonly Dictionary<Material, Color> gameColors = new Dictionary<Material, Color>();
+        static DeferredDecalRenderer R;
+        static Dictionary<Material, ManagedMesh> meshes;
+        static Dictionary<Camera, DeferredDecalRenderer.CameraData> cams;
+        static readonly Vector3[] verts = new Vector3[24];
+        static int ids = 1;
+        internal const int Chunk = 256;
+        static float nextCheck;
+
+        static readonly AccessTools.FieldRef<DeferredDecalRenderer, Dictionary<Material, ManagedMesh>> meshesRef =
+            AccessTools.FieldRefAccess<DeferredDecalRenderer, Dictionary<Material, ManagedMesh>>("_meshesDict");
+        static readonly AccessTools.FieldRef<DeferredDecalRenderer, Dictionary<Camera, DeferredDecalRenderer.CameraData>> camsRef =
+            AccessTools.FieldRefAccess<DeferredDecalRenderer, Dictionary<Camera, DeferredDecalRenderer.CameraData>>("_cameras");
+
+        internal static bool Ready => R != null && Stains != null;
+        internal static int NewId() => ids++;
+
+        internal static bool Init(Effects fx)
+        {
+            Clear();
+            R = fx.DeferredDecals;
+            if (R == null) { Plugin.Log.LogWarning("[BloodFlow] the game has no deferred decals here - no world blood"); return false; }
+            meshes = meshesRef(R);
+            cams = camsRef(R);
+            var env = R._environmentBlood;
+            var bleed = R._bleedingDecal != null && R._bleedingDecal.DecalMaterial != null ? R._bleedingDecal : env;
+            if (env == null || env.DecalMaterial == null) { Plugin.Log.LogWarning("[BloodFlow] the game has no blood decal material - no world blood"); R = null; return false; }
+            Describe("environment blood", env.DecalMaterial);
+            // 0.14.12 (user screenshot: bright orange-red splats among ours): the game's own wall blood is tinted pure red (_Color 1, 0, 0);
+            // the game still puts it behind hits on living targets, so it is darkened towards this mod's blood (runtime only, not saved)
+            if (Plugin.DarkenGameBlood.Value)
+                foreach (var gm in new[] { env.DecalMaterial, bleed.DecalMaterial })
+                    if (gm != null && gm.HasProperty("_Color")) { if (!gameColors.ContainsKey(gm)) gameColors[gm] = gm.GetColor("_Color"); gm.SetColor("_Color", new Color(0.42f, 0.03f, 0.02f, gameColors[gm].a)); }
+            if (bleed != env) Describe("bleeding", bleed.DecalMaterial);
+            Tex.MakeWorld(MainTexture(env.DecalMaterial, out _));
+
+            int cap = Plugin.MaxStains.Value;
+            Stains = MakeKind("stains", env, Tex.Stain, Tex.StainRows, 2, cap, 0.03f);
+            Drops = MakeKind("drops", bleed, Tex.Drop, Tex.DropRows, 4, cap, 0.1f);
+            Pools = MakeKind("pools", bleed, Tex.Pool, Tex.PoolRows, 2, 128, 0.2f);
+            bool streaks = RunShader != null && Plugin.ShaderRuns.Value;
+            bool own = Plugin.ShaderRuns.Value;
+            Runs = MakeKind("runs", bleed, Tex.Run, Tex.RunRows, 2, streaks ? 256 : 2048, 0.05f);
+            // the splat sheets copy the drip material: copies of HollywoodFX's wall material draw none of this mod's pictures (0.3.7)
+            bool stamps = Plugin.OwnStamps.Value && StampAtlas != null;
+            Spatter = stamps ? MakeKind("spatter", bleed, StampAtlas, 8, 8, 1024, 0.03f) : MakeKind("spatter", env, Tex.Spatter, Tex.SpatterRows, 2, 512, 0.03f);
+            Spatter.Grid = stamps;
+            if (stamps && StampShader != null && Plugin.SpreadingSplats.Value)
+            {
+                Stamped = MakeOwn("stamps", StampShader, 8192, 0.03f);   // 0.14.15: 3072 -> 8192, split in two (Stamp)
+                foreach (var m in Stamped.Mats) { m.SetTexture("_StampAtlas", StampAtlas); if (ImpactAtlas != null) m.SetTexture("_ImpactAtlas", ImpactAtlas); if (DripAtlas != null) m.SetTexture("_DripAtlas", DripAtlas); }
+            }
+            Smears = MakeKind("smears", bleed, Tex.Blob, Tex.BlobRows, 2, 256, 0.15f);
+            Needles = MakeKind("needles", bleed, Tex.Needle, Tex.NeedleRows, 2, 1024, 0.03f);
+            if (streaks) Streaks = MakeOwn("streaks", RunShader, 2048, 0.05f);
+            if (own && PoolShader != null) Puddles = MakeOwn("puddles", PoolShader, 256, 0.1f);
+            if (own && SplatShader != null && SplatAtlas != null) { Splats = MakeOwn("splats", SplatShader, 10240, 0.03f); foreach (var m in Splats.Mats) m.SetTexture("_SplatAtlas", SplatAtlas); }
+            // wounds move with their bodies every frame: small chunks so a moving body sends little to the GPU
+            if (WoundShader != null && Plugin.WetWounds.Value) Wounds = MakeOwn("wounds", WoundShader, 192, 0f, 32);
+            if (FleshShader != null && Plugin.FleshWounds.Value) {
+                Flesh = MakeOwn("flesh", FleshShader, 384, 0f, 32);
+                foreach (var m in Flesh.Mats)
+                {
+                    if (GutTex != null) m.SetTexture("_GutTex", GutTex);
+                    if (MuscleTex != null) { m.SetTexture("_MuscleTex", MuscleTex); m.SetFloat("_MuscleOn", 1f); }
+                    if (RibTex != null) { m.SetTexture("_RibTex", RibTex); m.SetFloat("_RibsOn", 1f); }
+                    if (LungTex != null) { m.SetTexture("_LungTex", LungTex); m.SetFloat("_LungOn", 1f); }
+                }
+            }
+            if (CutEdgeShader != null) CutEdges = MakeOwn("cutedges", CutEdgeShader, 96, 0f, 32);
+            EdgeWidth();
+            PaintCap();
+            Flows = MakeKind("flows", bleed, Tex.Blob, Tex.BlobRows, 2, 1500, 0.07f);
+            // drops: this mod's own (the user's choice, 2026-12-03); runs / needles copy the drip material: copies of HollywoodFX's wall
+            // material drew none of this mod's pictures (0.3.7 chart: nothing on the wall)
+            Stains.PreferGame = true;
+            Spatter.PreferGame = !Spatter.Grid;
+            ApplyShapes();
+            Plugin.Log.LogInfo($"[BloodFlow] HollywoodFX {(Hfx ? "found" : "not found")}: stains / spatter use {(Stains.UsingOwn ? "this mod's pictures" : "the game's (HollywoodFX's) pictures")}; spatter {(Spatter.Grid && Spatter.UsingOwn ? "this mod's splat sheets" : Spatter.UsingOwn ? "this mod's pictures" : "the game's pictures")}");
+            Dirty();
+            Plugin.Log.LogInfo($"[BloodFlow] world blood ready (stains / drops {cap} each, pools 128, runs {Runs.Cap}, spatter 512, needles {Needles.Cap}, smears 256, flows 1500, shader runs {(Streaks != null ? Streaks.Cap.ToString() : (RunShader == null ? "off: no shader" : "off"))}, shader pools {(Puddles != null ? Puddles.Cap.ToString() : "off")}, shader drops {(Splats != null ? Splats.Cap.ToString() : "off")}, wet wounds {(Wounds != null ? Wounds.Cap.ToString() : "off")}), own shapes {(Tex.WorldUsable ? "usable" : "not usable: the game's are used")}");
+            return true;
+        }
+
+        internal static void Clear()
+        {
+            foreach (var k in all)
+                for (int c = 0; c < k.Mats.Length; c++)
+                {
+                    var mat = k.Mats[c];
+                    if (mat == null) continue;
+                    if (meshes != null && meshes.TryGetValue(mat, out var m) && m == k.Meshes[c]) { meshes.Remove(mat); try { m.Dispose(); } catch { } }
+                    UnityEngine.Object.Destroy(mat);
+                }
+            all.Clear();
+            Stains = Drops = Pools = Runs = Spatter = Smears = Flows = Needles = Streaks = Puddles = Splats = Wounds = Flesh = Stamped = CutEdges = null;
+            R = null; meshes = null; cams = null;
+        }
+
+        static void Describe(string what, Material m)
+        {
+            try
+            {
+                var names = m.GetTexturePropertyNames();
+                var parts = new List<string>();
+                foreach (var n in names) { var t = m.GetTexture(n); parts.Add(n + "=" + (t != null ? t.name + " " + t.width + "x" + t.height : "-") + " scale " + m.GetTextureScale(n) + " offset " + m.GetTextureOffset(n)); }
+                var sh = m.shader;
+                for (int i = 0; i < sh.GetPropertyCount(); i++)
+                {
+                    var pn = sh.GetPropertyName(i);
+                    switch (sh.GetPropertyType(i))
+                    {
+                        case UnityEngine.Rendering.ShaderPropertyType.Float:
+                        case UnityEngine.Rendering.ShaderPropertyType.Range: parts.Add(pn + "=" + m.GetFloat(pn).ToString("0.###")); break;
+                        case UnityEngine.Rendering.ShaderPropertyType.Color: parts.Add(pn + "=" + m.GetColor(pn)); break;
+                        case UnityEngine.Rendering.ShaderPropertyType.Vector: parts.Add(pn + "=" + m.GetVector(pn)); break;
+                    }
+                }
+                parts.Add("keywords [" + string.Join(" ", m.shaderKeywords) + "], queue " + m.renderQueue);
+                Plugin.Log.LogInfo($"[BloodFlow] {what} decal material '{m.name}', shader '{m.shader.name}': {string.Join(", ", parts)}");
+            }
+            catch (Exception e) { Plugin.Log.LogWarning($"[BloodFlow] reading the {what} material failed: {e.Message}"); }
+        }
+
+        static Texture MainTexture(Material m, out string prop)
+        {
+            prop = null;
+            if (m.HasProperty("_MainTex") && m.GetTexture("_MainTex") != null) { prop = "_MainTex"; return m.GetTexture(prop); }
+            foreach (var n in m.GetTexturePropertyNames())
+            {
+                var t = m.GetTexture(n);
+                if (t == null || IsNormalProp(n)) continue;
+                prop = n; return t;
+            }
+            return null;
+        }
+
+        static bool IsNormalProp(string n)
+        {
+            n = n.ToLowerInvariant();
+            return n.Contains("bump") || n.Contains("normal") || n.Contains("nrm");
+        }
+
+        static Kind MakeKind(string name, DeferredDecalRenderer.SingleDecal src, Texture own, int rows, int cols, int cap, float uploadEvery)
+        {
+            cap = Mathf.Max(Chunk, (cap + Chunk - 1) / Chunk * Chunk);
+            int chunks = cap / Chunk;
+            var k = new Kind
+            {
+                Name = name,
+                Mats = new Material[chunks],
+                Meshes = new ManagedMesh[chunks],
+                ChunkDirty = new bool[chunks],
+                Cap = cap,
+                Owner = new int[cap],
+                UploadEvery = uploadEvery,
+                Own = own,
+                OwnRows = rows, OwnCols = cols,
+                GameRows = Mathf.Max(1, src.TileSheetRows), GameCols = Mathf.Max(1, src.TileSheetColumns),
+            };
+            for (int c = 0; c < chunks; c++)
+            {
+                k.Mats[c] = new Material(src.DecalMaterial) { name = "BloodFlow " + name + " " + c };
+                k.Meshes[c] = new ManagedMesh(Chunk);
+                meshes[k.Mats[c]] = k.Meshes[c];
+            }
+            MainTexture(k.Mats[0], out k.MainProp);
+            if (k.MainProp != null) { k.MainScale = k.Mats[0].GetTextureScale(k.MainProp); k.MainOffset = k.Mats[0].GetTextureOffset(k.MainProp); }
+            foreach (var n in k.Mats[0].GetTexturePropertyNames()) k.Original.Add(new KeyValuePair<string, Texture>(n, k.Mats[0].GetTexture(n)));
+            all.Add(k);
+            Shape(k);
+            return k;
+        }
+
+        // a kind drawn with this mod's own shader (no game material, no pictures)
+        static Kind MakeOwn(string name, Shader shader, int cap, float uploadEvery, int chunk = Chunk)
+        {
+            cap = Mathf.Max(chunk, (cap + chunk - 1) / chunk * chunk);
+            int chunks = cap / chunk;
+            var k = new Kind { Name = name, Mats = new Material[chunks], Meshes = new ManagedMesh[chunks], ChunkDirty = new bool[chunks], Cap = cap, Owner = new int[cap], UploadEvery = uploadEvery,
+                ChunkSize = chunk, Uv3 = new List<Vector4>[chunks], Uv4 = new List<Vector4>[chunks], Uv5 = new List<Vector4>[chunks] };
+            for (int c = 0; c < chunks; c++)
+            {
+                k.Uv3[c] = Zeros(chunk); k.Uv4[c] = Zeros(chunk); k.Uv5[c] = Zeros(chunk);
+                k.Mats[c] = new Material(shader) { name = "BloodFlow " + name + " " + c };
+                k.Mats[c].SetFloat("_Brightness", Plugin.Brightness.Value);
+                k.Meshes[c] = new ManagedMesh(chunk);
+                meshes[k.Mats[c]] = k.Meshes[c];
+            }
+            all.Add(k);
+            return k;
+        }
+
+        static List<Vector4> Zeros(int n)
+        {
+            var l = new List<Vector4>(n * 24);
+            for (int i = 0; i < n * 24; i++) l.Add(Vector4.zero);
+            return l;
+        }
+
+        internal static void SetBrightness()
+        {
+            foreach (var k in new[] { Streaks, Puddles, Splats, Wounds, Flesh, Stamped, CutEdges })
+                if (k != null) foreach (var m in k.Mats) if (m != null) m.SetFloat("_Brightness", Plugin.Brightness.Value);
+        }
+
+        // a box for an own-shader kind: centre, half size (across, depth, along), its axes, and the kind's data (see the shaders)
+        internal static void PutOwn(Kind k, int slot, Vector3 c, Vector3 size, Vector3 right, Vector3 up, Vector3 along, Vector4 data, Vector4 d3, Vector4 d4, Vector4 d5)
+        {
+            if (k == null || slot < 0 || slot >= k.Cap) return;
+            int ci = slot / k.ChunkSize;
+            var m = k.Meshes[ci];
+            if (m == null || m.Mesh == null) return;
+            DeferredDecalMeshHelper.GenerateVerts(verts, c, size, right, up, along);
+            var u0 = new Vector4(right.x, right.y, right.z, c.x);
+            var u1 = new Vector4(up.x, up.y, up.z, c.y);
+            var u2 = new Vector4(along.x, along.y, along.z, c.z);
+            int b = (slot % k.ChunkSize) * 24;
+            for (int i = 0; i < 24; i++)
+            {
+                m.Vertices[b + i] = verts[i];
+                m.Normals[b + i] = size;
+                m.Tangents[b + i] = data;
+                m.Uvs0[b + i] = u0;
+                m.Uvs1[b + i] = u1;
+                m.Uvs2[b + i] = u2;
+                k.Uv3[ci][b + i] = d3;
+                k.Uv4[ci][b + i] = d4;
+                k.Uv5[ci][b + i] = d5;
+            }
+            k.Dirty = true;
+            k.ChunkDirty[ci] = true;
+        }
+
+        // one pool: centre c on ground with normal n, its frame turned 'angle' round n; up to 4 arms (angle in that frame, length);
+        // it grows from 'start' with time constant tau; stopAt = when it stops growing (1e9 = not yet)
+        internal static void PutPool(int slot, Vector3 c, Vector3 n, float angle, float maxR, float tau, float seed, float aspect, float armSpeed, Vector4 arms01, Vector4 arms23, float start, float stopAt)
+        {
+            float all = Plugin.AllSize.Value;   // 0.14.28
+            maxR *= all; arms01.y *= all; arms01.w *= all; arms23.y *= all; arms23.w *= all;
+            Axes(n, angle, out var right, out var fwd);
+            // the other handedness (like drops / wounds / runs: right x up = along): with the game's own (up x right) the box is
+            // drawn inside out in game - only the near side walls under the floor showed (2026-12-04, magenta debug)
+            fwd = -fwd;
+            float reach = maxR * 1.6f;   // 0.14.38: room for the fine drops round the edge (BloodPool.shader satDist, to 1.48 x)
+            reach = Mathf.Max(reach, Mathf.Max(Mathf.Max(arms01.y, arms01.w), Mathf.Max(arms23.y, arms23.w)) + maxR * 0.6f + 0.02f);
+            float depth = Mathf.Clamp(Plugin.BoxDepth.Value * 0.6f, 0.06f, 0.2f);
+            PutOwn(Puddles, slot, c, new Vector3(reach, depth, reach), right, n, fwd, new Vector4(start, tau, seed, maxR), arms01, arms23, new Vector4(stopAt, aspect, armSpeed, 0f));
+        }
+
+        // one drop that hit: touched at p, flying 'along' (on the surface), body radius r, stretch 1 (square on) .. 8 (glancing)
+        internal static void PutSplat(Vector3 p, Vector3 n, Vector3 along, float r, float stretch, int kind = 0)
+        {
+            var k = Splats;
+            if (k == null) return;
+            r *= Plugin.AllSize.Value;   // 0.14.28
+            Vector3 right = Vector3.Cross(n, along).normalized;
+            SplatBox(p, along, r, stretch, UnityEngine.Random.value, UnityEngine.Random.value, UnityEngine.Random.value, out var c, out float hx, out float hz, out var d3, kind);
+            float depth = Mathf.Clamp(Plugin.BoxDepth.Value * 0.5f, 0.04f, 0.15f);
+            PutOwn(k, Alloc(k, NewId()), c, new Vector3(hx, depth, hz), right, n, along, new Vector4(Time.time, stretch, UnityEngine.Random.Range(1f, 90f), r), d3, Vector4.zero, Vector4.zero);
+        }
+
+        // head half width of the slash cells 5-8 in Textures/SplatAtlas.png (Shaders/SplatCells.cginc); round cells 0-4: blob radius 0.22
+        // the box of one splat (BloodShared/SplatPick.cs, shared with the Unity preview)
+        internal static void SplatBox(Vector3 p, Vector3 along, float r, float st, float a, float b, float m, out Vector3 c, out float hx, out float hz, out Vector4 d3, int kind = 0)
+            => SplatPick.Box(p, along, r, st, a, b, m, kind, out c, out hx, out hz, out d3);
+
+        // one whole run for the run shader: from p down the wall (down, along the surface) to len, w wide; it grows from 'start'
+        // (Time.time) to full length in 'dur' seconds; 'falls' = the drop leaves the end (the wall ends there)
+        // tan0, k: the bend (sideways = tan0 k (1 - e^(-s/k)) at s down; 0 = straight): the box is widened and moved to hold it
+        internal static void PutStreak(int slot, Vector3 p, Vector3 n, Vector3 down, float w, float len, float start, float dur, bool falls, float tan0 = 0f, float k = 0.03f)
+        {
+            w *= Plugin.AllSize.Value;   // 0.14.28 (the run's width; its length stays)
+            Vector3 right = Vector3.Cross(n, down).normalized;
+            float X = tan0 * k * (1f - Mathf.Exp(-len / Mathf.Max(k, 1e-3f)));
+            // 0.14.34: room for the wander, a split strand (sideways) and the head drop (above): BloodRun.shader M_TOP = 1.6 widths
+            var size = new Vector3(w * 4f + Mathf.Abs(X), Mathf.Max(0.05f, Plugin.BoxDepth.Value), len * 0.5f + w * 1.6f);
+            float seed = UnityEngine.Random.Range(1f, 90f) * (falls ? -1f : 1f);
+            PutOwn(Streaks, slot, p + down * (len * 0.5f) + right * (X * 0.5f), size, right, n, down, new Vector4(start, dur, seed, w), new Vector4(tan0, k, X * 0.5f, 0f), Vector4.zero, Vector4.zero);
+        }
+
+        static int hfx = -1;
+        internal static bool Hfx { get { if (hfx < 0) hfx = AccessTools.TypeByName("HollywoodFX.Plugin") != null ? 1 : 0; return hfx == 1; } }
+
+        internal static void ApplyShapes()
+        {
+            foreach (var k in all) Shape(k);
+        }
+
+        static void Shape(Kind k)
+        {
+            bool own = Plugin.OwnShapes.Value && Tex.WorldUsable && k.Own != null && k.MainProp != null
+                && !(k.PreferGame && Plugin.HfxPictures.Value && Hfx);
+            foreach (var mat in k.Mats)
+                foreach (var kv in k.Original)
+                {
+                    if (own && kv.Key == k.MainProp) { mat.SetTexture(kv.Key, k.Own); mat.SetTextureScale(kv.Key, Vector2.one); mat.SetTextureOffset(kv.Key, Vector2.zero); }
+                    else if (own && IsNormalProp(kv.Key) && kv.Value != null) mat.SetTexture(kv.Key, Tex.FlatNormal);
+                    else { mat.SetTexture(kv.Key, kv.Value); if (kv.Key == k.MainProp) { mat.SetTextureScale(kv.Key, k.MainScale); mat.SetTextureOffset(kv.Key, k.MainOffset); } }
+                }
+            k.UsingOwn = own;
+        }
+
+        static void Dirty()
+        {
+            if (cams == null) return;
+            foreach (var c in cams) c.Value.IsStaticBufferDirty = true;
+        }
+
+        internal static int Alloc(Kind k, int id)
+        {
+            int s = k.Next;
+            k.Next = (k.Next + 1) % k.Cap;
+            if (k.Owner[s] == 0) k.Live++;
+            k.Owner[s] = id;
+            return s;
+        }
+
+        // a free slot if there is one (long-lived decals: wounds), else the oldest
+        internal static int AllocFree(Kind k, int id)
+        {
+            for (int i = 0; i < k.Cap; i++)
+            {
+                int s = (k.Next + i) % k.Cap;
+                if (k.Owner[s] != 0) continue;
+                k.Next = (s + 1) % k.Cap;
+                k.Owner[s] = id; k.Live++;
+                return s;
+            }
+            return Alloc(k, id);
+        }
+
+        // the next slot in a part of the kind [from, to): round and round within it (body pools keep their own share)
+        internal static int AllocIn(Kind k, int id, int from, int to, ref int next)
+        {
+            to = Mathf.Min(to, k.Cap);
+            if (next < from || next >= to) next = from;
+            int s = next;
+            next = s + 1 >= to ? from : s + 1;
+            if (k.Owner[s] == 0) k.Live++;
+            k.Owner[s] = id;
+            return s;
+        }
+
+        // gives an own-shader slot back: drawn as nothing
+        internal static void Free(Kind k, int slot, int id)
+        {
+            if (!Owns(k, slot, id)) return;
+            k.Owner[slot] = 0; k.Live--;
+            PutOwn(k, slot, Vector3.zero, new Vector3(1e-5f, 1e-5f, 1e-5f), Vector3.right, Vector3.up, Vector3.forward, Vector4.zero, Vector4.zero, Vector4.zero, Vector4.zero);
+        }
+
+        // one wound on a body: centre p, its normal n, 'down' over the body (on its surface); R wound radius; trail = longest trickle
+        internal static void PutWound(int slot, Vector3 p, Vector3 n, Vector3 down, float r, float seed, float hitAt, float bleedEnd, float trail, float speed)
+        {
+            r *= Plugin.AllSize.Value;   // 0.14.28
+            Vector3 right = Vector3.Cross(n, down).normalized;
+            float halfZ = (1.8f * r + trail + r) * 0.5f;
+            float depth = Mathf.Max(0.07f, r * 4f);
+            PutOwn(Wounds, slot, p + down * (halfZ - 1.8f * r), new Vector3(r * 3f, depth, halfZ), right, n, down, new Vector4(hitAt, r, seed, bleedEnd), new Vector4(trail, speed, 0f, 0f), Vector4.zero, Vector4.zero);
+        }
+
+        // a slot shown as nothing (a piece of a flow that has not got there yet)
+        internal static void Hide(Kind k, int slot, Vector3 pos)
+        {
+            Put(k, slot, pos, Vector3.up, Vector3.right, Vector3.forward, 1e-4f, 1e-4f, 1e-4f, 0);
+        }
+
+        // is the chunk holding this slot in the game's draw list with this kind's mesh (test chart)
+        internal static bool Registered(Kind k, int slot)
+        {
+            int c = slot / k.ChunkSize;
+            return meshes != null && meshes.TryGetValue(k.Mats[c], out var m) && m == k.Meshes[c] && m.Mesh != null;
+        }
+
+        internal static bool Owns(Kind k, int slot, int id) => k != null && slot >= 0 && slot < k.Cap && k.Owner[slot] == id;
+
+        // a variant (own sheets: a column; the row is picked by the decal's length in Put)
+        internal static int RandomTile(Kind k) => UnityEngine.Random.Range(0, k.UsingOwn ? k.OwnCols : k.GameRows * k.GameCols);
+
+        // 0.14.0 splat sheets: groups of the stamp atlas (Spatter, when it uses them); 0.14.6: the impact atlas (own shader only)
+        static int stampBigNext, stampSmallNext;
+        internal static int DripStamps, FloorStamps, BlastStamps;
+        internal const int StampLarge = 0, StampMedium = 1, StampDrops = 2, StampSpray = 3, ImpactRound = 4, ImpactAngled = 5, WallDrips = 6, FloorHeavy = 7, BlastBurst = 8;
+        internal const int SprayDirectional = 9;   // 1.0.4: directional spray pictures only (tail along the flight); 1.0.5: + sheet17 in cells 16-31
+        internal static bool Drips => Stamped != null && DripAtlas != null;
+        // where in each drip cell the splash body's middle is (v), tools/make_drip_atlas.py
+        // 0.14.24: + sheet10 (8 big bursts with drips) = cells 16-23
+        static readonly float[] DripHitV = { 0.684f, 0.798f, 0.692f, 0.711f, 0.719f, 0.816f, 0.685f, 0.669f, 0.66f, 0.766f, 0.673f, 0.763f, 0.563f, 0.66f, 0.749f, 0.729f, 0.582f, 0.591f, 0.581f, 0.553f, 0.581f, 0.669f, 0.651f, 0.613f };
+        // 0.14.25: floor impacts (sheet11) in the same atlas, cells 24-31: the heavy pool where it hit (v), spines thrown on along +v
+        // 0.14.26: + sheet12 and sheet13 (16 more, each turned by hand so the way it went points up) = cells 24-47 (atlas now 8 x 8)
+        static readonly float[] FloorHitV = { 0.272f, 0.267f, 0.309f, 0.279f, 0.287f, 0.304f, 0.339f, 0.317f, 0.155f, 0.17f, 0.197f, 0.307f, 0.221f, 0.189f, 0.239f, 0.366f, 0.181f, 0.269f, 0.243f, 0.289f, 0.315f, 0.204f, 0.428f, 0.389f };
+        internal const float AngledHit = 0.22f;   // where in an angled impact's cell the drop hit (v), tools/make_impact_atlas.py
+        internal static bool Stamps => Stamped != null || (Spatter != null && Spatter.Grid && Spatter.UsingOwn);
+        internal static bool Impacts => Stamped != null && ImpactAtlas != null;
+        internal static int StampTile(int group) => group * 16 + UnityEngine.Random.Range(0, 16);
+        // one splat from a group at p (surface normal n), its tail along 'along' (the way the blood went), 'half' across (m);
+        // spread: seconds it takes to run out from where it hit (< 0: by its size; 0: at once)
+        // 0.14.40 (user: too many of the same shape): floor impacts in use, near-copies left out (F1 F3 F4 F6 F7 like F0/F5; F16 like F8;
+        // F19 like F11; F20 like F12; F21 like F13; F23 like F15). Numbers = F labels in Preview/3_*.png
+        static readonly int[] FloorKeep = { 0, 2, 5, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 22 };
+        internal static void Stamp(Vector3 p, Vector3 n, Vector3 along, float half, int group, float spread = -1f)
+        {
+            if (!Stamps) return;
+            bool dirSpray = group == SprayDirectional;
+            if (dirSpray) group = StampSpray;
+            half *= Plugin.AllSize.Value;   // 0.14.28
+            if (group == ImpactAngled) half *= Plugin.AngledSize.Value;   // 0.14.33: the angled impacts (sheet16 art since 0.14.33) drawn bigger
+            along = Vector3.ProjectOnPlane(along, n);
+            if (along.sqrMagnitude < 1e-6f) Axes(n, UnityEngine.Random.Range(0f, 360f), out _, out along);
+            along.Normalize();
+            Vector3 right = Vector3.Cross(n, along).normalized;
+            // 0.14.31: the medium sheet off (user: dated) - the remaining users (gush / stream marks, gib hits) get drop impact pictures
+            if (group == StampMedium) group =   // 1.0.5: the medium cells hold directional spray now (sheet17): never stamped as medium
+                Impacts ? (UnityEngine.Random.value < 0.5f ? ImpactRound : ImpactAngled) : StampSpray;
+            bool impact = group == ImpactRound || group == ImpactAngled;
+            if (impact && !Impacts) group = group == ImpactRound ? StampDrops : StampSpray;   // no impact sheets: the nearest
+            // 0.14.23 wall drips: only on steep faces, turned so the picture's up (+v) is up the wall and the drips run down
+            float dripDur = 0f;
+            if (group == WallDrips)
+            {
+                Vector3 up = Vector3.ProjectOnPlane(Vector3.up, n);
+                if (!Drips || Mathf.Abs(n.y) > 0.5f || up.sqrMagnitude < 0.05f) group = StampLarge;
+                else { along = up.normalized; right = Vector3.Cross(n, along).normalized; }
+            }
+            // 0.14.25 floor impacts: only on floors (else the large sheet), tail along the way the blob went
+            if (group == FloorHeavy && (!Drips || n.y < 0.5f)) group = StampLarge;
+            // 0.14.27 explosion bursts (sheet14 + 15, cells 48-55): any surface, any turn
+            if (group == BlastBurst && !Drips) group = StampLarge;
+            impact = group == ImpactRound || group == ImpactAngled;
+            // 0.14.40 (user: floor drops round a body looked repetitive): a round impact has no direction, so it gets any turn
+            // (was turned along its flight: drops from one head all lay the same way) and a wider spread of sizes
+            if (group == ImpactRound && Plugin.RoundVariety.Value)
+            {
+                Axes(n, UnityEngine.Random.Range(0f, 360f), out _, out along);
+                along = Vector3.ProjectOnPlane(along, n).normalized;
+                right = Vector3.Cross(n, along).normalized;
+                float r = UnityEngine.Random.value;
+                half *= Mathf.Lerp(0.55f, 1.45f, r * r);
+            }
+            // 0.14.40: floor impacts (user: repetitive round a head-blown body) keep roughly their flight way, turned up to 35 deg off it,
+            // and a spread of sizes
+            if (group == FloorHeavy && Plugin.RoundVariety.Value)
+            {
+                along = Quaternion.AngleAxis(UnityEngine.Random.Range(-35f, 35f), n) * along;
+                along = Vector3.ProjectOnPlane(along, n).normalized;
+                right = Vector3.Cross(n, along).normalized;
+                half *= UnityEngine.Random.Range(0.65f, 1.35f);
+            }
+            if (Stamped == null)
+            {
+                PutRaw(Spatter, Alloc(Spatter, NewId()), p, n, right, along, half, half, 0.05f + half * 0.12f, StampTile(group));
+                return;
+            }
+            float atlas = 0f, hitV = 0.5f, cell;
+            if (impact)
+            {
+                atlas = 1f;
+                cell = (group - ImpactRound) * 32 + UnityEngine.Random.Range(0, 32);
+                if (group == ImpactAngled) hitV = AngledHit;
+            }
+            else if (group == FloorHeavy)
+            {
+                atlas = 2f;
+                int fc = FloorKeep[UnityEngine.Random.Range(0, FloorKeep.Length)];
+                cell = 24 + fc; hitV = FloorHitV[fc];
+                FloorStamps++;
+            }
+            else if (group == BlastBurst)
+            {
+                atlas = 2f;
+                cell = 48 + UnityEngine.Random.Range(0, 8); hitV = 0.5f;
+                BlastStamps++;
+            }
+            else if (group == WallDrips)
+            {
+                atlas = 2f;
+                int dc = UnityEngine.Random.Range(1, DripHitV.Length);   // 0.14.40: W0 left out (user: too many streaks)
+                cell = dc; hitV = DripHitV[dc];
+                // the drips run as far as the cell goes below the splash (hitV x the box), at the wall run speed
+                float speed = UnityEngine.Random.Range(0.18f, 0.45f) * Plugin.FlowSpeed.Value * Plugin.WallRunSpeed.Value;
+                dripDur = hitV * 2f * half / Mathf.Max(speed, 0.01f);
+                DripStamps++;
+            }
+            else if (dirSpray && group == StampSpray)
+                // 1.0.5: 16 directional wall sprays (sheet17, in the old medium cells 16-31) + S0-S7 = 24 pictures, all tail up
+                cell = UnityEngine.Random.value < 16f / 24f ? StampMedium * 16 + UnityEngine.Random.Range(0, 16) : StampSpray * 16 + UnityEngine.Random.Range(0, 8);
+            else cell = StampTile(group);
+            if (spread < 0f) spread = (impact ? 0.05f : 0.08f) + half * (impact ? 0.9f : 0.45f);
+            if (!Plugin.SpreadingSplats.Value) spread = 0f;
+            // the box: the cell's middle; the hit point (where the spreading starts) is hitV along it
+            Vector3 c = p + along * (0.5f - hitV) * 2f * half;
+            float depth = Mathf.Clamp(Plugin.BoxDepth.Value * 0.5f, 0.05f, 0.2f);
+            // 0.14.15 (user: in long raids the wall splats vanished while their runs stayed): 3072 slots were shared with the impact
+            // splats of every drop (tens of thousands a raid), so a big wall splat was overwritten within minutes. Now the big ones
+            // (large + medium sheet: wall splats, big floor splats, head on the floor) have their own half, the small ones the other
+            int half2 = Stamped.Cap / 2;
+            bool bigOne = group == StampLarge || group == StampMedium || group == WallDrips || group == FloorHeavy || group == BlastBurst;
+            int slot = bigOne ? AllocIn(Stamped, NewId(), 0, half2, ref stampBigNext) : AllocIn(Stamped, NewId(), half2, Stamped.Cap, ref stampSmallNext);
+            PutOwn(Stamped, slot, c, new Vector3(half, depth, half), right, n, along,
+                new Vector4(Time.time, spread, UnityEngine.Random.Range(0f, 90f), half), new Vector4(cell, atlas, hitV, dripDur), Vector4.zero, Vector4.zero);
+        }
+
+        // the game's own wall blood decal (the one living targets get behind them)
+        internal static void GameWallBlood(Vector3 p, Vector3 n)
+        {
+            if (R == null) return;
+            try { R.EmitBloodOnEnvironment(p, n); GameWall++; } catch { }
+        }
+        internal static int GameWall;
+
+        // a box: centre, its up (the surface's normal), its right and forward along the surface; half sizes across / along, half height
+        // 0.14.28: every decal of the game's decal shader (drops, stains, needles, runs, flows, smears, pools, spatter) at "Blood size (everything)"
+        internal static void Put(Kind k, int slot, Vector3 pos, Vector3 up, Vector3 right, Vector3 fwd, float halfX, float halfZ, float halfH, int tile)
+        {
+            float all = Plugin.AllSize.Value;
+            PutRaw(k, slot, pos, up, right, fwd, halfX * all, halfZ * all, halfH * Mathf.Max(1f, all), tile);
+        }
+        static void PutRaw(Kind k, int slot, Vector3 pos, Vector3 up, Vector3 right, Vector3 fwd, float halfX, float halfZ, float halfH, int tile)
+        {
+            if (slot < 0 || slot >= k.Cap) return;
+            int ci = slot / k.ChunkSize;
+            var m = k.Meshes[ci];
+            if (m == null || m.Mesh == null) return;
+            // square boxes only (see Tex): the long side becomes the box, the picture row with that much length fills it
+            if (halfX > halfZ) { var t = right; right = fwd; fwd = t; float f = halfX; halfX = halfZ; halfZ = f; }
+            int cols = k.Cols, rows = k.Rows;
+            if (k.UsingOwn && k.Grid)
+            {
+                tile = Mathf.Abs(tile) % (rows * cols);
+                halfX = halfZ;
+                if (Plugin.FlipStamps.Value) { right = -right; fwd = -fwd; }
+            }
+            else if (k.UsingOwn)
+            {
+                int row = 0;
+                if (rows > 1 && halfX > 1e-6f) row = Mathf.Clamp(Mathf.RoundToInt(Mathf.Log(halfZ / halfX, 2f)), 0, rows - 1);
+                tile = row * cols + Mathf.Abs(tile) % cols;
+                halfX = halfZ;
+                if (row > 0 && Plugin.StreakTurn.Value) { var t = right; right = fwd; fwd = t; }
+            }
+            else
+            {
+                halfX = halfZ = Mathf.Sqrt(halfX * halfZ);
+                tile = Mathf.Abs(tile) % (rows * cols);
+            }
+            // deep boxes: a decal only shows where a seen surface lies inside its box, and the bullet colliders we hit can sit a few cm off
+            // the drawn wall (runs with 3 cm drew nothing at all, 2026-12-03). The game's own blood uses 0.5 m.
+            if (halfX > 1e-3f) halfH = Mathf.Max(halfH, Plugin.BoxDepth.Value);
+            var size = new Vector3(halfX, halfH, halfZ);
+            DeferredDecalMeshHelper.GenerateVerts(verts, pos, size, right, up, fwd);
+            int tc = tile % cols, tr = tile / cols;
+            var rect = new Vector4((float)tc / cols, (float)tr / rows, (float)(tc + 1) / cols, (float)(tr + 1) / rows);
+            var u0 = new Vector4(right.x, right.y, right.z, pos.x);
+            var u1 = new Vector4(up.x, up.y, up.z, pos.y);
+            var u2 = new Vector4(fwd.x, fwd.y, fwd.z, pos.z);
+            int b = (slot % k.ChunkSize) * 24;
+            for (int i = 0; i < 24; i++)
+            {
+                m.Vertices[b + i] = verts[i];
+                m.Normals[b + i] = size;
+                m.Tangents[b + i] = rect;
+                m.Uvs0[b + i] = u0;
+                m.Uvs1[b + i] = u1;
+                m.Uvs2[b + i] = u2;
+            }
+            k.Dirty = true;
+            k.ChunkDirty[ci] = true;
+        }
+
+        // a flat decal turned a random way round its normal
+        internal static void PutRound(Kind k, int slot, Vector3 pos, Vector3 n, float half, float halfH, int tile, float angle)
+        {
+            Axes(n, angle, out var right, out var fwd);
+            Put(k, slot, pos, n, right, fwd, half, half, halfH, tile);
+        }
+
+        internal static void Axes(Vector3 n, float angle, out Vector3 right, out Vector3 fwd)
+        {
+            right = Vector3.Cross(n, Mathf.Abs(Vector3.Dot(n, Vector3.up)) > 0.999f ? Vector3.right : Vector3.up).normalized;
+            fwd = Vector3.Cross(n, right).normalized;
+            if (angle != 0f)
+            {
+                var q = Quaternion.AngleAxis(angle, n);
+                right = q * right; fwd = q * fwd;
+            }
+        }
+
+        internal static void Flush()
+        {
+            Shader.SetGlobalFloat(timeId, Time.time);
+            if (!Ready) return;
+            float now = Time.time;
+            if (now >= nextCheck)
+            {
+                nextCheck = now + 1f;
+                // the game's Clear() (raid end / reload) disposes every mesh in its list, ours too: put ours back
+                bool readd = false;
+                foreach (var k in all)
+                    for (int c = 0; c < k.Mats.Length; c++)
+                        if (k.Meshes[c] == null || k.Meshes[c].Mesh == null || !meshes.ContainsKey(k.Mats[c]))
+                        {
+                            int cs = k.ChunkSize;
+                            k.Meshes[c] = new ManagedMesh(cs);
+                            Array.Clear(k.Owner, c * cs, cs);
+                            if (k.Uv3 != null) { k.Uv3[c] = Zeros(cs); k.Uv4[c] = Zeros(cs); k.Uv5[c] = Zeros(cs); }
+                            meshes[k.Mats[c]] = k.Meshes[c];
+                            readd = true;
+                        }
+                if (readd) foreach (var k in all) { k.Live = 0; foreach (var o in k.Owner) if (o != 0) k.Live++; }
+                if (readd) { Dirty(); Plugin.Log.LogInfo("[BloodFlow] the game cleared its decals - world blood registered again"); }
+            }
+            foreach (var k in all)
+            {
+                if (!k.Dirty || now < k.NextUpload) continue;
+                k.Dirty = false;
+                k.NextUpload = now + k.UploadEvery;
+                for (int c = 0; c < k.Meshes.Length; c++)
+                    if (k.ChunkDirty[c])
+                    {
+                        k.ChunkDirty[c] = false;
+                        var mm = k.Meshes[c];
+                        mm.UpdateInnerMesh();
+                        if (k.Uv3 != null) { mm.Mesh.SetUVs(3, k.Uv3[c]); mm.Mesh.SetUVs(4, k.Uv4[c]); mm.Mesh.SetUVs(5, k.Uv5[c]); }
+                    }
+            }
+        }
+
+        internal static string Summary()
+        {
+            if (!Ready) return "world off";
+            return $"kept: stains {Stains.Live}, drops {Drops.Live}, pools {Pools.Live}, runs {Runs.Live}, spatter {Spatter.Live}, needles {Needles.Live}, smears {Smears.Live}, flows {Flows.Live}, shader runs {(Streaks != null ? Streaks.Live : 0)}, shader pools {(Puddles != null ? Puddles.Live : 0)}, shader drops {(Splats != null ? Splats.Live : 0)}, stamps {(Stamped != null ? Stamped.Live : 0)} (wall drip splats made {DripStamps}, floor impact splats made {FloorStamps}, explosion splats made {BlastStamps}), wet wounds {(Wounds != null ? Wounds.Live : 0)}, flesh wounds {(Flesh != null ? Flesh.Live : 0)} (made {Atsuko.BloodFlow.Flesh.Made}, deepened {Atsuko.BloodFlow.Flesh.Deepened})";
+        }
+    }
+}

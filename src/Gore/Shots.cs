@@ -1,0 +1,414 @@
+using System;
+using System.Collections.Generic;
+using EFT;
+using EFT.Ballistics;
+using Comfort.Common;
+using UnityEngine;
+
+namespace Atsuko.Gore
+{
+    // Gore from real hits (EffectsCommutator.PlayHitEffect, which also plays on ragdolls): only on the dead. A hit on someone still
+    // alive is looked at again a moment later (the killing shot's effect plays before the death): dead by then = gore after all.
+    // Everything is kept relative to the hit bone, so a falling ragdoll does not matter.
+    internal static class Shots
+    {
+        sealed class Pending
+        {
+            public Player P; public Transform Bone; public Collider Col; public EBodyPart Part; public bool Neck, WasAlive;
+            public Vector3 At, Dir, N;           // in the bone's space
+            public float Strength, Due, Until, Energy; public int Tries, Frame, Pellets = 1;
+            public int Auth, Seed, ForcedGate = 9;   // 1.0.33 Fika sync: GoreSync.Authority (3 = from the network), the decision's seed, the decider's paint gate
+        }
+
+        static readonly List<Pending> pending = new List<Pending>();
+        static readonly HashSet<Shot> seen = new HashSet<Shot>();
+        static int seenFrame;
+        static int made, neckSkipped, lateLogs, cuts;
+        internal static bool Waiting(Player p) { foreach (var q in pending) if (q.P == p) return true; return false; }
+
+        internal static void Hit(Shot s, PlayerHitInfo hi)
+        {
+            try
+            {
+                if (!Plugin.FromShots.Value || s == null || GoreSync.Headless) return;
+                if (!(s.HittedBallisticCollider is BodyPartCollider bpc)) { if (!GearHit(s)) PieceHit(s); return; }
+                Take(s, bpc);
+            }
+            catch (Exception e) { Plugin.Log.LogError("[Gore] hit: " + e.Message); }
+        }
+
+        // 1.0.34 (tester: a head only burst once its helmet had been looted): a round can stop on a dead man's helmet / headset / mask
+        // model, which is not one of his hit colliders: the hit was ignored. Gear hanging under the head bone now counts as a head hit
+        // (other worn gear: as the body part whose bone it hangs under)
+        static int gearLogs;
+        static bool GearHit(Shot s)
+        {
+            var c = s.HitCollider;
+            if (c == null) return false;
+            var p = c.GetComponentInParent<Player>();
+            if (p == null || p.IsYourPlayer) return false;
+            BodyPartCollider best = null; float bd = float.MaxValue;
+            var head = p.PlayerBones?.Head?.Original;
+            bool onHead = head != null && c.transform.IsChildOf(head);
+            foreach (var b in p.GetComponentsInChildren<BodyPartCollider>(false))
+            {
+                if (b == null || b.Collider == null || !b.Collider.enabled) continue;
+                if (onHead && b.BodyPartType != EBodyPart.Head) continue;
+                if (b.BodyPartColliderType == EBodyPartColliderType.NeckFront || b.BodyPartColliderType == EBodyPartColliderType.NeckBack) continue;
+                float d = (b.Collider.ClosestPoint(s.HitPoint) - s.HitPoint).sqrMagnitude;
+                if (d < bd) { bd = d; best = b; }
+            }
+            if (best == null || bd > 0.12f * 0.12f) return false;
+            if (gearLogs++ < 12) Plugin.Log.LogInfo($"[Gore] hit on worn gear '{c.name}' (layer {LayerMask.LayerToName(c.gameObject.layer)}) of {p.Profile?.Nickname}: counted as a hit on {best.BodyPartType}{(onHead ? " (head gear)" : "")}, {Mathf.Sqrt(bd) * 100f:0.0} cm off it");
+            Take(s, best);
+            return true;
+        }
+
+        static void Take(Shot s, BodyPartCollider bpc)
+        {
+            try
+            {
+                if (Time.frameCount != seenFrame) { seen.Clear(); seenFrame = Time.frameCount; }
+                if (!seen.Add(s)) return;
+                // hits stopped by armour count too (the body is dead; the hole goes through the gear and shows the wound under it)
+                var p = bpc.Player as Player;
+                if (p == null || p.IsYourPlayer) return;
+                var col = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();
+                var bone = col != null ? col.transform : bpc.transform;
+                float cal = s.BulletDiameterMilimeters > 0.5f ? Mathf.Clamp(s.BulletDiameterMilimeters / 7.62f, 0.6f, 1.6f) : 1f;
+                float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(s.VelocitySqrMagnitude));
+                Vector3 dir = s.Direction.sqrMagnitude > 1e-6f ? s.Direction.normalized : -s.HitNormal;
+                bool alive = p.HealthController != null && p.HealthController.IsAlive;
+                // (0.8.4) the round's energy where it hit (J): drives the killing-shot burst and how much of the head goes
+                float mass = Mass(s);
+                float e = mass > 0f ? 0.5f * mass * 0.001f * s.VelocitySqrMagnitude : 0f;
+                if (!alive) Ragdolls.Shot(col, dir, s.HitPoint, e > 0f ? e : 1500f * energy);   // 0.9.3: push the dead body
+                // shotgun pellets landing together on one body part count as one bigger hit
+                foreach (var q in pending)
+                    if (q.P == p && q.Frame == Time.frameCount && q.Part == bpc.BodyPartType)
+                    {
+                        q.Energy += e; q.Pellets++; q.Strength = Mathf.Max(q.Strength, cal * (0.7f + 0.6f * energy)) + 0.08f;
+                        return;
+                    }
+                string shooter = !string.IsNullOrEmpty(s.PlayerProfileID) ? s.PlayerProfileID : s.Player?.iPlayer?.ProfileId;
+                pending.Add(new Pending
+                {
+                    Auth = GoreSync.Authority(shooter),
+                    P = p, Bone = bone, Col = col, Part = bpc.BodyPartType,
+                    Neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack,
+                    At = bone.InverseTransformPoint(s.HitPoint), Dir = bone.InverseTransformDirection(dir), N = bone.InverseTransformDirection(s.HitNormal),
+                    Strength = cal * (0.7f + 0.6f * energy), Due = Time.time, Until = Time.time + 2.5f /* 1.0.47: the Deck host's word on a death came up to 1023 ms late: the 1 s wait dropped those kills' gore */, WasAlive = alive, Energy = e, Frame = Time.frameCount
+                });
+            }
+            catch (Exception e) { Plugin.Log.LogError("[Gore] hit: " + e.Message); }
+        }
+
+        // the bullet's mass (g) from the shot's ammo template; 0 if it cannot be read (then calibre x speed is used)
+        static bool massBroken; static int massLogs;
+        static float Mass(Shot s)
+        {
+            if (massBroken) return 0f;
+            try
+            {
+                var t = HarmonyLib.Traverse.Create(s);
+                object ammo = t.Property("Ammo").GetValue() ?? t.Field("Ammo").GetValue();
+                if (ammo == null) return 0f;
+                var tt = HarmonyLib.Traverse.Create(ammo);
+                object tpl = tt.Property("Template").GetValue() ?? tt.Field("Template").GetValue() ?? tt.Property("AmmoTemplate").GetValue();
+                if (tpl == null) return 0f;
+                var mf = HarmonyLib.Traverse.Create(tpl).Field("BulletMassGram");
+                if (!mf.FieldExists()) { massBroken = true; Plugin.Log.LogWarning("[Gore] no BulletMassGram on the ammo: energy from calibre x speed"); return 0f; }
+                float m = System.Convert.ToSingle(mf.GetValue());
+                if (massLogs++ < 6) Plugin.Log.LogInfo($"[Gore] round: {m:0.0} g, {Mathf.Sqrt(s.VelocitySqrMagnitude):0} m/s, {0.5f * m * 0.001f * s.VelocitySqrMagnitude:0} J");
+                return m;
+            }
+            catch (Exception ex) { massBroken = true; Plugin.Log.LogWarning("[Gore] bullet mass: " + ex.Message); return 0f; }
+        }
+
+        // how hard it hits next to a 5.45x39 rifle round (1): the cube root of its energy (9x19 ~0.7, 7.62x39 ~1.15, 7.62x54R ~1.35, .338 ~1.7, slug ~1.3)
+        // (0.8.11, user) weak rounds count as at least "Weakest round counts as" (1 = a 5.45): pistols burst heads and take limbs again
+        static int gateLogs;
+        // two paint gates (entry, exit): either deep enough cuts; either painted holds it back; no paint at both = hit rules
+        static int Merge(int a, int b) => a > 0 || b > 0 ? 1 : a == 0 || b == 0 ? 0 : -1;
+
+        internal static float Punch(float energyJ, float strength) => Mathf.Max(Plugin.MinPunch.Value, energyJ > 1f ? Mathf.Clamp(Mathf.Pow(energyJ / 1300f, 1f / 3f), 0.4f, 2.2f) : Mathf.Clamp(strength / 0.9f, 0.5f, 2f));
+
+        internal static void Tick()
+        {
+            if (pending.Count == 0) return;
+            float now = Time.time;
+            for (int i = pending.Count - 1; i >= 0; i--)
+            {
+                var d = pending[i];
+                if (now < d.Due) continue;
+                if (d.P == null || d.Bone == null) { pending.RemoveAt(i); continue; }
+                // (0.8.3, user: bursts felt late) still alive: looked at again every frame (it was every 0.25 s, so a killing shot's gore
+                // came 0.25-0.75 s after it); the death is known a frame or two later offline, after the host's word in Fika
+                if (d.P.HealthController != null && d.P.HealthController.IsAlive)
+                {
+                    if (now > d.Until)
+                    {
+                        // 1.0.9 (user: shot a scav many times, the chest never opened): hits while alive count towards "hits in one place"
+                        // (no gore yet), so the killing shot or the next one on the body opens it
+                        try { if (Plugin.Cutting) Cutter.Get(d.P).Hits.Add((d.Bone, d.At)); } catch { }
+                        pending.RemoveAt(i);
+                    }
+                    continue;
+                }
+                if (d.WasAlive && lateLogs < 12) { lateLogs++; Plugin.Log.LogInfo($"[Gore] death known {(now - (d.Until - 2.5f)) * 1000f:0} ms after the hit"); }
+                pending.RemoveAt(i);
+                if (d.Auth == 2) { netWaits++; continue; }   // 1.0.33: another player's shot: their machine decides, the packet does it here
+                try { Apply(d); }
+                catch (Exception e) { Plugin.Log.LogError("[Gore] shot gore: " + e); }
+            }
+        }
+
+        static int netWaits, netApplied;
+
+        // 1.0.33: every decision runs from one random seed (the decider's, sent with the packet), so every machine rolls the same
+        static void Apply(Pending d)
+        {
+            if (d.Seed == 0) d.Seed = UnityEngine.Random.Range(1, int.MaxValue);
+            var st = UnityEngine.Random.state;
+            UnityEngine.Random.InitState(d.Seed);
+            try { ApplyInner(d); }
+            finally { UnityEngine.Random.state = st; }
+        }
+
+        // a decision from another player's machine (GoreNet): the same hit, applied here
+        internal static bool FromNet(GoreSync.Hit h)
+        {
+            try
+            {
+                if (!Singleton<GameWorld>.Instantiated) return false;
+                var p = Singleton<GameWorld>.Instance.GetEverExistedPlayerByID(h.Victim);
+                if (p == null) { Plugin.Log.LogInfo($"[Gore] sync: player {h.Victim} not found"); return false; }
+                var bone = GoreSync.Find(((Component)p).transform, h.BonePath);
+                if (bone == null) { Plugin.Log.LogInfo($"[Gore] sync: bone {h.BonePath} not found on {p.Profile?.Nickname}"); return false; }
+                var d = new Pending
+                {
+                    P = p, Bone = bone, Col = bone.GetComponent<Collider>(), Part = (EBodyPart)h.Part, Neck = h.Neck, WasAlive = h.WasAlive,
+                    At = h.At, Dir = h.Dir, N = h.N, Strength = h.Strength, Energy = h.Energy, Pellets = h.Pellets, Seed = h.Seed, ForcedGate = h.Gate, Auth = 3
+                };
+                if (netApplied++ < 20) Plugin.Log.LogInfo($"[Gore] sync: hit on {p.Profile?.Nickname} {d.Part} from another player, applied here");
+                Apply(d);
+                return true;
+            }
+            catch (Exception e) { Plugin.Log.LogError("[Gore] sync apply: " + e); return false; }
+        }
+
+        // 1.0.33 (user: cut limbs could not be shot after a while): a round hitting a cut-off limb lying round wakes and pushes it
+        static void PieceHit(Shot s)
+        {
+            var c = s.HitCollider;
+            if (c == null) return;
+            var lb = c.GetComponentInParent<LimbBody>();
+            if (lb == null || lb.Rb == null) return;
+            bool was = lb.Frozen;
+            lb.Wake();
+            Vector3 dir = s.Direction.sqrMagnitude > 1e-6f ? s.Direction.normalized : -s.HitNormal;
+            float mass = Mass(s);
+            float e = mass > 0f ? 0.5f * mass * 0.001f * s.VelocitySqrMagnitude : 1500f;
+            // Visceral Combat pushes loose rigidbodies itself (our ragdoll pushes are off then): only a piece that was frozen gets ours
+            if (true)   // 1.0.43: always (our own objects: nothing else pushes them)
+            {
+                float imp = Mathf.Clamp(Mathf.Sqrt(Mathf.Max(e, 50f)) * 0.12f, 1f, 8f) * Mathf.Max(0.2f, Plugin.RagdollShot.Value);
+                lb.Rb.AddForceAtPosition(dir * imp, s.HitPoint, ForceMode.Impulse);
+            }
+            try { Blood.GibHit(s.HitPoint, s.HitNormal, dir * 1.5f, 0.05f); } catch { }
+            if (LimbBody.ShotPieces++ < 10) Plugin.Log.LogInfo($"[Gore] cut limb shot: {lb.name}{(was ? " (was frozen, woken)" : "")}, {e:0} J");
+        }
+
+        static void ApplyInner(Pending d)
+        {
+            var b = Cutter.Get(d.P);
+            float now = Time.time;
+            Vector3 at = d.Bone.TransformPoint(d.At), dir = d.Bone.TransformDirection(d.Dir).normalized, n = d.Bone.TransformDirection(d.N).normalized;
+            b.Hits.Add((d.Bone, d.At));                 // counted even when no gore is made now (pellets, holes full)
+            bool limb = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm || d.Part == EBodyPart.LeftLeg || d.Part == EBodyPart.RightLeg;
+            // 0.9.0 (user): every shot on an arm / leg counts by its punch cubed (5.45 = 1, 7.62x54R ~2.5, .338 ~5; pistols count as the
+            // weakest round setting); the limb comes off when one spot has had enough, or at once now and then from a really big round
+            float lpunch = 0f, lhere = 0f;
+            if (limb && Plugin.Dismember.Value)
+            {
+                lpunch = Punch(d.Energy, d.Strength);
+                b.LimbDmg.Add((d.Bone, d.At, Mathf.Pow(lpunch, 3f)));
+                float spot = Plugin.LimbSpotSize.Value;
+                foreach (var h in b.LimbDmg) if (h.bone == d.Bone && (h.local - d.At).sqrMagnitude < spot * spot) lhere += h.w;
+            }
+            if (now < b.NextGore) return;               // a shotgun's pellets: one gore step per body per moment
+            b.NextGore = now + 0.06f;
+            if (n.sqrMagnitude < 0.5f) n = -dir;
+
+            // where the round came out: through the hit collider from the far side
+            bool exits = false; Vector3 ep = at, en = dir;
+            if (d.Col != null && d.Col.enabled)
+            {
+                var ray = new Ray(at + dir * 0.7f, -dir);
+                if (d.Col.Raycast(ray, out var h, 0.7f) && (h.point - at).sqrMagnitude > 0.03f * 0.03f) { ep = h.point; en = h.normal; exits = true; }
+            }
+            // no exit through the collider (arms and legs): where the shot line leaves the drawn skin on the far side
+            bool limbHit = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm || d.Part == EBodyPart.LeftLeg || d.Part == EBodyPart.RightLeg;
+            if (!exits && limbHit && Cutter.FarSide(d.P, at, dir, Plugin.ShotHole.Value, out var far))
+            {
+                float thru = Vector3.Dot(far - at, dir);
+                if (thru > 0.03f && thru < 0.22f) { ep = far; en = dir; exits = true; }
+            }
+            bool full = b.Holes.Count >= Plugin.MaxHoles.Value;
+            // 1.0.31 (user idea) wound mode Paint then cut: a spot is cut open only once Blood Flow's painted wound there is deep enough
+            // (1 = yes, 0 = painted but not deep yet: paint only, -1 = no paint there, e.g. under armour: the hit-count rules below);
+            // big rounds cut at once
+            bool ptc = Plugin.PaintFirst;
+            float punchNow = d.Energy > 1f ? Punch(d.Energy, d.Strength) : d.Strength / 0.92f;
+            bool atOnce = punchNow >= Plugin.CutAtOnce.Value;
+            float cutEase0 = Mathf.Max(0.1f, Plugin.CutEase.Value);
+            int Gate(Vector3 w)
+            {
+                if (!ptc || atOnce) return 1;
+                float lv = Atsuko.BloodFlow.Flesh.LevelAt(d.P, w);
+                if (lv < 0f) return -1;
+                return lv >= Plugin.PaintCutLevel.Value / cutEase0 ? 1 : 0;
+            }
+            int gate = Gate(at);
+            if (exits) gate = Merge(gate, Gate(ep));
+            if (d.ForcedGate != 9) gate = d.ForcedGate;   // 1.0.33: the deciding machine's gate (its paint)
+            // 1.0.33: this machine's player fired: send the decision (same hit, same seed, same gate) to everyone
+            if (d.Auth == 1)
+                GoreSync.Send(new GoreSync.Hit
+                {
+                    Sender = GoreSync.MyId(), Victim = d.P.ProfileId, BonePath = GoreSync.Path(((Component)d.P).transform, d.Bone), Part = (int)d.Part,
+                    Pellets = d.Pellets, Seed = d.Seed, Gate = gate, Neck = d.Neck, WasAlive = d.WasAlive, At = d.At, Dir = d.Dir, N = d.N,
+                    Strength = d.Strength, Energy = d.Energy
+                });
+            if (ptc && gateLogs < 30) { gateLogs++; Plugin.Log.LogInfo($"[Gore] paint then cut on {d.P.Profile?.Nickname} {d.Part}: punch {punchNow:0.00}{(atOnce ? " (cuts at once)" : "")}, paint depth {Atsuko.BloodFlow.Flesh.LevelAt(d.P, at):0.00}{(exits ? $" / exit {Atsuko.BloodFlow.Flesh.LevelAt(d.P, ep):0.00}" : "")} -> {(gate > 0 ? "CUT" : gate == 0 ? "paint only" : "no paint: hit rules")}"); }
+
+            // the neck counts as the head in the game, but it is not the head: no skin cut (nothing inside it to show) and no head
+            // pieces chipped; Blood Flow draws a layered neck wound with the spine in it (2026-12-05)
+            // 1.0.31: a really big round through the neck takes the whole head (the .50 hit the neck: nothing happened)
+            if (d.Neck && Plugin.HeadFull.Value && d.Energy > 1f && Punch(d.Energy, d.Strength) >= Plugin.HeadFullFrom.Value)
+            {
+                var hd = d.P.PlayerBones?.Head?.Original;
+                if (hd != null && Head.Explode(d.P, b, hd, at, dir, Punch(d.Energy, d.Strength))) { made++; return; }
+            }
+            if (d.Neck) { if (++neckSkipped <= 3) Plugin.Log.LogInfo($"[Gore] neck hit on {d.P.Profile?.Nickname}: left to Blood Flow (no cut, no head pieces)"); return; }
+
+            // 0.9.0: a head Visceral Combat took (its bone is shrunk away): left alone (pieces on it spun round wildly)
+            if (d.Part == EBodyPart.Head && VcLink.VcHead(d.P)) return;
+            bool owed = d.Part == EBodyPart.Head && VcLink.Owed(d.P);
+            if (d.Part == EBodyPart.Head && (d.Strength >= Plugin.HeadOpenMin.Value || owed))
+            {
+                var head = d.P.PlayerBones?.Head?.Original ?? d.Bone;
+                b.HeadAt = head.InverseTransformPoint(at); b.HeadDir = head.InverseTransformDirection(dir); b.HasHeadHit = true; b.HeadStrength = d.Strength;
+                if (Plugin.HeadChunks.Value)
+                {
+                    // no cuts: Blood Flow draws the layered head wound, here only chunks fly (2026-12-05)
+                    // the killing shot on the head: a chance it blows the brains out at once (the big burst) and the head gushes
+                    // (0.8.4) the chance follows the round's punch: the setting is the chance for a 5.45 rifle round; pistols seldom, full
+                    // rifle rounds mostly, .338 / 12.7 / slugs nearly always
+                    float punch = Punch(d.Energy, d.Strength);
+                    float chance = Plugin.HeadBurstByRound.Value ? 1f - Mathf.Pow(1f - Mathf.Clamp(Plugin.HeadKillBurst.Value, 0f, 0.999f), Mathf.Pow(punch, 3.5f)) : Plugin.HeadKillBurst.Value;
+                    bool kill = owed || (d.WasAlive && UnityEngine.Random.value < chance);
+                    // 1.0.31 (user: the AK-50 sometimes did nothing: the burst was only ever rolled on the killing shot of a living man, so a
+                    // .50 into a head already dead only chipped it): rounds from "whole head explodes from round power" take the whole
+                    // head on any hit; a killing burst is the whole head by chance (x the round's power cubed)
+                    bool bigFull = Plugin.HeadFull.Value && d.Energy > 1f && punch >= Plugin.HeadFullFrom.Value;
+                    bool chanceFull = Plugin.HeadFull.Value && kill && UnityEngine.Random.value < Mathf.Clamp01(Plugin.HeadFullChance.Value * punch * punch * punch);
+                    if ((bigFull || chanceFull) && Head.Explode(d.P, b, head, at, dir, punch))
+                    {
+                        Plugin.Log.LogInfo($"[Gore] head shot {d.Energy:0} J, punch {punch:0.00}{(d.WasAlive ? " (killing)" : " (already dead)")}: WHOLE HEAD ({(bigFull ? "big round" : "burst chance")})");
+                        made++; return;
+                    }
+                    Head.Punch = Plugin.HeadBurstByRound.Value ? punch : 1f;
+                    if (d.WasAlive) Plugin.Log.LogInfo($"[Gore] killing head shot: {d.Energy:0} J{(d.Pellets > 1 ? $" ({d.Pellets} pellets)" : "")}, punch {punch:0.00}, burst chance {chance * 100f:0}%, {(kill ? "BURST" : "no burst")}");
+                    Head.Chunks(d.P, b, head, at, dir, d.Strength * 0.7f, false, false);
+                    if (exits || kill) Head.Chunks(d.P, b, head, exits ? ep : at, dir, d.Strength, true, kill);
+                    made++;
+                    return;
+                }
+                // the small entry, the opening where it came out (or at the hit if it did not)
+                // the small entry: only a few per head, and none on or beside an opening (they cluttered the head with rings)
+                if (Head.Solid(b))
+                {
+                    // the solid head: the entry chips (one piece), the exit more
+                    Head.OpenAt(d.P, b, head, at, dir, d.Strength * 0.7f, true);
+                    if (exits) Head.OpenAt(d.P, b, head, ep, dir, d.Strength);
+                    made++;
+                    return;
+                }
+                if (exits && !Cutter.HoleNear(b, at, 1.2f) && !Head.NearOpening(b, at, 2.2f) && (b.Head == null || b.Head.Entries < 3))
+                {
+                    Cutter.Hole(d.P, at, n, head, Plugin.ShotHole.Value * 0.8f);
+                    if (b.Head != null) b.Head.Entries++;
+                }
+                Head.OpenAt(d.P, b, head, exits ? ep : at, dir, d.Strength);
+                made++;
+                return;
+            }
+
+            // 0.9.0: arms and legs come off after enough on one spot (or a really big round), cut where they were hit
+            if (limb && Plugin.Dismember.Value)
+            {
+                // 0.9.4: "7. Dismemberment" eases (master x arm / leg) scale the threshold and the chances
+                bool arm = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm;
+                float ease = Mathf.Max(0.01f, Plugin.DismemberEase.Value * (arm ? Plugin.ArmEase.Value : Plugin.LegEase.Value));
+                float need = Plugin.LimbSpotHits.Value / ease;
+                bool big = lpunch >= Plugin.BigCutPunch.Value && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigCutChance.Value * ease);
+                bool killShot = d.WasAlive && UnityEngine.Random.value < Mathf.Clamp01(Plugin.KillLimbChance.Value * ease * Mathf.Pow(lpunch, 2f));
+                if (lhere >= need || big || killShot)
+                {
+                    if (Cutter.Sever(d.P, d.Bone, at, dir, Mathf.Clamp(lpunch, 1f, 2.5f)))
+                    {
+                        if (++cuts <= 20) Plugin.Log.LogInfo($"[Gore] limb off by {(lhere >= need ? "shots on one spot" : big ? "a big round" : "the killing shot")}: punch {lpunch:0.00}, spot {lhere:0.0}/{need:0.0} (ease {ease:0.00})");
+                        made++; return;
+                    }
+                }
+            }
+
+            // bodies: no cuts unless asked (Blood Flow's layered flesh wounds show the damage)
+            if (!Plugin.Cutting) return;
+            // (0.8.6) the body follows the round's energy too (5.45 ~0.92 as before; merged pellets count as one heavier hit)
+            if (Plugin.HeadBurstByRound.Value && d.Energy > 1f) d.Strength = 0.92f * Punch(d.Energy, d.Strength);
+            // 1.0.30: arms and legs have muscle and a bone inside (Limb): small holes show meat, gashes open and dig to the bone
+            if (limb && Plugin.LimbInsides.Value && Limb.Hit(d.P, b, d.Bone, at, n, dir, exits, ep, en, d.Strength, full, ptc ? gate : 2)) { made++; return; }
+            // a big hit on the chest / belly tears it open (ribs, organs)
+            // repeated hits on the chest / belly tear it open (ribs and organs show); more in the same place knock pieces out
+            float cutEase = Mathf.Max(0.1f, Plugin.CutEase.Value);   // 1.0.9 "Cutting ease": fewer hits, less strength needed
+            bool torsoPart = d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach;
+            // 1.0.9: a hit into an opened chest / belly always carves it (deeper and wider, as the head bowl) - no waiting for more hits
+            if (torsoPart && b.Torso != null && Torso.NearPit(b, at, 0.06f))
+            {
+                if (Torso.Carve(d.P, b, d.Bone, at, dir, Mathf.Max(d.Strength, 0.8f))) { made++; return; }
+            }
+            if (torsoPart && (ptc ? gate != 0 : d.Strength * cutEase >= Plugin.TorsoOpenMin.Value))
+            {
+                Vector3 op = exits ? ep : at;
+                int here = Cutter.HitsNear(b, at, 0.12f);
+                if (here >= Mathf.Max(1, Mathf.RoundToInt(Plugin.RibHits.Value / cutEase)) && b.Torso != null && Cutter.HoleNear(b, op, 1.3f))
+                {
+                    if (Torso.Carve(d.P, b, d.Bone, op, dir, d.Strength)) { made++; return; }
+                }
+                // big rounds open it sooner: .338 / slugs at once, full rifle rounds a hit earlier
+                int need = d.Strength >= 1.45f ? 1 : d.Strength >= 1.2f ? Mathf.Max(1, Plugin.TorsoHits.Value - 1) : Plugin.TorsoHits.Value;
+                need = Mathf.Max(1, Mathf.RoundToInt(need / cutEase));
+                if (here >= Mathf.Max(1, Mathf.RoundToInt(Plugin.RibHits.Value / cutEase)) && b.Torso != null && Cutter.HoleNear(b, op, 1.3f)) { }
+                else if ((ptc ? gate > 0 || (gate < 0 && here >= need && d.Strength * cutEase >= Plugin.TorsoOpenMin.Value) : here >= need) && !Torso.NearPit(b, op, 0.07f) && !Torso.NearPit(b, at, 0.07f))   // 1.0.20: 0.02 -> 0.07, no openings packed beside each other   // 1.0.9: plain holes there no longer block it (an earlier exit hole on the same line did)
+                {
+                    if (!ptc && exits && !Cutter.HoleNear(b, at, 1.2f) && !Torso.NearPit(b, at, 0.06f)) Cutter.Hole(d.P, at, n, d.Bone, Plugin.ShotHole.Value * d.Strength);
+                    if (Torso.OpenAt(d.P, b, d.Bone, op, exits ? en : n, dir, d.Strength))
+                    {
+                        // 1.0.26: a really big round (12.7 and up) tears the entry open too, not only the exit
+                        if (exits && d.Strength >= 1.6f && !Torso.NearPit(b, at, 0.07f)) Torso.OpenAt(d.P, b, d.Bone, at, n, dir, d.Strength * 0.85f);
+                        made++; return;
+                    }
+                }
+            }
+
+            if (full) return;
+            if (ptc) return;   // 1.0.31: paint then cut: small hits are Blood Flow's painted wounds, no plain holes
+            float r = Plugin.ShotHole.Value * d.Strength;
+            // 1.0.29 (user: red impact holes on the cuts): no plain hole within 6 cm of a torso opening
+            if (!Cutter.HoleNear(b, at, 1.2f) && !Torso.NearPit(b, at, 0.06f)) { Cutter.Hole(d.P, at, n, d.Bone, r); made++; }
+            if (exits && !Cutter.HoleNear(b, ep, 1.2f) && !Torso.NearPit(b, ep, 0.06f)) { Cutter.Hole(d.P, ep, en, d.Bone, r * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, d.Strength))); made++; }   // big rounds: big exits
+        }
+    }
+}

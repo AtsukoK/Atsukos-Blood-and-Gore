@@ -1,0 +1,13 @@
+fileFormatVersion: 2
+guid: afecd3d1244be1741a06beef02c5e75b
+ShaderImporter:
+  externalObjects: {}
+  defaultTextures:
+  - _GutTex: {fileID: 2800000, guid: 092189b5a7e306d49b53c6d5f55b59e9, type: 3}
+  - _MuscleTex: {fileID: 2800000, guid: 2ae1955307451fb49a87f7dad2d225e7, type: 3}
+  - _RibTex: {fileID: 2800000, guid: ce26350ea3dc3644fbfafce6846e9d71, type: 3}
+  - _LungTex: {fileID: 2800000, guid: 1e0977733ecd4f9459ac4fd790c4c306, type: 3}
+  nonModifiableTextures: []
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

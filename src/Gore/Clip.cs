@@ -1,0 +1,91 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Atsuko.Gore
+{
+    // Shot-away spheres (GoreCut.cginc in both gore shaders): every renderer given gets the spheres near it in its own space, up to 4.
+    // Nothing of it is drawn inside them (a ragged edge); its inside shows as broken bone / torn tissue.
+    internal static class Clip
+    {
+        static MaterialPropertyBlock mpb;
+        static readonly Vector4[] A = new Vector4[8], B = new Vector4[8];   // 1.0.10: 8 (GoreCut.cginc)
+
+        internal static void Apply(List<Renderer> rs, List<(Vector3 c, float r)> spheres)
+        {
+            caps.Clear(); foreach (var s in spheres) caps.Add((s.c, s.c, s.r));
+            Apply(rs, caps);
+        }
+        static readonly List<(Vector3 a, Vector3 b, float r)> caps = new List<(Vector3, Vector3, float)>();
+
+        // 1.0.9: tunnels (capsules a -> b, radius r): a torso wound shot deeper and deeper until it comes out the back
+        internal static void Apply(List<Renderer> rs, List<(Vector3 a, Vector3 b, float r)> tunnels)
+        {
+            if (mpb == null) mpb = new MaterialPropertyBlock();
+            foreach (var rr in rs)
+            {
+                if (rr == null) continue;
+                var t = rr.transform;
+                float sc = Mathf.Max(1e-5f, t.lossyScale.x);
+                int n = 0;
+                foreach (var s in tunnels)
+                {
+                    if (n >= 8 || s.r <= 0f) continue;
+                    var bb = rr.bounds; bb.Expand(s.r * 2.6f);
+                    if (!bb.Contains(s.a) && !bb.Contains(s.b) && !bb.IntersectRay(new Ray(s.a, s.b - s.a), out _)) continue;
+                    Vector3 l = t.InverseTransformPoint(s.a), e = t.InverseTransformPoint(s.b);
+                    A[n] = new Vector4(l.x, l.y, l.z, s.r / sc);
+                    B[n] = new Vector4(e.x, e.y, e.z, 0f);
+                    n++;
+                }
+                for (int i = n; i < 8; i++) { A[i] = Vector4.zero; B[i] = Vector4.zero; }
+                rr.GetPropertyBlock(mpb);
+                mpb.SetVectorArray("_CutA", A);
+                mpb.SetVectorArray("_CutB", B);
+                mpb.SetFloat("_CutCount", n);
+                rr.SetPropertyBlock(mpb);
+            }
+        }
+
+        // an egg (ellipsoid) of radii x, y (up), z (forward), drawn both sides; uv.x deep (dark flesh, blood)
+        // 1.0.29: a thick egg shell: the outer egg (faces out) + the inner egg (faces in). Drawn with inside faces only, it shows only where an
+        // opening cuts it, and there it looks solid: the hole's walls are the inner egg seen from inside the shell (meat round the ribcage)
+        internal static Mesh Shell(Vector3 outer, Vector3 inner)
+        {
+            var a = Egg(outer.x, outer.y, outer.z); var b = Egg(inner.x, inner.y, inner.z);
+            var v = new List<Vector3>(a.vertices); var n = new List<Vector3>(a.normals); var uv = new List<Vector2>(); a.GetUVs(0, uv);
+            var tri = new List<int>(a.triangles);
+            int o = v.Count;
+            v.AddRange(b.vertices); foreach (var nn in b.normals) n.Add(-nn);
+            var uvb = new List<Vector2>(); b.GetUVs(0, uvb); uv.AddRange(uvb);
+            var tb = b.triangles;
+            for (int i = 0; i < tb.Length; i += 3) { tri.Add(tb[i] + o); tri.Add(tb[i + 2] + o); tri.Add(tb[i + 1] + o); }
+            var m = new Mesh { name = "Gore torso muscle" };
+            m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv); m.SetTriangles(tri, 0); m.RecalculateBounds();
+            Object.Destroy(a); Object.Destroy(b);
+            return m;
+        }
+
+        internal static Mesh Egg(float rx, float ry, float rz)
+        {
+            const int segs = 24, rings = 16;
+            var v = new List<Vector3>(); var uv = new List<Vector2>(); var tri = new List<int>();
+            for (int k = 0; k <= rings; k++)
+                for (int s = 0; s <= segs; s++)
+                {
+                    float a = (float)s / segs * Mathf.PI * 2f, e = (float)k / rings * Mathf.PI;
+                    v.Add(new Vector3(Mathf.Sin(e) * Mathf.Cos(a) * rx, Mathf.Cos(e) * ry, Mathf.Sin(e) * Mathf.Sin(a) * rz));
+                    uv.Add(new Vector2(0.85f, (float)s / segs));
+                }
+            int row = segs + 1;
+            for (int k = 0; k < rings; k++)
+                for (int s = 0; s < segs; s++)
+                {
+                    int a = k * row + s, b2 = a + 1, c = a + row, d = c + 1;
+                    tri.Add(a); tri.Add(b2); tri.Add(c); tri.Add(b2); tri.Add(d); tri.Add(c);
+                }
+            var m = new Mesh { name = "Gore lining" };
+            m.SetVertices(v); m.SetUVs(0, uv); m.SetTriangles(tri, 0); m.RecalculateNormals(); m.RecalculateBounds();
+            return m;
+        }
+    }
+}

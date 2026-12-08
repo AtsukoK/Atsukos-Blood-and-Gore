@@ -1,0 +1,10 @@
+fileFormatVersion: 2
+guid: 8e56ccdbfccf2b24f936b7c50472cc47
+ShaderImporter:
+  externalObjects: {}
+  defaultTextures:
+  - _SplatAtlas: {fileID: 2800000, guid: 4d9eb09cfc5a60d49bcf7844b54328a5, type: 3}
+  nonModifiableTextures: []
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

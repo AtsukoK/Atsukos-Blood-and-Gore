@@ -1,0 +1,280 @@
+using System;
+using System.Collections.Generic;
+using EFT;
+using EFT.Interactive;
+using HarmonyLib;
+using UnityEngine;
+
+namespace Atsuko.Gore
+{
+    // 0.9.3 (user 2026-12-07): own ragdoll physics in place of Visceral Combat's, off by itself when VC is installed.
+    // Why vanilla bodies feel stiff (decompiled CorpseRagdoll.WorkingCycle): after 1 s every part that is slow enough is put to
+    // sleep EVERY frame from then on (PlayerRigidbodySleepHierarchy.MustBeSleeping never resets), the body is made kinematic as soon
+    // as all parts sleep, and its rigidbodies are removed once it is out of sight; a later shot cannot move it.
+    // Here: the body stays loose for a while (and for 3 s after every push), parts settle at a lower energy, a shot on a dead body
+    // pushes the part it hit (by the round's energy), an explosion throws the dead round it, a body already frozen is woken for the
+    // push and frozen again when it lies still, and the rigidbodies are kept (kinematic) so old bodies can still be moved.
+    // Physics is local on each machine (Fika does not sync these pushes): bodies may lie a little differently for each player.
+    internal static class Ragdolls
+    {
+        static bool vcFound, patched;
+        internal static bool On => patched && Plugin.RagdollsOn.Value;
+
+        static readonly Dictionary<Corpse, float> firstStill = new Dictionary<Corpse, float>();
+        static readonly Dictionary<Corpse, float> lastPush = new Dictionary<Corpse, float>();
+        sealed class Woken { public Corpse C; public float Last; }
+        static readonly List<Woken> woken = new List<Woken>();
+        sealed class Blast { public Vector3 P; public float R, S, Until; public readonly HashSet<Rigidbody> Done = new HashSet<Rigidbody>(); }
+        static readonly List<Blast> blasts = new List<Blast>();
+        static readonly List<(Vector3 p, float t, float r)> recent = new List<(Vector3, float, float)>();
+
+        // the blast that most likely killed someone at c: the nearest of the last 3 s within its reach (at least 6 m)
+        internal static bool RecentBlast(Vector3 c, out Vector3 at, out float reach)
+        {
+            at = c; reach = 0f; float best = float.MaxValue, now = Time.time;
+            foreach (var b in recent)
+            {
+                if (now - b.t > 3f) continue;
+                float d = (b.p - c).sqrMagnitude, lim = Mathf.Max(b.r, 6f);
+                if (d < lim * lim && d < best) { best = d; at = b.p; reach = b.r; }
+            }
+            return best < float.MaxValue;
+        }
+        static float vanillaSleep = -1f, appliedSleep = -1f, nextSettle;
+        internal static int Pushes, Rewoken, Refrozen, BlastPushes;
+
+        internal static void Init(Harmony h)
+        {
+            vcFound = AccessTools.TypeByName("VisceralCombat.VisceralEntry") != null;
+            if (vcFound) { Plugin.Log.LogInfo("[Gore] Visceral Combat found: own ragdoll physics stay off (VC does them)"); return; }
+            try
+            {
+                var still = typeof(Ragdolls).GetMethod(nameof(StillPost), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                foreach (var t in new[] { typeof(Corpse), typeof(ObservedCorpse) })
+                {
+                    var m = AccessTools.DeclaredMethod(t, nameof(Corpse.CheckCorpseIsStill));
+                    if (m != null) h.Patch(m, postfix: new HarmonyMethod(still));
+                }
+                var mk = AccessTools.Method(typeof(Corpse), nameof(Corpse.TryToCreateRagdoll));
+                if (mk != null) h.Patch(mk, postfix: new HarmonyMethod(typeof(Ragdolls), nameof(CreatedPost)));
+                var ex = System.Linq.Enumerable.FirstOrDefault(typeof(Grenade).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public), m => m.Name == nameof(Grenade.Explosion) && m.GetParameters().Length >= 3);   // 1.0.7: the static one (the instance overload has no parameters: patch failed)
+                if (ex != null) h.Patch(ex, postfix: new HarmonyMethod(typeof(Ragdolls), nameof(BlastPost)));
+                else Plugin.Log.LogWarning("[Gore] Grenade.Explosion not found: no blast pushes on bodies");
+                patched = true;
+                Plugin.Log.LogInfo($"[Gore] own ragdoll physics ready ({(Plugin.RagdollsOn.Value ? "on" : "off in the settings")})");
+            }
+            catch (Exception e) { Plugin.Log.LogError("[Gore] ragdoll patches: " + e.Message); }
+        }
+
+        // keep the rigidbodies when the body is out of sight (vanilla removes them: the body could never move again)
+        static void CreatedPost(Corpse __instance)
+        {
+            try { if (On && __instance != null && __instance.Ragdoll != null) __instance.Ragdoll._keepRigidbody = true; } catch { }
+        }
+
+        // the game asks every frame whether the body lies still (then it is frozen): not while it is young or was just pushed
+        static void StillPost(Corpse __instance, ref bool __result)
+        {
+            if (!__result || !On || __instance == null) return;
+            float now = Time.time;
+            if (!firstStill.TryGetValue(__instance, out var f)) { firstStill[__instance] = f = now; }
+            bool young = now - f < Plugin.RagdollAwake.Value;
+            bool pushed = lastPush.TryGetValue(__instance, out var p) && now - p < 3f;
+            if (young || pushed) __result = false;
+        }
+
+        static void BlastPost(IExplosiveItem grenadeItem, Vector3 grenadePosition)
+        {
+            try
+            {
+                // 1.0.18: every blast is remembered (where, when, how big) for the explosion kill (limbs, chest opening):
+                // the DamageInfo's origin was never filled in (log: "blast origin not known" every time)
+                if (recent.Count >= 16) recent.RemoveAt(0);
+                recent.Add((grenadePosition, Time.time, grenadeItem != null ? grenadeItem.MaxExplosionDistance : 5f));
+                VcLink.BlastAt(grenadePosition, grenadeItem != null ? grenadeItem.MaxExplosionDistance : 5f);   // 1.0.39: dead bodies near it
+                if (!On || Plugin.RagdollBlast.Value <= 0f || grenadeItem == null) return;
+                // 1.0.14 (user: .50 cal impacts next to bodies threw them): explosive rounds go through Grenade.Explosion too, with a tiny
+                // blast; it was raised to 2 m and given a grenade's full push. Now the push and its reach follow the real blast size:
+                // a grenade (5 m and more) pushes fully, a round's small blast only nudges what lies right by it
+                float raw = grenadeItem.MaxExplosionDistance;
+                if (raw < 0.3f) return;
+                float r = Mathf.Clamp(raw, 0.3f, 15f);
+                float sc = Mathf.Clamp01(raw / 5f); sc *= sc;
+                Plugin.Log.LogInfo($"[Gore] blast {(grenadeItem as EFT.InventoryLogic.Item)?.TemplateId}: reach {raw:0.0} m, push x{sc:0.00}");
+                if (sc < 0.02f) return;
+                // bodies killed by this blast become ragdolls a moment later: looked for over 0.6 s
+                if (blasts.Count < 8) blasts.Add(new Blast { P = grenadePosition, R = r, S = sc, Until = Time.time + 0.6f });
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast push: " + e.Message); }
+        }
+
+        // a round hit a dead body: a push on the part it hit, by the round's energy (J)
+        internal static void Shot(Collider col, Vector3 dir, Vector3 point, float energyJ)
+        {
+            if (!On || col == null || Plugin.RagdollShot.Value <= 0f) return;
+            float imp = Mathf.Clamp(Mathf.Sqrt(Mathf.Max(energyJ, 50f)) * 0.3f, 2f, 18f)   /* 1.0.14: cap 30 -> 18 (a .50 cal threw the part) */ * Plugin.RagdollShot.Value;
+            Push(col, dir.normalized * imp, point);
+        }
+
+        static bool Ready(Collider col, out Corpse c, out Rigidbody rb)
+        {
+            rb = null; c = col != null ? col.GetComponentInParent<Corpse>() : null;
+            if (c == null || c.Ragdoll == null) return false;
+            var r = c.Ragdoll;
+            if (r._isPhysicsDone) { if (!Rewake(c)) return false; }
+            else r.WakeUp();
+            rb = col.attachedRigidbody;
+            return rb != null && !rb.isKinematic;
+        }
+
+        static bool Push(Collider col, Vector3 impulse, Vector3 point)
+        {
+            try
+            {
+                if (!Ready(col, out var c, out var rb)) return false;
+                rb.AddForceAtPosition(impulse, point, ForceMode.Impulse);
+                Poke(c);
+                Pushes++;
+                return true;
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] ragdoll push: " + e.Message); return false; }
+        }
+
+        static void Poke(Corpse c)
+        {
+            float now = Time.time;
+            lastPush[c] = now;
+            foreach (var w in woken) if (w.C == c) { w.Last = now; return; }
+        }
+
+        // a frozen body made loose again (as CorpseRagdoll.Start does); frozen again by Tick when it lies still
+        // 1.0.40: wake a whole body (cut in half: both halves move)
+        internal static bool WakeBody(Player p)
+        {
+            try
+            {
+                var c = ((Component)p).GetComponentInChildren<Corpse>(true) ?? ((Component)p).GetComponentInParent<Corpse>();
+                if (c == null || c.Ragdoll == null) return false;
+                if (c.Ragdoll._isPhysicsDone) Rewake(c); else c.Ragdoll.WakeUp();
+                Poke(c);
+                return true;
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] wake body: " + e.Message); return false; }
+        }
+
+        static bool Rewake(Corpse c)
+        {
+            var r = c.Ragdoll;
+            bool any = false;
+            foreach (var s in r._rigidbodySpawners)
+            {
+                var rb = s != null ? s.Rigidbody : null;
+                if (rb == null) continue;
+                if (rb.isKinematic)
+                {
+                    rb.isKinematic = false;
+                    rb.collisionDetectionMode = r._collisionDetectionMode;
+                    rb.maxDepenetrationVelocity = r._maxDepenetrationVelocity;
+                    PhysicsExtensions.UpdateController.SupportRigidbody(rb, 0f, null);
+                }
+                rb.WakeUp();
+                any = true;
+            }
+            if (!any) return false;
+            foreach (var hsl in r._rigidbodySleepHierarchy) hsl.Reset();
+            bool listed = false;
+            foreach (var w in woken) if (w.C == c) { listed = true; break; }
+            if (!listed) { woken.Add(new Woken { C = c, Last = Time.time }); Rewoken++; }
+            return true;
+        }
+
+        internal static void Tick()
+        {
+            if (!patched) return;
+            float now = Time.time;
+            // lower settle energy (parts keep moving until they really lie still)
+            if (now > nextSettle)
+            {
+                nextSettle = now + 1f;
+                try
+                {
+                    var hs = EFTHardSettings.Instance;
+                    if (hs != null)
+                    {
+                        if (vanillaSleep < 0f) vanillaSleep = hs.CorpseEnergyToSleep;
+                        float want = On ? vanillaSleep * Plugin.RagdollSettle.Value : vanillaSleep;
+                        if (Mathf.Abs(want - appliedSleep) > 1e-6f) { hs.CorpseEnergyToSleep = want; appliedSleep = want; }
+                    }
+                }
+                catch { }
+                if (firstStill.Count > 400) { firstStill.Clear(); lastPush.Clear(); }
+            }
+            if (!On) { blasts.Clear(); return; }
+            for (int i = blasts.Count - 1; i >= 0; i--)
+            {
+                var b = blasts[i];
+                try { DoBlast(b); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast push: " + e.Message); }
+                if (now > b.Until) blasts.RemoveAt(i);
+            }
+            for (int i = woken.Count - 1; i >= 0; i--)
+            {
+                var w = woken[i];
+                if (w.C == null || w.C.Ragdoll == null) { woken.RemoveAt(i); continue; }
+                if (now - w.Last < 2.5f) continue;
+                var r = w.C.Ragdoll;
+                bool still = now - w.Last > 12f;
+                if (!still)
+                {
+                    still = true;
+                    foreach (var s in r._rigidbodySpawners)
+                    {
+                        var rb = s != null ? s.Rigidbody : null;
+                        if (rb != null && !rb.isKinematic && rb.GetMassNormalizedKineticEnergy() > 0.02f) { still = false; break; }
+                    }
+                }
+                if (!still) continue;
+                foreach (var s in r._rigidbodySpawners)
+                {
+                    var rb = s != null ? s.Rigidbody : null;
+                    if (rb == null) continue;
+                    PhysicsExtensions.UpdateController.UnsupportRigidbody(rb);
+                    rb.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                    rb.isKinematic = true;
+                }
+                r.GetPartsTogether();
+                woken.RemoveAt(i);
+                Refrozen++;
+            }
+        }
+
+        static readonly Collider[] near = new Collider[256];
+        static void DoBlast(Blast b)
+        {
+            int n = Physics.OverlapSphereNonAlloc(b.P, b.R, near, ~0, QueryTriggerInteraction.Ignore);
+            float speed = 7f * b.S * Plugin.RagdollBlast.Value;
+            for (int i = 0; i < n; i++)
+            {
+                var col = near[i];
+                var rb0 = col != null ? col.attachedRigidbody : null;
+                if (rb0 != null && b.Done.Contains(rb0)) continue;
+                if (!(col.GetComponentInParent<Corpse>() is Corpse c0) || c0.Ragdoll == null) continue;
+                if (!Ready(col, out var c, out var rb) || b.Done.Contains(rb)) continue;
+                b.Done.Add(rb);
+                rb.AddExplosionForce(speed, b.P, b.R, 0.8f, ForceMode.VelocityChange);
+                Poke(c);
+                BlastPushes++;
+            }
+            // 1.0.2: cut-off limbs lying round are thrown too
+            foreach (var lb in LimbBody.All.ToArray())
+            {
+                var rb = lb != null ? lb.Rb : null;
+                if (rb == null || b.Done.Contains(rb) || (rb.worldCenterOfMass - b.P).sqrMagnitude > b.R * b.R) continue;
+                lb.Wake();   // 1.0.33: frozen pieces too
+                b.Done.Add(rb);
+                rb.AddExplosionForce(speed, b.P, b.R, 0.8f, ForceMode.VelocityChange);
+            }
+        }
+
+        internal static string Summary() => $"ragdolls: pushes {Pushes}, blast pushes {BlastPushes}, woken {Rewoken}, frozen again {Refrozen}";
+    }
+}

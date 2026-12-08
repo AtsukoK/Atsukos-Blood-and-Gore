@@ -1,0 +1,21 @@
+# backups and logs
+_backup/
+*.log
+# build output
+src/bin/
+src/obj/
+Build/
+# Unity generated
+unity/BloodFlowAssets/Library/
+unity/BloodFlowAssets/Logs/
+unity/BloodFlowAssets/UserSettings/
+unity/BloodFlowAssets/Temp/
+unity/BloodFlowAssets/Build/
+# third-party reference art (not ours)
+Sourceart/HollywoodFX reference/
+# regenerable previews
+Preview/
+
+# private working notes (kept local only)
+SESSION_NOTES.md
+BLOOD_MAP.md
