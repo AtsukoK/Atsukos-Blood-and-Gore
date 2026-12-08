@@ -11,7 +11,7 @@ drips, arterial jets, head blowouts and gore (cuts, stumps, gibs) and dynamic bo
 
 ## Downloads
 
-Ready-to-use builds: [Atsukos-Blood-and-Gore-Releases](https://github.com/AtsukoK/Atsukos-Blood-and-Gore-Releases/releases).
+Ready-to-use builds: [Releases](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases) (also on SPT Forge).
 
 ## Licence
 
