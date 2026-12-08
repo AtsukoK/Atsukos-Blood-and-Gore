@@ -11,8 +11,12 @@
   <ItemGroup>
     <Reference Include="$(GameDir)/BepInEx/core/BepInEx.dll" Private="false" />
     <Reference Include="$(GameDir)/BepInEx/core/0Harmony.dll" Private="false" />
-    <Reference Include="$(GameDir)/BepInEx/plugins/Fika/Fika.Core.dll" Private="false" />
     <Reference Include="$(GameDir)/EscapeFromTarkov_Data/Managed/*.dll" Exclude="$(GameDir)/EscapeFromTarkov_Data/Managed/netstandard.dll;$(GameDir)/EscapeFromTarkov_Data/Managed/mscorlib.dll;$(GameDir)/EscapeFromTarkov_Data/Managed/System*.dll;$(GameDir)/EscapeFromTarkov_Data/Managed/Microsoft*.dll" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 1.0.55: the Fika side is its own DLL, embedded and loaded only when Fika is installed (see fikalink/FikaLink.csproj) -->
+    <ProjectReference Include="../fikalink/FikaLink.csproj" ReferenceOutputAssembly="false" />
+    <EmbeddedResource Include="../fikalink/bin/$(Configuration)/netstandard2.1/Atsuko.BloodAndGore.Fika.dll" LogicalName="Atsuko.BloodAndGore.Fika.dll" />
   </ItemGroup>
   <ItemGroup>
     <!-- shared with the Unity project (splat atlas cells + picking) -->

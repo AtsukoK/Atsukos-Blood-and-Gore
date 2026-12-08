@@ -150,6 +150,7 @@ namespace Atsuko.Gore
                     m.SetTriangles(keep, sm);
                 }
                 GoreMesh.SetWeights(m, bw);   // 1.0.54: keeps the skin layout (was m.boneWeights = bw: always 4 bones per vertex)
+                Cutter.Rebind(s, m);          // 1.0.55: the renderer rebuilds its skinning buffers for the new weights
                 s.updateWhenOffscreen = true;   // the halves may lie apart: never culled by the old bounds
                 split++;
             }

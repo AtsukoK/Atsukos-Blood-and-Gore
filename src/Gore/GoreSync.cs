@@ -71,6 +71,6 @@ namespace Atsuko.Gore
         }
 
         internal static string Summary() => Fika ? $"sync: sent {SafeSent()}" : "sync: no Fika";
-        static string SafeSent() { try { return $"{GoreNet.Sent}, got {GoreNet.Got} (missed {GoreNet.Missed}), relayed {GoreNet.Relayed}"; } catch { return "?"; } }
+        static string SafeSent() { try { return GoreNet.Stats(); } catch { return "?"; } }
     }
 }

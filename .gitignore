@@ -19,3 +19,6 @@ Preview/
 # private working notes (kept local only)
 SESSION_NOTES.md
 BLOOD_MAP.md
+dist/
+fikalink/bin/
+fikalink/obj/

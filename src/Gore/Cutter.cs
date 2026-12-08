@@ -151,17 +151,26 @@ namespace Atsuko.Gore
         }
         static Material insideMat;
 
-        // 1.0.54: hands the (rebuilt) mesh to the renderer again, and to its inside copy, so both rebuild their skinning data
-        static void Rebind(SkinnedMeshRenderer s, Mesh m)
+        // 1.0.55 (users: "SkinnedMeshRenderer: Rendering stopped ... mesh data size and vertex stride" still on 1.0.54): a skinned
+        // renderer that has drawn a mesh keeps its skinning buffers sized for that vertex count; when a clean cut adds vertices it
+        // refuses to draw (every frame). Proven in the Unity 2022.3.43 editor with GPU skinning: re-assigning the mesh, or even a
+        // fresh mesh object, still fails; switching the renderer off and on (its buffers rebuilt) draws with 0 errors. Done for the
+        // renderer and its inside copy; a renderer that is off now rebuilds when it is next switched on.
+        internal static void Rebind(SkinnedMeshRenderer s, Mesh m)
         {
             try
             {
-                var lb = s.localBounds;
-                s.sharedMesh = null; s.sharedMesh = m; s.localBounds = lb;
+                Refresh(s);
                 foreach (Transform c in s.transform)
-                    if (c.name.EndsWith("(gore inside)") && c.GetComponent<SkinnedMeshRenderer>() is SkinnedMeshRenderer r) { r.sharedMesh = null; r.sharedMesh = m; }
+                    if (c.name.EndsWith("(gore inside)") && c.GetComponent<SkinnedMeshRenderer>() is SkinnedMeshRenderer r) Refresh(r);
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] rebind: " + e.Message); }
+        }
+
+        static void Refresh(SkinnedMeshRenderer r)
+        {
+            if (r == null || !r.enabled) return;
+            r.enabled = false; r.enabled = true;
         }
 
         sealed class InsideFollow : MonoBehaviour
