@@ -36,7 +36,16 @@ namespace Atsuko.BloodFlow
             return sb.ToString();
         }
         static int frames, hits;
-        static float nextReport, nextRetry;
+        static double fSum, fMax; static int fN, f25, f50;
+        // 1.0.57: rigidbodies that are awake in the scene (ragdolls, gore pieces, loose items): the physics load
+        static int AwakeBodies()
+        {
+            int n = 0;
+            foreach (var rb in UnityEngine.Object.FindObjectsOfType<Rigidbody>()) if (rb != null && !rb.isKinematic && !rb.IsSleeping()) n++;
+            return n;
+        }
+        static float nextReport, nextRetry, nextDrawn;
+        static int drawnN, drawnGame, drawnOurs, drawnBodies;
         static int retries;
         static Vector3 cam;
 
@@ -55,6 +64,8 @@ namespace Atsuko.BloodFlow
             World.Clear();
             BodyPaint.Clear();
             Bodies.Reset();
+            Sight.Reset();
+            CorpseLod.Reset();
             Spray.Reset();
             VCSplash.Reset();
             Artery.Reset();
@@ -95,6 +106,7 @@ namespace Atsuko.BloodFlow
             cam = CamPos();
             // 0.14.16: time by part (the 30 s line): which part costs what
             Part(0); try { Bodies.Tick(cam); } catch (Exception ex) { Fault("bodies", ex); }
+            try { CorpseLod.Tick(Bodies.All); } catch (Exception ex) { Fault("corpse detail", ex); }
             Part(1); try { Artery.Tick(cam); } catch (Exception ex) { Fault("arteries", ex); }
             Part(2); try { Gush.Tick(cam, Time.deltaTime); } catch (Exception ex) { Fault("gushes", ex); }
             Part(3); try { Spray.Tick(cam); } catch (Exception ex) { Fault("spray", ex); }
@@ -109,8 +121,25 @@ namespace Atsuko.BloodFlow
             sw.Stop();
             double ms = sw.Elapsed.TotalMilliseconds;
             msSum += ms; frames++; if (ms > msMax) msMax = ms;
+            // 1.0.57: the game's real frame time too (the mod's own time above can't show GPU / physics cost)
+            double fdt = Time.unscaledDeltaTime * 1000.0;
+            fSum += fdt; fN++; if (fdt > fMax) fMax = fdt; if (fdt > 25.0) f25++; if (fdt > 50.0) f50++;
+            // 1.0.60: what the cameras draw of the bodies (sampled every 5 s, averaged in the 30 s line)
+            if (Plugin.Report.Value && Time.time >= nextDrawn)
+            {
+                nextDrawn = Time.time + 5f;
+                try { Bodies.Drawn(out int g, out int o, out int bs); drawnGame += g; drawnOurs += o; drawnBodies += bs; drawnN++; } catch (Exception ex) { Fault("drawn count", ex); }
+            }
             if (Time.time >= nextReport)
             {
+                if (Plugin.Report.Value && fN > 0)
+                {
+                    string gibs = "?";
+                    try { gibs = Atsuko.Gore.Gibs.Stats(); } catch { }
+                    Plugin.Log.LogInfo($"[Perf] last 30 s: game frame {fSum / fN:F1} ms avg ({1000.0 * fN / Math.Max(1.0, fSum):F0} fps), worst {fMax:F0} ms, frames over 25 ms {f25}, over 50 ms {f50}; this mod {msSum / Math.Max(1, frames):F2} ms avg; bodies {Bodies.Count}; gore pieces {gibs}; physics bodies awake {AwakeBodies()}; drawn: bodies {drawnBodies / Math.Max(1, drawnN)}, their game renderers {drawnGame / Math.Max(1, drawnN)}, ours {drawnOurs / Math.Max(1, drawnN)}; behind walls now {Sight.HiddenCount()}, wall checks {Sight.Checks}; corpse shadows off {CorpseLod.ShadowsOff}, small gear hidden {CorpseLod.GearHidden}");
+                    drawnN = drawnGame = drawnOurs = drawnBodies = 0; Sight.Checks = 0;
+                }
+                fSum = 0; fMax = 0; fN = 0; f25 = 0; f50 = 0;
                 if (Plugin.Report.Value && hits > 0 && frames > 0)
                     Plugin.Log.LogInfo($"[BloodFlow] last 30 s: {hits} hits; wounds {Bodies.WoundsMade} (exits {Bodies.ExitsMade}), trickle steps {Bodies.TrickleSteps}, drips {Bodies.DripsMade}, pools {Bodies.PoolsMade}, bodies {Bodies.Count} ({Bodies.StillCount} still, {Bodies.StillSkipped} still updates skipped, off screen most at once {Bodies.OffScreenMost}); " +
                         $"{BodyPaint.Summary()}; {Spray.Summary()}; {World.Summary()}; VC splashes {VCSplash.Played}, own exit sprays {Spray.OwnSprays}; game wall blood {World.GameWall} (replaced by own splats {Hooks.GameReplaced}); {Artery.Summary()}; {Gush.Summary()}; {Airborne.Summary()}; {Squib.Summary()}; {Atsuko.BloodFlow.Mist.Summary()}; {Crown.Summary()}; time {msSum / frames:F3} ms avg, {msMax:F2} ms most{(Plugin.LightMode.Value ? " (light mode)" : "")}; {PartsLine(frames)}");

@@ -31,6 +31,9 @@ Shader "Atsuko/BloodFlow/Stamp"
             Cull Back
             ZWrite Off
             ZTest GEqual
+            // 1.0.63 (user: blood showed on arms, guns and legs walking over it): only on the static world, like the game's own decals
+            // (its decal shader: Stencil Ref [_StencilType] ReadMask 3 Equal; low 2 bits = AmbientHighlight.StencilType: 0 static, 1 characters, 2 hands)
+            Stencil { Ref 0 ReadMask 3 Comp Equal }
             Blend 0 SrcAlpha OneMinusSrcAlpha
             Blend 1 SrcAlpha OneMinusSrcAlpha
             Blend 2 SrcAlpha OneMinusSrcAlpha
@@ -102,6 +105,7 @@ Shader "Atsuko/BloodFlow/Stamp"
                 float2 grad = -float2(bx, bz) * 3.0;
                 float gl = length(grad); if (gl > 1.5) grad *= 1.5 / gl;
                 float dry = saturate(age / max(_DryTime, 1) * lerp(2.0, 0.8, thick));
+                dry *= 1 - _BloodFlowNoDry;
                 float bump = (0.25 + 0.3 * (1 - thick)) * (1 - 0.6 * dry);
                 return bloodOut(i, sf, cov, thick, grad, bump, dry);
             }

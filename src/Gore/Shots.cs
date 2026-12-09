@@ -262,15 +262,17 @@ namespace Atsuko.Gore
             float punchNow = d.Energy > 1f ? Punch(d.Energy, d.Strength) : d.Strength / 0.92f;
             bool atOnce = punchNow >= Plugin.CutAtOnce.Value;
             float cutEase0 = Mathf.Max(0.1f, Plugin.CutEase.Value);
-            int Gate(Vector3 w)
+            // 1.0.56 (user: leg holes were cut at once, never painted first; log: 'RightLeg: punch 0.79, paint depth 0.74 / exit 1.74 ->
+            // CUT' on the FIRST hit): exit wounds are painted about twice as deep as entries, so the exit side must reach twice the depth
+            int Gate(Vector3 w, float need)
             {
                 if (!ptc || atOnce) return 1;
                 float lv = Atsuko.BloodFlow.Flesh.LevelAt(d.P, w);
                 if (lv < 0f) return -1;
-                return lv >= Plugin.PaintCutLevel.Value / cutEase0 ? 1 : 0;
+                return lv >= need * Plugin.PaintCutLevel.Value / cutEase0 ? 1 : 0;
             }
-            int gate = Gate(at);
-            if (exits) gate = Merge(gate, Gate(ep));
+            int gate = Gate(at, 1f);
+            if (exits) gate = Merge(gate, Gate(ep, 2f));
             if (d.ForcedGate != 9) gate = d.ForcedGate;   // 1.0.33: the deciding machine's gate (its paint)
             // 1.0.33: this machine's player fired: send the decision (same hit, same seed, same gate) to everyone
             if (d.Auth == 1)

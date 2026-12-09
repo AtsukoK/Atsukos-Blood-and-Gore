@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.0.55")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.0.65")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -27,9 +27,10 @@ namespace Atsuko.BloodFlow
         internal static AssetBundle Bundle;                     // 1.0.0: the one bundle, shared with the Gore part
         internal static ConfigEntry<float> BoxDepth;
         internal static ConfigEntry<bool> OffScreenSlow, CurvedRuns, ShaderRuns, TestRuns, TestPool, WetWounds, DebugBoxes;
-        internal static ConfigEntry<bool> SmoothStreams, WoundsByEnergy, Gushes, Ooze, HeadWounds, BlastWounds, VisibleDrops, Mist, EdgeDrips, FleshWounds, HitPools, Enabled, Wounds, Trickles, Pools, Spray, Runs, Drips, DripsSelf, FloorImpacts, OwnShapes, Report, ExitAlways, Behind, PoolsFollow, UseVC, UseVCJet, Arterial, TestNow, TestShapes, GameWall, StreakTurn, HfxPictures, Squibs, OwnStamps, MediumSplats, FlipStamps, MistClouds, SpreadingSplats, Splashes, EdgeRuns, DarkenGameBlood, ReplaceGameBlood, LightMode, SizeByPower, HeadPourNeck;
+        internal static ConfigEntry<bool> SmoothStreams, WoundsByEnergy, Gushes, Ooze, HeadWounds, BlastWounds, VisibleDrops, Mist, EdgeDrips, FleshWounds, HitPools, Enabled, Wounds, Trickles, Pools, Spray, Runs, Drips, DripsSelf, FloorImpacts, OwnShapes, Report, ExitAlways, Behind, PoolsFollow, UseVC, UseVCJet, Arterial, TestNow, TestShapes, GameWall, StreakTurn, HfxPictures, Squibs, OwnStamps, MediumSplats, FlipStamps, MistClouds, SpreadingSplats, Splashes, EdgeRuns, DarkenGameBlood, ReplaceGameBlood, LightMode, SizeByPower, HeadPourNeck, BloodDries;
         internal static ConfigEntry<float> PaintFrameMs, SprayFrameMs, OffScreenAngle, BlastWallBlood, GushTime, OozeTime, BlastAmount, DropSize, SquirtChance, WoundSize, PoolSize, PoolTime, SprayAmount, SprayReach, RunLength, BleedTime, MaxDistance, SpatterSize, Brightness, FlowSpeed, ArterialPower, ArterialChance, AroundAmount, FleshAmount, SquibSize, MistSize, MistBrightness, SplashSize, HeadFountain, HeadSpray, UnderSplat, LowerWall, DripChance, FloorSplatSize, OpenFloorSplats, HeadFloorSplat, HeadBigSplats, BlastSplats, WallRunSpeed, LightFar, MinPunch, AllSize, SpatterShrink, AngledSize, SpurtSpeed, SpurtTime, FleshAmbient;
-        internal static ConfigEntry<bool> RoundVariety, SplashPools;
+        internal static ConfigEntry<bool> RoundVariety, SplashPools, OffViewTrickles, BehindWalls;
+        internal static ConfigEntry<float> CorpseShadowFar, SmallGearFar, SmallGearSize;
         internal static ConfigEntry<float> RoundAt, SlantAt;
         internal static ConfigEntry<float> Strands;
         internal static ConfigEntry<int> BodyResolution, StampsPerFrame, MaxStains;
@@ -103,7 +104,7 @@ namespace Atsuko.BloodFlow
             AroundAmount = Config.Bind(W, "All-round drops", 1f, new ConfigDescription("Every hit also throws a few small drops in all directions (they land as small dots and slashes all round the body). 0 = none.", new AcceptableValueRange<float>(0f, 3f)));
             PoolSize = Config.Bind(W, "Pool size", 1f, new ConfigDescription("", new AcceptableValueRange<float>(0.3f, 2.5f)));
             PoolTime = Config.Bind(W, "Pool growth seconds", 20f, new ConfigDescription("How long a pool takes to reach its full size.", new AcceptableValueRange<float>(5f, 300f)));
-            PoolsFollow = Config.Bind(W, "Pools follow dragged bodies", true, "A dead body that is moved leaves a smear on the ground; its pool stops growing and a new one grows where it comes to rest.");
+            PoolsFollow = Config.Bind(W, "Pools follow dragged bodies", true, "A dead body that is moved (also slowly: dragged, pushed) leaves drag marks on the ground, wide and dark out of its pool and thinning over a few metres, kept going while it still bleeds; its pool stops growing and a new one grows where it comes to rest.");
             Behind = Config.Bind(W, "Blood behind hits", true, "A dense spatter where the blood behind a hit lands: wall, floor or ceiling, also behind ragdolls. Spatters on walls run down.");
             SpatterSize = Config.Bind(W, "Spatter size", 1f, new ConfigDescription("", new AcceptableValueRange<float>(0.3f, 2.5f)));
             SpatterShrink = Config.Bind(W, "Spatter shrinks with distance", 1f, new ConfigDescription("0.14.30: splats behind hits get smaller the farther the blood flew (full size at 0.3 m, 0.4x by 2.8 m). 0 = as before 0.14.30 (they grew up to 1.5 m, so walls 1.5-2 m behind got the biggest).", new AcceptableValueRange<float>(0f, 1f)));
@@ -144,6 +145,7 @@ namespace Atsuko.BloodFlow
             MistSize = Config.Bind(W, "Blood mist size", 1f, new ConfigDescription("", new AcceptableValueRange<float>(0.3f, 2.5f)));
             MistBrightness = Config.Bind(W, "Blood mist brightness", 1f, new ConfigDescription("Lower if the mist glows in dark places, higher if it looks black in daylight.", new AcceptableValueRange<float>(0.2f, 2f)));
             ReplaceGameBlood = Config.Bind(W, "Replace the game blood", true, "0.14.13: the game puts none of its own blood in the world any more: behind a hit on a living target this mod puts one of its own splats instead (and its wall runs); the game's spots under bleeding players are left out (this mod's drip trails do that). Off: the game's blood as before (darkened, see below).");
+            BloodDries = Config.Bind(W, "Blood dries and darkens", true, "1.0.65: on = blood on floors, walls and bodies dries over time: it turns darker and duller, pools get a dark rim and cracks. Off = it all stays fresh red and wet for the whole raid. Takes effect at once.");
             DarkenGameBlood = Config.Bind(W, "Darken the game blood", true, "0.14.12: the game's own wall blood (behind hits on living targets) is drawn pure red; this darkens it to match this mod's blood. Next raid.");
             GameWall = Config.Bind(W, "Game wall blood behind every hit", true, "The game's own wall blood (what a living target leaves on the wall behind it) also behind every hit through a body, corpses and ragdolls too.");
             StreakTurn = Config.Bind(W, "Turn streaks a quarter", false, "Only if runs and blades come out sideways (horizontal runs on walls): turns this mod's long blood pictures by 90 degrees.");
@@ -161,6 +163,11 @@ namespace Atsuko.BloodFlow
             SprayFrameMs = Config.Bind(P, "Spray: work per frame (ms)", 2f, new ConfigDescription("1.0.52: time per frame for tracing flying drops and landing them (half each). A big burst past it carries on next frame (marks land a frame or a few later). 0 = counts only, as before.", new AcceptableValueRange<float>(0f, 20f)));
             PaintFrameMs = Config.Bind(P, "Body paint: work per frame (ms)", 1.5f, new ConfigDescription("1.0.52: time per frame for painting blood onto bodies; past it the rest wait for the next frame (at least one stamp a frame). Body paints per frame still caps the count. 0 = count only.", new AcceptableValueRange<float>(0f, 20f)));
             OffScreenSlow = Config.Bind(P, "Off-screen bodies update slowly", true, "1.0.52: bodies outside your view (and more than 3 m away) move their wounds 4 times a second instead of every frame, like far bodies. Drips and trickles go on as usual.");
+            CorpseShadowFar = Config.Bind(P, "Corpse shadows up to (m)", 15f, new ConfigDescription("1.0.61: dead bodies farther than this cast no shadow (the game draws every corpse into the shadow map, also ones behind you). 0 = leave shadows alone.", new AcceptableValueRange<float>(0f, 200f)));
+            SmallGearFar = Config.Bind(P, "Hide small gear on corpses beyond (m)", 25f, new ConfigDescription("1.0.61: on dead bodies farther than this, gear pieces smaller than Small gear size (pouches, attachments, patches) are not drawn; the body, clothes and hands always are. 0 = never hide.", new AcceptableValueRange<float>(0f, 200f)));
+            SmallGearSize = Config.Bind(P, "Small gear size (m)", 0.25f, new ConfigDescription("1.0.61: the biggest size (longest side) a corpse gear piece may have to be hidden far away.", new AcceptableValueRange<float>(0.05f, 0.6f)));
+            BehindWalls = Config.Bind(P, "Bodies behind walls count as out of view", true, "1.0.60: a body hidden from you by a wall (a few rays from your eye, 3 times a second) is treated like one out of view: its wounds move 4 times a second, it starts no new trickles, and the insides of its holes are not drawn. Walls do not stop the game drawing bodies, so this saves our share of the cost of bodies behind walls.");
+            OffViewTrickles = Config.Bind(P, "Dead bodies out of view keep trickling", false, "1.0.58: off = a dead body outside your view (Off-screen angle) starts no new blood trickles down its skin until you look at it again (each trickle step repaints the body). On = as before.");
             OffScreenAngle = Config.Bind(P, "Off-screen angle (degrees)", 70f, new ConfigDescription("1.0.52: how far from where you look (the middle of the view) a body counts as on screen, plus a body-sized margin. Keep it wider than half the headset's view.", new AcceptableValueRange<float>(45f, 120f)));
             MaxStains = Config.Bind(P, "Stains kept", 1000, new ConfigDescription("Per kind (stains, drops). The oldest go first. Next raid.", new AcceptableValueRange<int>(50, 2000)));
 

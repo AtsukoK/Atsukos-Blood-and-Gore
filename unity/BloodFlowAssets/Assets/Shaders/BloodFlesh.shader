@@ -119,6 +119,7 @@ Shader "Atsuko/BloodFlow/Flesh"
 
                 float now = _BloodFlowTime;
                 float dry = saturate((now - lastHit) / max(_DryTime, 1));
+                dry *= 1 - _BloodFlowNoDry;
                 float2 q = pp / 0.03;                                  // pattern space: 3 cm a unit
                 float2 tgrad = 0;                                      // extra bump from a picture (m per m along right / along)
                 dpx = ddx(pp); dpy = ddy(pp);

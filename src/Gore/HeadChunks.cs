@@ -149,7 +149,7 @@ namespace Atsuko.Gore
             go.transform.position = at; go.transform.rotation = Random.rotation;
             go.transform.localScale = Vector3.Scale(t.localScale, Vector3.one * Plugin.SkullScale.Value * R(0.6f, 0.85f));
             Gibs.Throw(go.transform, v, 0.03f);
-            Object.Destroy(mesh, Plugin.GibLife.Value + 1f);
+            go.AddComponent<OwnMesh>().M = mesh;   // 1.0.57: freed with the piece (also when the piece limit removes it early)
             return true;
         }
 
@@ -194,7 +194,15 @@ namespace Atsuko.Gore
             go.transform.position = at; go.transform.rotation = Random.rotation;
             go.transform.localScale = Vector3.one * Plugin.SkullScale.Value * size;
             Gibs.Throw(go.transform, v, 0.05f + 0.03f * ci.Count);
+            go.AddComponent<OwnMesh>().M = mesh;   // 1.0.57: the joined mesh was never destroyed (leaked with every head chunk)
             return true;
         }
+    }
+
+    // 1.0.57: a mesh made for one gore piece, destroyed together with it
+    internal sealed class OwnMesh : MonoBehaviour
+    {
+        public Mesh M;
+        void OnDestroy() { if (M != null) Destroy(M); }
     }
 }

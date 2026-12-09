@@ -33,20 +33,32 @@ namespace Atsuko.Gore
             st.Burst = true;
 
             // the storm: every way, mostly along the shot and a little up
+            // 1.0.56 (user: the pieces felt very small; the modelled skull and brain were not used): the modelled skull bursts apart into
+            // its own pieces and the modelled brain flies out in pieces; the head chunks are bigger (more pieces joined) and fewer
             Vector3 Way(float shot) { var o = Random.onUnitSphere; return (o + dir * shot + up * 0.3f).normalized; }
-            int chunks = 0, bits = 0;
-            int nc = Random.Range(9, 14);
+            // 1.0.57 (user: performance much worse in 1.0.56; log: whole head explodes took 20-32 ms in one frame): the skull / brain model
+            // bursts and the head chunks are queued (Gibs.Later) and made a few per frame like the other gibs
+            int chunks = 0, bits = 0, skullN = 0, brainN = 0;
+            float ps = Plugin.HeadExplodePieces != null ? Plugin.HeadExplodePieces.Value : 1f;
+            bool models = Plugin.HeadExplodeSkull == null || Plugin.HeadExplodeSkull.Value;
+            if (models)
+            {
+                if (Gibs.Skull != null) { skullN = 1; Gibs.Later(() => { try { BurstModel(Gibs.Skull, Gibs.Kind.Skull, c, fwd, up, dir, sp, Vector3.zero, Quaternion.identity, 1f, 2.5f, 6.5f, 0.04f); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] head explode skull: " + e.Message); } }); }
+                var bm = Gibs.BrainPieces != null ? Gibs.BrainPieces : Gibs.Brain;
+                if (bm != null) { brainN = 1; Gibs.Later(() => { try { BurstModel(bm, Gibs.Kind.Brain, c, fwd, up, dir, sp, new Vector3(0f, 0.012f, 0.01f), Quaternion.Euler(0f, 90f, 0f), 0.85f, 1.8f, 5f, 0.05f); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] head explode brain: " + e.Message); } }); }
+            }
+            int nc = models ? Random.Range(4, 7) : Random.Range(6, 10);
             for (int i = 0; i < nc; i++)
             {
-                var o = Way(0.9f);
-                if (Chunk(c + o * 0.04f, o * R(2.5f, 6.5f) * sp, Random.Range(2, 6), R(0.8f, 1.05f))) chunks++;
+                var o = Way(0.9f); Vector3 v = o * R(2.5f, 6.5f) * sp; int np = Random.Range(4, 9); float sz = R(0.95f, 1.15f) * ps;
+                Gibs.Later(() => Chunk(c + o * 0.04f, v, np, sz)); chunks++;
             }
-            int nb = Random.Range(5, 9);
-            for (int i = 0; i < nb; i++) { var o = Way(0.8f); Gibs.Spawn(Gibs.Kind.Brain, c + Random.insideUnitSphere * 0.04f, o * R(2f, 6f) * sp, R(0.35f, 0.65f)); bits++; }
-            int ns = Random.Range(6, 10);
-            for (int i = 0; i < ns; i++) { var o = Way(0.8f); if (SkullBit(c + Random.insideUnitSphere * 0.04f, o * R(2.5f, 7f) * sp)) bits++; }
-            int nm = Random.Range(3, 6);
-            for (int i = 0; i < nm; i++) { var o = Way(0.6f); Gibs.Spawn(Gibs.Kind.Meat, c + Random.insideUnitSphere * 0.04f, o * R(1.5f, 4.5f) * sp, R(0.25f, 0.45f)); bits++; }
+            int nb = models ? Random.Range(2, 4) : Random.Range(4, 7);
+            for (int i = 0; i < nb; i++) { var o = Way(0.8f); Gibs.Spawn(Gibs.Kind.Brain, c + Random.insideUnitSphere * 0.04f, o * R(2f, 6f) * sp, R(0.6f, 1f) * ps); bits++; }
+            int ns = skullN > 0 ? Random.Range(1, 3) : Random.Range(6, 10);
+            for (int i = 0; i < ns; i++) { var o = Way(0.8f); var at0 = c + Random.insideUnitSphere * 0.04f; var v = o * R(2.5f, 7f) * sp; Gibs.Later(() => SkullBit(at0, v)); bits++; }
+            int nm = Random.Range(2, 4);
+            for (int i = 0; i < nm; i++) { var o = Way(0.6f); Gibs.Spawn(Gibs.Kind.Meat, c + Random.insideUnitSphere * 0.04f, o * R(1.5f, 4.5f) * sp, R(0.35f, 0.6f) * ps); bits++; }
 
             // blood: bursts every way, a mist cloud along the shot and up, the big head splash, a gush out of the neck
             for (int i = 0; i < 6; i++) Blood.Burst(c, Way(0.8f), 1.1f, 1.6f);
@@ -56,8 +68,37 @@ namespace Atsuko.Gore
             Blood.Squib(c, dir, 2.2f, true);
             Blood.Squib(c, (up + dir * 0.3f).normalized, 1.8f, true);
             if (neck != null) Blood.Gush(neck, neckTop, up, Mathf.Clamp(pw, 0.9f, 1.3f));
-            Plugin.Log.LogInfo($"[Gore] WHOLE HEAD exploded on {p.Profile?.Nickname}: punch {punch:0.00}, chunks {chunks}, bits {bits}, gear off {gear}, took {sw.Elapsed.TotalMilliseconds:0.0} ms");
+            Plugin.Log.LogInfo($"[Gore] WHOLE HEAD exploded on {p.Profile?.Nickname}: punch {punch:0.00}, chunks {chunks}, skull model {(skullN > 0 ? "yes" : "no")}, brain model {(brainN > 0 ? "yes" : "no")}, bits {bits} (queued), gear off {gear}, took {sw.Elapsed.TotalMilliseconds:0.0} ms");
             return true;
+        }
+
+        // 1.0.56: a whole model (the skull, the brain) placed in the head like the opened head's (Head.OpenAt), then every piece of it
+        // thrown out from the head's middle, mostly along the shot. Returns the pieces thrown (0 = no model, or one piece only: not used).
+        static int BurstModel(GameObject model, Gibs.Kind kind, Vector3 c, Vector3 fwd, Vector3 up, Vector3 dir, float sp, Vector3 lp, Quaternion lr, float ls, float v0, float v1, float mass)
+        {
+            if (model == null) return 0;
+            var root = new GameObject("Gore head burst").transform;
+            root.position = c; root.rotation = Quaternion.LookRotation(fwd, up);
+            root.localScale = Vector3.one * Plugin.SkullScale.Value;
+            var g = Object.Instantiate(model, root, false);
+            g.transform.localPosition = lp; g.transform.localRotation = lr; g.transform.localScale = Vector3.one * ls;
+            if (!g.activeSelf) g.SetActive(true);
+            Gibs.Paint(g, kind);
+            var parts = new System.Collections.Generic.List<Transform>();
+            foreach (var mf in g.GetComponentsInChildren<MeshFilter>(true)) if (mf.sharedMesh != null) parts.Add(mf.transform);
+            int n = 0;
+            if (parts.Count >= 2)
+                foreach (var t in parts)
+                {
+                    if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
+                    Vector3 mid = t.TransformPoint(t.GetComponent<MeshFilter>().sharedMesh.bounds.center);
+                    Vector3 o = mid - c; o = o.sqrMagnitude > 1e-6f ? o.normalized : Random.onUnitSphere;
+                    Vector3 v = (o + dir * 0.9f + up * 0.25f).normalized * R(v0, v1) * sp + Random.insideUnitSphere * 0.8f;
+                    Gibs.Throw(t, v, mass);
+                    n++;
+                }
+            Object.Destroy(root.gameObject);   // the pieces were taken out of it (Gibs.Throw); the rest goes
+            return n;
         }
     }
 }

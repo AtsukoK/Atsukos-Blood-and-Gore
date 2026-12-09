@@ -17,14 +17,30 @@ namespace Atsuko.Gore
     // Physics is local on each machine (Fika does not sync these pushes): bodies may lie a little differently for each player.
     internal static class Ragdolls
     {
-        static bool vcFound, patched;
-        internal static bool On => patched && Plugin.RagdollsOn.Value;
+        static bool patched;
+        // 1.0.59: VC was looked for in Awake, before VC itself had loaded (log: type not found), so both ragdoll systems ran together.
+        // Now asked the first time it matters (in a raid every plugin is loaded)
+        static int vc = -1;
+        internal static bool VcPresent
+        {
+            get
+            {
+                if (vc < 0)
+                {
+                    bool f = BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey("com.servph.VisceralCombat");
+                    vc = f ? 1 : 0;
+                    Plugin.Log.LogInfo(f ? "[Gore] Visceral Combat found: own ragdoll physics stay off (VC does them)" : "[Gore] Visceral Combat not installed");
+                }
+                return vc == 1;
+            }
+        }
+        internal static bool On => patched && Plugin.RagdollsOn.Value && !VcPresent && !EspLink.Present;
 
         static readonly Dictionary<Corpse, float> firstStill = new Dictionary<Corpse, float>();
         static readonly Dictionary<Corpse, float> lastPush = new Dictionary<Corpse, float>();
         sealed class Woken { public Corpse C; public float Last; }
         static readonly List<Woken> woken = new List<Woken>();
-        sealed class Blast { public Vector3 P; public float R, S, Until; public readonly HashSet<Rigidbody> Done = new HashSet<Rigidbody>(); }
+        sealed class Blast { public Vector3 P; public float R, S, Until; public bool Bodies; public readonly HashSet<Rigidbody> Done = new HashSet<Rigidbody>(); }
         static readonly List<Blast> blasts = new List<Blast>();
         static readonly List<(Vector3 p, float t, float r)> recent = new List<(Vector3, float, float)>();
 
@@ -45,8 +61,6 @@ namespace Atsuko.Gore
 
         internal static void Init(Harmony h)
         {
-            vcFound = AccessTools.TypeByName("VisceralCombat.VisceralEntry") != null;
-            if (vcFound) { Plugin.Log.LogInfo("[Gore] Visceral Combat found: own ragdoll physics stay off (VC does them)"); return; }
             try
             {
                 var still = typeof(Ragdolls).GetMethod(nameof(StillPost), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
@@ -61,7 +75,7 @@ namespace Atsuko.Gore
                 if (ex != null) h.Patch(ex, postfix: new HarmonyMethod(typeof(Ragdolls), nameof(BlastPost)));
                 else Plugin.Log.LogWarning("[Gore] Grenade.Explosion not found: no blast pushes on bodies");
                 patched = true;
-                Plugin.Log.LogInfo($"[Gore] own ragdoll physics ready ({(Plugin.RagdollsOn.Value ? "on" : "off in the settings")})");
+                Plugin.Log.LogInfo($"[Gore] own ragdoll physics patched ({(Plugin.RagdollsOn.Value ? "on" : "off in the settings")}; they step aside for Visceral Combat or Euphoria Style Physics)");
             }
             catch (Exception e) { Plugin.Log.LogError("[Gore] ragdoll patches: " + e.Message); }
         }
@@ -69,7 +83,13 @@ namespace Atsuko.Gore
         // keep the rigidbodies when the body is out of sight (vanilla removes them: the body could never move again)
         static void CreatedPost(Corpse __instance)
         {
-            try { if (On && __instance != null && __instance.Ragdoll != null) __instance.Ragdoll._keepRigidbody = true; } catch { }
+            try
+            {
+                if (__instance == null || !On) return;
+                if (__instance.Ragdoll != null) __instance.Ragdoll._keepRigidbody = true;
+                Track(__instance);
+            }
+            catch { }
         }
 
         // the game asks every frame whether the body lies still (then it is frozen): not while it is young or was just pushed
@@ -92,7 +112,20 @@ namespace Atsuko.Gore
                 if (recent.Count >= 16) recent.RemoveAt(0);
                 recent.Add((grenadePosition, Time.time, grenadeItem != null ? grenadeItem.MaxExplosionDistance : 5f));
                 VcLink.BlastAt(grenadePosition, grenadeItem != null ? grenadeItem.MaxExplosionDistance : 5f);   // 1.0.39: dead bodies near it
-                if (!On || Plugin.RagdollBlast.Value <= 0f || grenadeItem == null) return;
+                // 1.0.62 (user: match VC's grenade throw): what Visceral Combat would have done here, for comparing with ESP's
+                // "thrown by a blast at X m/s" lines. VC: AddExplosionForce(strength * 0.5 * 190, pos, radius = random min..max reach),
+                // ForceMode.Force once = impulse force * fixed step, falling off linearly to 0 at the radius
+                if (grenadeItem != null && grenadeItem.GetStrength > 0f)
+                    try
+                    {
+                        float st = grenadeItem.GetStrength, rad = (grenadeItem.MinExplosionDistance + grenadeItem.MaxExplosionDistance) * 0.5f;
+                        float imp = st * 0.5f * 190f * Time.fixedDeltaTime;
+                        string At(float d) => rad > d ? (imp * (1f - d / rad) / 10f).ToString("0.0") : "0";
+                        Plugin.Log.LogInfo($"[Gore] blast strength {st:0.#}, reach {grenadeItem.MinExplosionDistance:0.#}-{grenadeItem.MaxExplosionDistance:0.#} m, fixed step {Time.fixedDeltaTime:0.0000}: VC would push a 10 kg body part {At(1f)} m/s at 1 m, {At(2f)} at 2 m, {At(4f)} at 4 m (per collider hit)");
+                    }
+                    catch { }
+                // 1.0.62: cut-off limbs are ours, so a blast throws them also when Euphoria Style Physics / VC throw the bodies
+                if (Plugin.RagdollBlast.Value <= 0f || grenadeItem == null) return;
                 // 1.0.14 (user: .50 cal impacts next to bodies threw them): explosive rounds go through Grenade.Explosion too, with a tiny
                 // blast; it was raised to 2 m and given a grenade's full push. Now the push and its reach follow the real blast size:
                 // a grenade (5 m and more) pushes fully, a round's small blast only nudges what lies right by it
@@ -103,7 +136,7 @@ namespace Atsuko.Gore
                 Plugin.Log.LogInfo($"[Gore] blast {(grenadeItem as EFT.InventoryLogic.Item)?.TemplateId}: reach {raw:0.0} m, push x{sc:0.00}");
                 if (sc < 0.02f) return;
                 // bodies killed by this blast become ragdolls a moment later: looked for over 0.6 s
-                if (blasts.Count < 8) blasts.Add(new Blast { P = grenadePosition, R = r, S = sc, Until = Time.time + 0.6f });
+                if (blasts.Count < 8) blasts.Add(new Blast { P = grenadePosition, R = r, S = sc, Until = Time.time + 0.6f, Bodies = On });
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast push: " + e.Message); }
         }
@@ -209,13 +242,14 @@ namespace Atsuko.Gore
                 catch { }
                 if (firstStill.Count > 400) { firstStill.Clear(); lastPush.Clear(); }
             }
-            if (!On) { blasts.Clear(); return; }
+            if (now > nextNet) { nextNet = now + 2f; try { SafetyNet(now); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] body freeze: " + e.Message); } }
             for (int i = blasts.Count - 1; i >= 0; i--)
             {
                 var b = blasts[i];
                 try { DoBlast(b); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast push: " + e.Message); }
                 if (now > b.Until) blasts.RemoveAt(i);
             }
+            if (!On) return;
             for (int i = woken.Count - 1; i >= 0; i--)
             {
                 var w = woken[i];
@@ -247,11 +281,63 @@ namespace Atsuko.Gore
             }
         }
 
+        // 1.0.59 (user log 2026-12-09: awake physics bodies grew by ~14 per dead body, 250 -> 1280 at 72 bodies, fps 60 -> 30):
+        // a body that still has moving parts long after death is frozen here, the way the game freezes one that lies still.
+        // Settled = every part slower than a crawl; after the hard limit it is frozen whatever it does.
+        sealed class Body { public Corpse C; public float Born; }
+        static readonly List<Body> bodies = new List<Body>();
+        static float nextNet;
+        // bodies the safety net watches: every new one with our physics on; with Euphoria Style Physics only the ones we took over
+        internal static void Track(Corpse c)
+        {
+            if (c == null) return;
+            if (bodies.Count > 300) bodies.RemoveAll(b => b.C == null);
+            foreach (var b in bodies) if (b.C == c) return;
+            bodies.Add(new Body { C = c, Born = Time.time });
+        }
+        internal static int NetFrozen;
+        static void SafetyNet(float now)
+        {
+            float soft = Mathf.Max(Plugin.RagdollAwake.Value + 15f, 30f), hard = soft + 60f;
+            for (int i = bodies.Count - 1; i >= 0; i--)
+            {
+                var b = bodies[i];
+                var c = b.C;
+                if (c == null || c.Ragdoll == null) { bodies.RemoveAt(i); continue; }
+                float age = now - b.Born;
+                if (age < soft) continue;
+                if (lastPush.TryGetValue(c, out var lp) && now - lp < 5f) continue;
+                bool inWoken = false;
+                foreach (var w in woken) if (w.C == c) { inWoken = true; break; }
+                if (inWoken) continue;   // Tick freezes those itself
+                var r = c.Ragdoll;
+                bool anyLoose = false, moving = false;
+                foreach (var s in r._rigidbodySpawners)
+                {
+                    var rb = s != null ? s.Rigidbody : null;
+                    if (rb == null || rb.isKinematic) continue;
+                    anyLoose = true;
+                    if (rb.GetMassNormalizedKineticEnergy() > 0.05f) moving = true;
+                }
+                if (!anyLoose) { if (r._isPhysicsDone) bodies.RemoveAt(i); continue; }
+                if (moving && age < hard) continue;
+                foreach (var s in r._rigidbodySpawners)
+                {
+                    var rb = s != null ? s.Rigidbody : null;
+                    if (rb == null || rb.isKinematic) continue;
+                    PhysicsExtensions.UpdateController.UnsupportRigidbody(rb);
+                    rb.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                    rb.isKinematic = true;
+                }
+                NetFrozen++;
+            }
+        }
+
         static readonly Collider[] near = new Collider[256];
         static void DoBlast(Blast b)
         {
-            int n = Physics.OverlapSphereNonAlloc(b.P, b.R, near, ~0, QueryTriggerInteraction.Ignore);
             float speed = 7f * b.S * Plugin.RagdollBlast.Value;
+            int n = b.Bodies ? Physics.OverlapSphereNonAlloc(b.P, b.R, near, ~0, QueryTriggerInteraction.Ignore) : 0;
             for (int i = 0; i < n; i++)
             {
                 var col = near[i];
@@ -275,6 +361,6 @@ namespace Atsuko.Gore
             }
         }
 
-        internal static string Summary() => $"ragdolls: pushes {Pushes}, blast pushes {BlastPushes}, woken {Rewoken}, frozen again {Refrozen}";
+        internal static string Summary() => $"ragdolls: pushes {Pushes}, blast pushes {BlastPushes}, woken {Rewoken}, frozen again {Refrozen}, frozen late {NetFrozen}";
     }
 }

@@ -12,10 +12,10 @@ Shader "Atsuko/BloodFlow/CutEdge"
         _Fresh ("Fresh blood", Color) = (0.11, 0.005, 0.003, 1)
         _Dark ("Thick blood", Color) = (0.06, 0.002, 0.0015, 1)
         _Dry ("Dried colour", Color) = (0.03, 0.007, 0.005, 1)
-        _Skin ("Torn skin", Color) = (0.62, 0.40, 0.35, 1)
-        _Fat ("Fat", Color) = (0.74, 0.60, 0.33, 1)
+        _Skin ("Torn skin", Color) = (0.36, 0.15, 0.12, 1)
+        _Fat ("Fat", Color) = (0.50, 0.36, 0.16, 1)
         _Raw ("Raw flesh", Color) = (0.42, 0.045, 0.035, 1)
-        _Edge ("Edge band width scale (1.0.29)", Float) = 2
+        _Edge ("Edge band width scale (1.0.29)", Float) = 1.3
         _Brightness ("Brightness", Float) = 1
         _DryTime ("Seconds to dry", Float) = 240
         _Soak ("Soak width (m)", Float) = 0.035
@@ -95,6 +95,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                 float now = _BloodFlowTime;
                 float age = max(now - i.data.z, 0);
                 float dry = saturate(age / max(_DryTime, 1));
+                dry *= 1 - _BloodFlowNoDry;
                 float grow = 1 - pow(1 - saturate(age / max(_RunTime, 0.1)), 2);
 
                 // the torn line wanders off the cut's circle (big and small tears)
@@ -133,19 +134,21 @@ Shader "Atsuko/BloodFlow/CutEdge"
                 // 3: torn raw skin, smeared, a broken fat line, then wet dark flesh at the cut, a little way in
                 // 1.0.29 (user: the cut's edge did not show, it read as a blood pool): bands x _Edge wide, the skin less smeared
                 float E = max(_Edge, 0.25);
-                float skinW = (0.012 + 0.008 * vnoise2(q * 3 + seed * 6)) * E;
+                // 1.0.56 (user: the edge read as a clean whitish ring): darker bruised skin, a ragged band (finer noise), more blood over it,
+                // the fat only in broken bits
+                float skinW = (0.011 + 0.008 * vnoise2(q * 3 + seed * 6) + 0.007 * (vnoise2(q * 9 + seed * 4) - 0.5)) * E;
                 if (d < skinW)
                 {
                     float sm = saturate((vnoise2(q * 4 + seed * 3) - 0.3) * 2.2);
                     float3 skin = _Skin.rgb * (0.75 + 0.35 * vnoise2(q * 11 + seed));
-                    skin = lerp(skin, _Fresh.rgb * 1.5, max(sm * 0.45, clot * 0.35));
+                    skin = lerp(skin, _Fresh.rgb * 1.5, max(sm * 0.7, clot * 0.5));
                     float a = saturate((skinW - d) / (0.003 * E) + (fib - 0.5) * 1.2);
                     col = lerp(col, skin, a); cov = max(cov, a);
                     gloss = lerp(gloss, lerp(0.3, 0.75, sm), a);
 
                     float fatAt = (0.0045 + 0.002 * vnoise2(q * 5 + seed * 8)) * E;
-                    float fat = saturate((0.0018 * E - abs(d - fatAt)) / (0.0008 * E)) * saturate((vnoise2(q * 6 + seed * 9) - 0.25) * 4);
-                    col = lerp(col, _Fat.rgb * (0.85 + 0.3 * fib), fat * 0.9);
+                    float fat = saturate((0.0018 * E - abs(d - fatAt)) / (0.0008 * E)) * saturate((vnoise2(q * 6 + seed * 9) - 0.45) * 4);
+                    col = lerp(col, _Fat.rgb * (0.85 + 0.3 * fib), fat * 0.55);
                     gloss = lerp(gloss, 0.7, fat);
 
                     float raw = saturate((0.0035 * E - d) / (0.0015 * E));

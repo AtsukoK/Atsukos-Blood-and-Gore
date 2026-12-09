@@ -127,11 +127,17 @@ namespace Atsuko.Gore
             var rb = g.AddComponent<Rigidbody>();
             rb.mass = mass; rb.drag = 0.05f; rb.angularDrag = 0.3f;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
-            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            // 1.0.57 (user: performance much worse with 1.0.56's many more pieces): speculative CCD (much cheaper than ContinuousDynamic),
+            // small pieces cast no shadow, and a piece that has come to rest loses its physics (GibSettle)
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+            rb.sleepThreshold = 0.05f;
             rb.velocity = v;
             rb.angularVelocity = UnityEngine.Random.insideUnitSphere * 18f;
+            float size = box.size.magnitude * g.transform.lossyScale.x;
+            if (size < 0.08f) foreach (var rr in g.GetComponentsInChildren<Renderer>()) rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var gb = g.AddComponent<GibBlood>();
-            gb.Size = Mathf.Clamp(box.size.magnitude * 0.6f * g.transform.lossyScale.x, 0.01f, 0.08f);
+            gb.Size = Mathf.Clamp(size * 0.6f, 0.01f, 0.08f);
+            g.AddComponent<GibSettle>();
             Keep(g);
         }
 
@@ -141,6 +147,10 @@ namespace Atsuko.Gore
         struct Pending { public Kind K; public Vector3 P, V; public float S; }
         static readonly Queue<Pending> pending = new Queue<Pending>();
         static readonly System.Diagnostics.Stopwatch pumpWatch = new System.Diagnostics.Stopwatch();
+        // 1.0.57: any gib work (head explode chunks, skull / brain model bursts) queued for Pump, made a few per frame
+        static readonly Queue<System.Action> jobs = new Queue<System.Action>();
+        internal static void Later(System.Action a) { if (jobs.Count < 200) jobs.Enqueue(a); }
+
         internal static void Spawn(Kind k, Vector3 p, Vector3 v, float scale)
         {
             if (pending.Count > 400) return;
@@ -150,9 +160,14 @@ namespace Atsuko.Gore
         // a few each frame: at least 3, then until about 1.5 ms is used
         internal static void Pump()
         {
-            if (pending.Count == 0) return;
+            if (pending.Count == 0 && jobs.Count == 0) return;
             pumpWatch.Restart();
             int made = 0;
+            while (jobs.Count > 0 && (made < 2 || pumpWatch.Elapsed.TotalMilliseconds < 1.5))
+            {
+                var j = jobs.Dequeue(); made++;
+                try { j(); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] gib job: " + e.Message); }
+            }
             while (pending.Count > 0 && (made < 3 || pumpWatch.Elapsed.TotalMilliseconds < 1.5))
             {
                 var q = pending.Dequeue(); made++;
@@ -176,6 +191,14 @@ namespace Atsuko.Gore
             piece.position = p; piece.rotation = UnityEngine.Random.rotation;
             piece.localScale = Vector3.one * scale;
             Throw(piece, v, k == Kind.Bone ? 0.15f : 0.06f);
+        }
+
+        // 1.0.57: for the [Perf] line: pieces kept, how many still have physics, how many are waiting to be made
+        internal static string Stats()
+        {
+            int live = 0, phys = 0;
+            foreach (var g in thrown) { if (g == null) continue; live++; if (g.GetComponent<Rigidbody>() != null) phys++; }
+            return $"{live} ({phys} with physics, {pending.Count + jobs.Count} queued)";
         }
 
         static void Keep(GameObject g)
@@ -218,5 +241,29 @@ namespace Atsuko.Gore
             lastP = ct.point;
         }
         void OnCollisionExit(Collision c) { sliding = false; }
+    }
+
+    // 1.0.57: a thrown piece that has come to rest (asleep or nearly still for a while, or after 15 s at most) loses its rigidbody and
+    // collider: it stays where it lies as a plain mesh, no physics or collision callbacks any more
+    internal sealed class GibSettle : MonoBehaviour
+    {
+        float born, still, next;
+        void Awake() { born = Time.time; next = born + 2f; }
+        void Update()
+        {
+            float now = Time.time;
+            if (now < next) return;
+            next = now + 0.5f;
+            var rb = GetComponent<Rigidbody>();
+            if (rb == null) { Destroy(this); return; }
+            if (rb.IsSleeping() || rb.velocity.sqrMagnitude < 0.0025f) still += 0.5f; else still = 0f;
+            if (still >= 1f || now - born > 15f)
+            {
+                Destroy(rb);
+                var col = GetComponent<Collider>(); if (col != null) Destroy(col);
+                var gb = GetComponent<GibBlood>(); if (gb != null) Destroy(gb);
+                Destroy(this);
+            }
+        }
     }
 }

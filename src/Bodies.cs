@@ -53,6 +53,7 @@ namespace Atsuko.BloodFlow
         public float PoolR, NextFollow, MoveAt;
         public Vector3 MovePos;
         public int PoolsHere, Sliding;
+        public Vector3 DragLast; public float DragDist, Wet; public bool DragOn;
         public readonly List<Vector3> HitPools = new List<Vector3>();   // pools from hits on the dead (where)
         public float NextHitPool;
         public readonly List<FleshPatch> F = new List<FleshPatch>();   // layered flesh wounds (Flesh.cs)
@@ -142,6 +143,25 @@ namespace Atsuko.BloodFlow
         }
 
         internal static int Count => all.Count;
+        internal static IEnumerable<Body> All => all.Values;
+        // 1.0.60: how many renderers of bodies the cameras draw (this frame): the game's own and ours ("(gore" copies, cut pieces)
+        internal static void Drawn(out int game, out int ours, out int bodiesSeen)
+        {
+            game = 0; ours = 0; bodiesSeen = 0;
+            foreach (var kv in all)
+            {
+                var b = kv.Value;
+                if (b.Gone || b.Root == null) continue;
+                bool any = false;
+                foreach (var r in b.Root.GetComponentsInChildren<Renderer>(false))
+                {
+                    if (r == null || !r.enabled || !r.isVisible) continue;
+                    any = true;
+                    if (r.name.Contains("(gore") || r.name.StartsWith("Gore")) ours++; else game++;
+                }
+                if (any) bodiesSeen++;
+            }
+        }
 
         static float Rand(float a, float b) => UnityEngine.Random.Range(a, b);
 
@@ -345,10 +365,11 @@ namespace Atsuko.BloodFlow
                     float dist = to.magnitude;
                     if (dist > 3f && Vector3.Dot(to, fwd) < dist * cosA - 1.2f) { slow = true; offNow++; }
                 }
+                if (!slow && Sight.Hidden(b.Root, b.Root.position)) { slow = true; offNow++; }
                 try { if (World.Wounds != null) MoveWounds(b, now, slow); } catch (Exception e) { Blood.Fault("wet wounds", e); }
                 try { if (World.Flesh != null) Flesh.Move(b, now, slow); } catch (Exception e) { Blood.Fault("flesh wounds", e); }
                 try { if (World.CutEdges != null) CutEdge.Move(b, now, slow); } catch (Exception e) { Blood.Fault("cut edges", e); }
-                try { TickBody(b, now, far); }
+                try { TickBody(b, now, far, slow && !far); }
                 catch (Exception e) { Blood.Fault("body", e); gone.Add(kv.Key); }
             }
             OffScreen = offNow; if (offNow > OffScreenMost) OffScreenMost = offNow;
@@ -372,7 +393,7 @@ namespace Atsuko.BloodFlow
             return lvl;
         }
 
-        static void TickBody(Body b, float now, bool far)
+        static void TickBody(Body b, float now, bool far, bool offView = false)
         {
             // 1.0.47 (user: grenade kills' blood came late): a death is looked for every frame (the rest stays every 0.5 s)
             if (!b.Dead && b.P != null && b.P.HealthController != null && !b.P.HealthController.IsAlive) b.NextCheck = now;
@@ -409,6 +430,9 @@ namespace Atsuko.BloodFlow
                 anyBleeding |= bleeding;
                 if (w.T != null && now >= w.T.Next) Step(b, w, now);
                 if (!bleeding || w.T != null || !Plugin.Trickles.Value || b.LightFar || now < w.NextTrickle || activeTrickles >= 20) continue;
+                // 1.0.58 (perf): a dead body out of view starts no new trickles (each step paints the body: a full redraw of it into its
+                // blood layer); the wound keeps its bleeding time, so trickles go on when it is looked at again
+                if (offView && b.Dead && !Plugin.OffViewTrickles.Value) continue;
                 StartTrickle(b, w, now);
             }
 
@@ -582,48 +606,77 @@ namespace Atsuko.BloodFlow
             }
             b.PoolR = Mathf.Clamp(0.18f + 0.07f * PoolStrength(b), 0.2f, 0.7f) * Plugin.PoolSize.Value;
             b.Pool = Spray.Pool(h.point, h.normal, b.PoolR, true, b.Root);
-            b.PoolAt = new Vector3(c.x, h.point.y, c.z); b.LastSmear = b.PoolAt; b.PoolsHere = 1;
+            b.PoolAt = new Vector3(c.x, h.point.y, c.z); b.LastSmear = b.PoolAt; b.PoolsHere = 1; b.DragLast = c;
             PoolsMade++;
         }
 
         // a dead body that is moved: a smear behind it; its pool stays where it was and a new one grows where it rests
+        // 1.0.64 (user: drag marks when a body is moved while it pools): before, a smear needed 0.6 m/s for 0.6 s, so a body pulled
+        // slowly (drag mods, walking into it, hands) never left one. Now: moving = more than 3 cm between checks (0.2 s); a drag = moving
+        // 3 checks in a row or 0.35 m since it started moving (a shot jolting it once is no drag). The smear is fed by the pool it lay in
+        // (wide and dark leaving it, thinning out over ~2.5 m) and by wounds still bleeding.
         static void Follow(Body b, float now)
         {
             if (!World.Ready) return;
             Vector3 c = b.Centre();
-            Vector3 flat = c - b.LastSmear; flat.y = 0f;
-            if (flat.sqrMagnitude < 0.12f * 0.12f) { b.Sliding = 0; return; }
-            b.Sliding++;
-            if (!Spray.Ground(c + Vector3.up * 0.3f, 2.5f, b.Root, out var h) || h.normal.y < 0.5f) { b.LastSmear = c; return; }
+            Vector3 step = c - b.DragLast; step.y = 0f;
+            b.DragLast = c;
             bool bleeding = false;
             foreach (var w in b.W) if (now < w.BleedUntil) { bleeding = true; break; }
-            bool wet = bleeding || (b.Pool != null && b.Pool.LastR > 0.12f);
-            // smears only for a body that keeps sliding (3 checks in a row, 0.6 s): a shot knocking it once is no drag
-            if (wet && b.Sliding >= 3 && flat.sqrMagnitude < 2f * 2f)
+            if (step.sqrMagnitude < 0.03f * 0.03f)
             {
-                float width = Mathf.Clamp(0.05f + 0.02f * PoolStrength(b), 0.06f, 0.16f) * Rand(0.8f, 1.2f);
-                Spray.Smear(b.LastSmear, h.point, h.normal, width);
-                if (UnityEngine.Random.value < 0.5f) DripDown(b, c, 0.8f);
+                b.Sliding = 0; b.DragDist = 0f; b.DragOn = false;
+                b.LastSmear = new Vector3(c.x, b.LastSmear.y, c.z);
             }
-            b.LastSmear = h.point;
-            Vector3 away = h.point - b.PoolAt; away.y = 0f;
+            else if (step.sqrMagnitude < 2f * 2f)
+            {
+                if (b.Sliding == 0)
+                {
+                    // starts moving: how wet it is = lying in its pool (inside its reach) or bleeding
+                    float r0 = b.Pool != null ? b.Pool.LastR : b.PoolR * 0.5f;
+                    Vector3 fromPool = c - b.PoolAt; fromPool.y = 0f;
+                    float poolWet = r0 > 0.1f && fromPool.magnitude < r0 + 0.3f ? Mathf.Clamp01(r0 / 0.35f) : 0f;
+                    b.Wet = Mathf.Max(b.Wet, poolWet);
+                }
+                b.Sliding++;
+                b.DragDist += step.magnitude;
+                if (!b.DragOn && (b.Sliding >= 3 || b.DragDist > 0.35f)) b.DragOn = true;
+                if (b.DragOn && Spray.Ground(c + Vector3.up * 0.3f, 2.5f, b.Root, out var h) && h.normal.y >= 0.5f)
+                {
+                    Vector3 seg = h.point - b.LastSmear; seg.y = 0f;
+                    float wet = Mathf.Max(b.Wet, bleeding ? 0.5f : 0f);
+                    if (seg.magnitude >= 0.1f && seg.magnitude < 2.5f && wet > 0.08f)
+                    {
+                        float width = Mathf.Clamp(0.05f + 0.02f * PoolStrength(b), 0.06f, 0.16f) * (0.55f + 0.75f * wet) * Rand(0.85f, 1.15f);
+                        Vector3 a = new Vector3(b.LastSmear.x, h.point.y, b.LastSmear.z);
+                        Spray.Smear(a, h.point, h.normal, width);
+                        if (wet > 0.6f) Spray.Smear(a + Vector3.Cross(h.normal, seg.normalized) * width * Rand(-0.8f, 0.8f), h.point, h.normal, width * 0.5f);   // a second streak while soaked
+                        if (bleeding && UnityEngine.Random.value < 0.5f) DripDown(b, c, 0.8f);
+                        // the pool's blood runs out over the distance dragged; bleeding keeps it going
+                        b.Wet *= Mathf.Exp(-seg.magnitude / 2.5f);
+                        b.LastSmear = h.point;
+                    }
+                    else if (seg.magnitude >= 2.5f || wet <= 0.08f) b.LastSmear = h.point;
+                }
+            }
+            if (!Spray.Ground(c + Vector3.up * 0.3f, 2.5f, b.Root, out var g) || g.normal.y < 0.5f) return;
+            Vector3 away = g.point - b.PoolAt; away.y = 0f;
             float r = b.Pool != null ? b.Pool.LastR : 0f;
             // a hit jolting the body is not a drag: a new pool only once it lies still somewhere else (1 s, well away from its pool)
             if (away.magnitude <= Mathf.Max(0.5f, r * 1.1f)) { b.MoveAt = 0f; return; }
-            if (b.MoveAt <= 0f || (h.point - b.MovePos).sqrMagnitude > 0.1f * 0.1f) { b.MoveAt = now; b.MovePos = h.point; return; }
+            if (b.MoveAt <= 0f || (g.point - b.MovePos).sqrMagnitude > 0.1f * 0.1f) { b.MoveAt = now; b.MovePos = g.point; return; }
             if (now - b.MoveAt < 1f) return;
             b.MoveAt = 0f;
+            Spray.Freeze(b.Pool);
+            b.Pool = null;
+            b.PoolAt = g.point;
+            b.Wet = 0f;
+            if (bleeding && b.PoolsHere < 8 && g.normal.y > 0.6f)
             {
-                Spray.Freeze(b.Pool);
-                b.Pool = null;
-                b.PoolAt = h.point;
-                if (bleeding && b.PoolsHere < 8 && h.normal.y > 0.6f)
-                {
-                    b.PoolR = Mathf.Max(0.12f, b.PoolR * 0.8f);
-                    b.Pool = Spray.Pool(h.point, h.normal, b.PoolR, true, b.Root);
-                    b.PoolsHere++;
-                    PoolsMade++;
-                }
+                b.PoolR = Mathf.Max(0.12f, b.PoolR * 0.8f);
+                b.Pool = Spray.Pool(g.point, g.normal, b.PoolR, true, b.Root);
+                b.PoolsHere++;
+                PoolsMade++;
             }
         }
 

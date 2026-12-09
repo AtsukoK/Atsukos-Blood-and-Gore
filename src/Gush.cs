@@ -320,11 +320,22 @@ namespace Atsuko.BloodFlow
             if (list.Count == 0) return;
             float now = Time.time, sz = Plugin.DropSize.Value;
             Vector3 gr = Physics.gravity;
+            // 1.0.58 (perf): a gush out of view (the Off-screen angle cone) or past 45 m is not drawn this frame
+            Transform eye = null; try { eye = Blood.Eye(); } catch { }
+            bool offOn = Plugin.OffScreenSlow.Value && eye != null;
+            Vector3 fwd = offOn ? eye.forward : Vector3.forward, ep = offOn ? eye.position : cam;
+            float cosA = Mathf.Cos(Plugin.OffScreenAngle.Value * Mathf.Deg2Rad);
             foreach (var g in list)
             {
+                var air = g.air;
+                int keep = 0;
+                for (int i = 0; i < air.Count; i++) if (now < air[i].T1) air[keep++] = air[i];
+                if (keep < air.Count) air.RemoveRange(keep, air.Count - keep);
+                Vector3 to = g.LastPos - ep; float dist = to.magnitude;
+                if (dist > 45f) continue;
+                if (offOn && dist > 3f && Vector3.Dot(to, fwd) < dist * cosA - 1.2f) continue;
                 bool smooth = Plugin.SmoothStreams.Value && StreamTube.Ready;
                 if (g.OozeStart >= 0f && now <= g.OozeUntil && (g.OozeDrip - cam).sqrMagnitude < 45f * 45f) { if (smooth) g.TubeOoze(now, sz); else g.DrawOoze(now, sz); }
-                g.air.RemoveAll(a => now >= a.T1);
                 if (smooth) { g.TubeGush(now, sz, cam); continue; }
                 bool have = false; Vector3 prev = Vector3.zero; float prevW = 0f;
                 for (int i = 0; i < g.air.Count; i++)

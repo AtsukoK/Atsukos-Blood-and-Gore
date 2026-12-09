@@ -18,7 +18,8 @@ namespace Atsuko.Gore
     {
         internal static ManualLogSource Log;
         internal static HarmonyLib.Harmony H;
-        internal static ConfigEntry<bool> CutEdgePaint;
+        internal static ConfigEntry<bool> CutEdgePaint, HeadExplodeSkull;
+        internal static ConfigEntry<float> HeadExplodePieces, InsideFar;
         internal static ConfigEntry<float> CutRunLength, CutEdgeWidth;
         internal static ConfigEntry<float> LimbSpotHits, LimbSpotSize, BigCutPunch, BigCutChance, BlastLimbChance, VcHeadShare;
         internal static ConfigEntry<int> BlastLimbMax;
@@ -107,7 +108,7 @@ namespace Atsuko.Gore
             RagdollsOn = Config.Bind(RG, "Own ragdoll physics", true, "0.9.3: dead bodies stay loose longer instead of freezing after a second, shots push the part they hit, explosions throw bodies round them, and old bodies can still be moved. Does nothing when Visceral Combat is installed (it does its own).");
             RagdollAwake = Config.Bind(RG, "Body stays loose (seconds)", 10f, new ConfigDescription("How long a fresh body keeps moving freely before it may freeze (vanilla about 1 s). It also stays loose for 3 s after every push.", new AcceptableValueRange<float>(1f, 60f)));
             RagdollShot = Config.Bind(RG, "Shot push", 1f, new ConfigDescription("How hard a round pushes a dead body (by the round's energy). 0 = off.", new AcceptableValueRange<float>(0f, 4f)));
-            RagdollBlast = Config.Bind(RG, "Explosion push", 1f, new ConfigDescription("How hard an explosion throws the dead bodies round it. 0 = off.", new AcceptableValueRange<float>(0f, 4f)));
+            RagdollBlast = Config.Bind(RG, "Explosion push", 1f, new ConfigDescription("How hard an explosion throws the dead bodies and cut-off limbs round it (with Euphoria Style Physics or Visceral Combat installed: only the cut-off limbs, they throw the bodies). 0 = off.", new AcceptableValueRange<float>(0f, 4f)));
             RagdollSettle = Config.Bind(RG, "Settle energy", 0.4f, new ConfigDescription("When a body part counts as lying still, against the game's own value (1 = vanilla). Lower = bodies roll and slump a little longer before resting.", new AcceptableValueRange<float>(0.05f, 1f)));
             LimbHits = Config.Bind(S, "Limb comes off after (hits on it)", 3, new ConfigDescription("Not used since 0.9.0 (see Limb comes off after (shots on one spot)).", new AcceptableValueRange<int>(1, 12)));
             CutEase = Config.Bind(S, "Cutting ease (cut mode)", 1f, new ConfigDescription("1.0.9: how easily bodies open up in cut mode (Cut holes in bodies on). 2 = chests / bellies open with half the hits and half the strength, wounds grow twice as fast per hit; 0.5 = twice as hard.", new AcceptableValueRange<float>(0.25f, 4f)));
@@ -131,7 +132,7 @@ namespace Atsuko.Gore
             BlastOpenChance = Config.Bind(S, "Explosion opening chance", 1f, new ConfigDescription("1.0.21: chance a blast kill tears the torso open (any distance).", new AcceptableValueRange<float>(0f, 1f)));
             BlastOpenSize = Config.Bind(S, "Explosion opening size", 1f, new ConfigDescription("1.0.21: size of blast openings (1 = two cuts of about 0.17-0.21 m radius, chest and belly, baring the side facing the blast).", new AcceptableValueRange<float>(0.5f, 2f)));
             CutEdgePaint = Config.Bind(S, "Painted torn edge round openings (cut mode)", true, "1.0.27: each chest / belly opening gets a painted edge (raw flesh, a fat line, torn skin), blood soaked into the clothes round it and runs of blood down from it. Openings close together share one edge. Applies to openings made after it is turned on.");
-            CutEdgeWidth = Config.Bind(S, "Torn edge width", 2f, new ConfigDescription("1.0.29: how wide the painted torn edge round an opening is (torn skin, fat line, raw flesh). 1 = the 1.0.27 width (thin, read as a blood stain from a distance). Live.", new AcceptableValueRange<float>(0.5f, 4f)));
+            CutEdgeWidth = Config.Bind(S, "Torn edge width", 1.3f, new ConfigDescription("1.0.29 (1.0.56: default 1.3, was 2): how wide the painted torn edge round an opening is (torn skin, fat line, raw flesh). 1 = the 1.0.27 width (thin, read as a blood stain from a distance). Live.", new AcceptableValueRange<float>(0.5f, 4f)));
             CutRunLength = Config.Bind(S, "Opening blood run length", 1f, new ConfigDescription("1.0.27: how far the blood runs down from an opening (1 = up to about 0.3 m; explosion openings 1.3 times that).", new AcceptableValueRange<float>(0f, 2f)));
             CutEdgeWidth.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.EdgeWidth(); } catch { } };
             BlastGibs = Config.Bind(S, "Explosion openings throw pieces", true, "1.0.18: rib pieces, gut pieces, bone shards and meat fly out of a blast opening (cut mode).");
@@ -147,9 +148,12 @@ namespace Atsuko.Gore
             PaintCutLevel = Config.Bind(S, "Paint then cut: opens at depth", 1.7f, new ConfigDescription("1.0.31 (Wound mode Paint then cut): a painted wound is cut open for real once it is this deep where the round lands (0 skin, 1 muscle; a rifle round adds about 0.55 a hit: 1.7 = about 3 hits in one place, 2 on an exit). Divided by Cutting ease.", new AcceptableValueRange<float>(0.8f, 4f)));
             PaintMaxLevel = Config.Bind(S, "Paint then cut: paint stops at", 1.15f, new ConfigDescription("1.0.31 (Wound mode Paint then cut): painted wounds go no deeper than this (1.15 = torn muscle; no painted ribs / gut / bone: those come from the real cut). Live.", new AcceptableValueRange<float>(0.6f, 3f)));
             PaintMaxLevel.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.PaintCap(); } catch { } };
-            CutAtOnce = Config.Bind(S, "Paint then cut: big rounds cut at once from", 1.6f, new ConfigDescription("1.0.31: rounds at least this powerful (5.45 = 1, 7.62x54R ~1.4, .338 ~1.7, 12.7 2.2) cut open at once, no paint stage first.", new AcceptableValueRange<float>(1f, 3f)));
+            CutAtOnce = Config.Bind(S, "Paint then cut: big rounds cut at once from", 2.0f, new ConfigDescription("1.0.31 (1.0.56: default 2.0, was 1.6): rounds at least this powerful (5.45 = 1, 7.62x54R ~1.4, .338 ~1.7, 12.7 2.2) cut open at once, no paint stage first.", new AcceptableValueRange<float>(1f, 3f)));
             HeadFull = Config.Bind(S, "Head: whole head can explode", true, "1.0.31 (user): besides the burst that blows a side of the head out, the whole head can explode: it comes off at the neck and goes as a storm of skull, brain and scalp pieces and blood, the helmet / gear flies. Off: only the side burst.");
             HeadFullFrom = Config.Bind(S, "Head: whole head explodes from round power", 1.6f, new ConfigDescription("1.0.31: a head (or neck) hit by a round at least this powerful explodes whole, alive or already dead (5.45 = 1, 7.62x54R ~1.4, .338 ~1.7, 12.7 2.2).", new AcceptableValueRange<float>(1f, 3f)));
+            HeadExplodeSkull = Config.Bind(S, "Head: whole head explode throws the skull and brain models", true, "1.0.56 (user): when a whole head explodes, the modelled skull bursts apart into its own pieces and the modelled brain flies out in pieces, besides the head chunks.");
+            HeadExplodePieces = Config.Bind(S, "Head: whole head explode piece size", 1f, new ConfigDescription("1.0.56: size of the head chunks, brain and meat pieces a whole head explode throws (they are already bigger than in 1.0.55 at 1).", new AcceptableValueRange<float>(0.5f, 2f)));
+            InsideFar = Config.Bind(S, "Insides of holes drawn up to (m)", 30f, new ConfigDescription("1.0.58 (performance): the inside of a hole in clothes / skin is an extra animated copy of that piece; past this distance it is switched off (the hole is a few pixels there anyway). 0 = always drawn.", new AcceptableValueRange<float>(0f, 200f)));
             HeadFullChance = Config.Bind(S, "Head: whole head chance on a burst", 0.25f, new ConfigDescription("1.0.31: when a killing head shot bursts the head, the chance it is the whole head instead of a side, for a 5.45; it goes up with the round's power cubed (7.62x54R ~70 %).", new AcceptableValueRange<float>(0f, 1f)));
             LimbInsides = Config.Bind(S, "Limb insides (cut mode)", true, "1.0.30: arms and legs get muscle and a bone inside the first time they are hit: holes show meat instead of a red cup, deep wounds show the bone. Off: as before.");
             LimbGashes = Config.Bind(S, "Limb wounds open (cut mode)", true, "1.0.30: a strong round, or hits close together, tear a long gash in an arm or leg; more hits into it dig down to the bone (bone shards fly when it gets there).");
@@ -241,6 +245,7 @@ namespace Atsuko.Gore
                 Head.TickBlow();
                 Rig.Learn();
                 Cutter.Tick();
+                LimbBody.TickPlayers();   // 1.0.58
             }
             catch (Exception e) { Log.LogError("[Gore] " + e); }
         }

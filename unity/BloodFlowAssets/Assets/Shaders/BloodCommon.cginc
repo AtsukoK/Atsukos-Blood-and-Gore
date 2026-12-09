@@ -12,6 +12,8 @@
 UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
 sampler2D _NormalsCopy;
 float _BloodFlowTime, _BloodFlowDebug;
+// 1.0.65: 1 = blood never dries or darkens (setting "Blood dries and darkens" off); set as a global by the plugin
+float _BloodFlowNoDry;
 float _Brightness, _DryTime;
 half4 _Fresh, _Dark, _Dry, _Ambient;
 

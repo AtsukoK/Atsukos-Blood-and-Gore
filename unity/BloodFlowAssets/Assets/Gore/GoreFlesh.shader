@@ -10,7 +10,7 @@ Shader "Atsuko/Gore/Flesh"
         _Scale ("Size (m, for the pattern)", Float) = 0.06
         _Muscle ("Muscle", Color) = (0.40, 0.05, 0.04, 1)
         _MuscleDark ("Muscle, blood soaked", Color) = (0.16, 0.012, 0.01, 1)
-        _Fat ("Fat", Color) = (0.72, 0.52, 0.2, 1)
+        _Fat ("Fat", Color) = (0.55, 0.38, 0.15, 1)
         _Bone ("Bone", Color) = (0.62, 0.56, 0.46, 1)
         _Marrow ("Marrow", Color) = (0.25, 0.04, 0.03, 1)
         _Blood ("Blood", Color) = (0.12, 0.006, 0.005, 1)

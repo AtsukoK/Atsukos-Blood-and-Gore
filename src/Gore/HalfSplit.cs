@@ -66,6 +66,7 @@ namespace Atsuko.Gore
             var upper = new HashSet<Transform>(root.GetComponentsInChildren<Transform>(true));
             var body = ((Component)p).transform;
 
+            EspLink.Take(p);   // 1.0.59: its muscles would pull the halves back together
             // 1. the joints across the waist go to loose anchors
             int freed = 0;
             foreach (var j in ((Component)p).GetComponentsInChildren<Joint>(true))

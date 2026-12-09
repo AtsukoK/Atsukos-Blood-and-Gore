@@ -98,6 +98,7 @@ Shader "Atsuko/BloodFlow/Wound"
 
                 float aa = max(fwidth(dt), 2e-4);
                 float dry = saturate((now - bleedEnd) / max(_DryTime, 1));
+                dry *= 1 - _BloodFlowNoDry;
                 // the soak: a soft, fibrous edge (blood wicking into the weave), no raised rim
                 float2 fp = p / max(R, 1e-4) * 9 + seed;
                 float fib = vnoise2(fp) * 0.6 + vnoise2(fp * 3.1) * 0.4;

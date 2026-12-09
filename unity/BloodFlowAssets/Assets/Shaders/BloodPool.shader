@@ -27,6 +27,9 @@ Shader "Atsuko/BloodFlow/Pool"
             Cull Back
             ZWrite Off
             ZTest GEqual
+            // 1.0.63 (user: blood showed on arms, guns and legs walking over it): only on the static world, like the game's own decals
+            // (its decal shader: Stencil Ref [_StencilType] ReadMask 3 Equal; low 2 bits = AmbientHighlight.StencilType: 0 static, 1 characters, 2 hands)
+            Stencil { Ref 0 ReadMask 3 Comp Equal }
             Blend 0 SrcAlpha OneMinusSrcAlpha
             Blend 1 SrcAlpha OneMinusSrcAlpha
             Blend 2 SrcAlpha OneMinusSrcAlpha
@@ -140,6 +143,7 @@ Shader "Atsuko/BloodFlow/Pool"
                 // it dries from the edge in: the edge goes first, the deep middle much later
                 float dt = age / max(_DryTime, 1);
                 float dry = saturate((dt - 0.55 * u) / 0.3);
+                dry *= 1 - _BloodFlowNoDry;
                 float cov = saturate(0.5 - distAll / aa) * sf.facing * saturate(0.8 + 0.2 * thickS + 0.2 * dry);
                 clip(cov - 0.002);
 

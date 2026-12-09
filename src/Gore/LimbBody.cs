@@ -9,7 +9,7 @@ namespace Atsuko.Gore
     {
         internal static readonly System.Collections.Generic.List<LimbBody> All = new System.Collections.Generic.List<LimbBody>();
         Rigidbody rb; Collider col;
-        float born, stillSince = -1f, nextIgnore;
+        float born, stillSince = -1f;
 
         internal static void Make(GameObject piece, EFT.Player p, Bounds localBounds, Vector3 localAlong, float rad, Vector3 vel, Vector3 spinDeg)
         {
@@ -63,6 +63,42 @@ namespace Atsuko.Gore
             if (cc != null && cc.GetCollider() is Collider ccc) Physics.IgnoreCollision(mine, ccc, true);
         }
 
+        // 1.0.58 (perf, grew all raid): each cut limb used to fetch every collider of every living player and ignore each pair again every
+        // 2-6 s (thousands of IgnoreCollision calls + garbage with many limbs). Now: a new limb ignores the players there are (Make), and
+        // a player who appears later is ignored by every limb once; the local player is looked at again every 10 s (VR hands, a new gun)
+        static readonly System.Collections.Generic.HashSet<int> knownPlayers = new System.Collections.Generic.HashSet<int>();
+        static object lastWorld; static float nextScan, nextMain; static int mainCols = -1;
+        internal static void TickPlayers()
+        {
+            if (All.Count == 0) return;
+            float now = Time.time;
+            if (now < nextScan) return;
+            nextScan = now + 2f;
+            var gw = Comfort.Common.Singleton<EFT.GameWorld>.Instance;
+            if (gw == null) return;
+            if (!ReferenceEquals(gw, lastWorld)) { lastWorld = gw; knownPlayers.Clear(); mainCols = -1; }
+            var list = gw.AllAlivePlayersList;
+            if (list != null) foreach (var pl in list) if (pl != null && !pl.IsYourPlayer && knownPlayers.Add(pl.GetInstanceID())) ToAll(pl, null);
+            var mp = gw.MainPlayer;
+            if (mp != null && now >= nextMain)
+            {
+                nextMain = now + 10f;
+                var cols = mp.GetComponentsInChildren<Collider>(true);
+                if (cols.Length != mainCols) { mainCols = cols.Length; ToAll(mp, cols); }
+            }
+        }
+        static void ToAll(EFT.Player pl, Collider[] cols)
+        {
+            if (cols == null) cols = pl.GetComponentsInChildren<Collider>(true);
+            Collider ccc = null; try { var cc = pl.CharacterController; if (cc != null) ccc = cc.GetCollider(); } catch { }
+            foreach (var lb in All)
+            {
+                if (lb == null || lb.col == null) continue;
+                foreach (var c in cols) if (c != null) Physics.IgnoreCollision(lb.col, c, true);
+                if (ccc != null) Physics.IgnoreCollision(lb.col, ccc, true);
+            }
+        }
+
         internal Rigidbody Body => rb != null && !rb.isKinematic ? rb : null;
         internal Rigidbody Rb => rb;
         internal bool Frozen => rb != null && rb.isKinematic;
@@ -81,7 +117,6 @@ namespace Atsuko.Gore
         {
             if (rb == null) return;
             float now = Time.time;
-            if (now > nextIgnore) { nextIgnore = now + (rb.isKinematic ? 6f : 2f); IgnorePlayers(col); }   // players who spawned since
             if (rb.isKinematic) return;
             if (rb.velocity.sqrMagnitude < 0.01f && rb.angularVelocity.sqrMagnitude < 0.05f) { if (stillSince < 0f) stillSince = now; }
             else stillSince = -1f;

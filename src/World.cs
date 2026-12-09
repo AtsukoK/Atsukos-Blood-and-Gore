@@ -50,7 +50,7 @@ namespace Atsuko.BloodFlow
         internal static void EdgeWidth()
         {
             if (CutEdges == null) return;
-            float w = Atsuko.Gore.Plugin.CutEdgeWidth != null ? Atsuko.Gore.Plugin.CutEdgeWidth.Value : 2f;
+            float w = Atsuko.Gore.Plugin.CutEdgeWidth != null ? Atsuko.Gore.Plugin.CutEdgeWidth.Value : 1.3f;
             foreach (var m in CutEdges.Mats) if (m != null) m.SetFloat("_Edge", w);
         }    // 1.0.27: the painted torn edge + blood round Gore's cut-mode openings (CutEdge.cs)
         internal static Kind Stamped;     // 0.14.6: the splat sheets drawn by our own decal shader (Shaders/BloodStamp.shader): they spread and dry
@@ -62,7 +62,7 @@ namespace Atsuko.BloodFlow
         internal static Texture2D DripAtlas;      // 0.14.23: wall splats with painted drips (Textures/DripAtlas.png, 4 x 4), see World.Stamp
         internal static Texture2D ImpactAtlas;    // 0.14.6: what a landing drop leaves (Textures/ImpactAtlas.png): 32 round + 32 angled, see World.Stamp
         internal static Texture2D SplatAtlas;     // the splat outlines (distance field), Textures/SplatAtlas.png in the bundle
-        static readonly int timeId = Shader.PropertyToID("_BloodFlowTime");
+        static readonly int timeId = Shader.PropertyToID("_BloodFlowTime"), noDryId = Shader.PropertyToID("_BloodFlowNoDry");
         static readonly List<Kind> all = new List<Kind>();
         static readonly Dictionary<Material, Color> gameColors = new Dictionary<Material, Color>();
         static DeferredDecalRenderer R;
@@ -655,6 +655,7 @@ namespace Atsuko.BloodFlow
         internal static void Flush()
         {
             Shader.SetGlobalFloat(timeId, Time.time);
+            Shader.SetGlobalFloat(noDryId, Plugin.BloodDries.Value ? 0f : 1f);   // 1.0.65
             if (!Ready) return;
             float now = Time.time;
             if (now >= nextCheck)
@@ -676,14 +677,19 @@ namespace Atsuko.BloodFlow
                 if (readd) foreach (var k in all) { k.Live = 0; foreach (var o in k.Owner) if (o != 0) k.Live++; }
                 if (readd) { Dirty(); Plugin.Log.LogInfo("[BloodFlow] the game cleared its decals - world blood registered again"); }
             }
+            // 1.0.58 (perf: late in a raid the full kinds re-upload many chunks at once): at most 8 chunks a frame, the rest next frame
+            int budget = 8;
             foreach (var k in all)
             {
                 if (!k.Dirty || now < k.NextUpload) continue;
+                if (budget <= 0) break;
                 k.Dirty = false;
                 k.NextUpload = now + k.UploadEvery;
                 for (int c = 0; c < k.Meshes.Length; c++)
                     if (k.ChunkDirty[c])
                     {
+                        if (budget <= 0) { k.Dirty = true; k.NextUpload = now; break; }
+                        budget--;
                         k.ChunkDirty[c] = false;
                         var mm = k.Meshes[c];
                         mm.UpdateInnerMesh();

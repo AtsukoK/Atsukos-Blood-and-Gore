@@ -176,11 +176,27 @@ namespace Atsuko.Gore
         sealed class InsideFollow : MonoBehaviour
         {
             SkinnedMeshRenderer src, me;
-            internal void Init(SkinnedMeshRenderer s, SkinnedMeshRenderer r) { src = s; me = r; LateUpdate(); }
+            float nextNear; bool near = true; Transform body;
+            internal void Init(SkinnedMeshRenderer s, SkinnedMeshRenderer r)
+            {
+                src = s; me = r; nextNear = Time.time + UnityEngine.Random.value * 0.25f;
+                var pl = s != null ? s.GetComponentInParent<EFT.Player>() : null; body = pl != null ? ((Component)pl).transform : null;
+                LateUpdate();
+            }
             void LateUpdate()
             {
                 if (src == null || me == null) { if (me != null) me.enabled = false; return; }
-                bool on = src.enabled && !src.forceRenderingOff && Plugin.InsidePaint.Value;
+                // 1.0.58 (perf): the copy is animated every frame like the piece itself; far away it is switched off (4 checks a second)
+                if (Time.time >= nextNear)
+                {
+                    nextNear = Time.time + 0.25f;
+                    float far = Plugin.InsideFar != null ? Plugin.InsideFar.Value : 0f;
+                    var eye = Eye();
+                    near = far <= 0f || eye == null || (src.bounds.center - eye.position).sqrMagnitude < far * far;
+                    // 1.0.60: not behind a wall either (walls don't stop Unity drawing it)
+                    if (near && body != null && Atsuko.BloodFlow.Sight.Hidden(body, body.position)) near = false;
+                }
+                bool on = near && src.enabled && !src.forceRenderingOff && Plugin.InsidePaint.Value;
                 if (me.enabled != on) me.enabled = on;
                 if (me.sharedMesh != src.sharedMesh) me.sharedMesh = src.sharedMesh;
             }
