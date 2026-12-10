@@ -146,6 +146,16 @@ namespace Atsuko.Gore
                 // came 0.25-0.75 s after it); the death is known a frame or two later offline, after the host's word in Fika
                 if (d.P.HealthController != null && d.P.HealthController.IsAlive)
                 {
+                    // 1.0.67: big rounds cut at once, the target still alive (not heads / necks: those wait for the death)
+                    if (Plugin.CutLivingBig.Value && Plugin.Cutting && d.Auth != 2 && !d.Neck && d.Part != EBodyPart.Head
+                        && (d.Energy > 1f ? Punch(d.Energy, d.Strength) : d.Strength / 0.92f) >= Plugin.CutAtOnce.Value)
+                    {
+                        pending.RemoveAt(i);
+                        if (liveLogs++ < 12) Plugin.Log.LogInfo($"[Gore] big round on living {d.P.Profile?.Nickname} {d.Part}: cut at once");
+                        try { Apply(d); }
+                        catch (Exception e) { Plugin.Log.LogError("[Gore] living cut: " + e); }
+                        continue;
+                    }
                     if (now > d.Until)
                     {
                         // 1.0.9 (user: shot a scav many times, the chest never opened): hits while alive count towards "hits in one place"
@@ -163,7 +173,7 @@ namespace Atsuko.Gore
             }
         }
 
-        static int netWaits, netApplied;
+        static int netWaits, netApplied, liveLogs;
 
         // 1.0.33: every decision runs from one random seed (the decider's, sent with the packet), so every machine rolls the same
         static void Apply(Pending d)
@@ -229,6 +239,8 @@ namespace Atsuko.Gore
             // 0.9.0 (user): every shot on an arm / leg counts by its punch cubed (5.45 = 1, 7.62x54R ~2.5, .338 ~5; pistols count as the
             // weakest round setting); the limb comes off when one spot has had enough, or at once now and then from a really big round
             float lpunch = 0f, lhere = 0f;
+            // 1.0.67: a target still alive (big round cut at once) keeps his limbs: holes only (checked on each machine at the hit)
+            bool livingNow = d.P.HealthController != null && d.P.HealthController.IsAlive;
             if (limb && Plugin.Dismember.Value)
             {
                 lpunch = Punch(d.Energy, d.Strength);
@@ -348,7 +360,7 @@ namespace Atsuko.Gore
             }
 
             // 0.9.0: arms and legs come off after enough on one spot (or a really big round), cut where they were hit
-            if (limb && Plugin.Dismember.Value)
+            if (limb && Plugin.Dismember.Value && !livingNow)
             {
                 // 0.9.4: "7. Dismemberment" eases (master x arm / leg) scale the threshold and the chances
                 bool arm = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm;
@@ -358,7 +370,8 @@ namespace Atsuko.Gore
                 bool killShot = d.WasAlive && UnityEngine.Random.value < Mathf.Clamp01(Plugin.KillLimbChance.Value * ease * Mathf.Pow(lpunch, 2f));
                 if (lhere >= need || big || killShot)
                 {
-                    if (Cutter.Sever(d.P, d.Bone, at, dir, Mathf.Clamp(lpunch, 1f, 2.5f)))
+                    // 1.0.67: flung back hard first, torn off a moment later (LimbFling); 0 = cut at once
+                    if (Plugin.LimbFling.Value > 0f ? LimbFling.Start(d.P, d.Bone, at, dir, Mathf.Clamp(lpunch, 1f, 2.5f)) : Cutter.Sever(d.P, d.Bone, at, dir, Mathf.Clamp(lpunch, 1f, 2.5f)))
                     {
                         if (++cuts <= 20) Plugin.Log.LogInfo($"[Gore] limb off by {(lhere >= need ? "shots on one spot" : big ? "a big round" : "the killing shot")}: punch {lpunch:0.00}, spot {lhere:0.0}/{need:0.0} (ease {ease:0.00})");
                         made++; return;

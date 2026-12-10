@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.0.65")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.0.68")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -190,6 +190,7 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { Log.LogError("[Blood & Gore] Gore part did not start: " + e); }
             var copied = Config.Bind("Blood 0. About", "Settings copied from the old files", false, "1.0.0: set by the mod once it has copied your settings from the old Atsuko's Blood Flow and Atsuko's Gore files (atsuko.bloodflow.cfg, atsuko.gore.cfg). Switch off and restart to copy them again (overwrites the values here).");
             if (!copied.Value) { Migrate.FromOldFiles(Config); copied.Value = true; Config.Save(); }
+            try { Presets.Init(Config); } catch (Exception e) { Log.LogError("[Blood & Gore] presets: " + e); }
         }
 
         private void LoadShader()

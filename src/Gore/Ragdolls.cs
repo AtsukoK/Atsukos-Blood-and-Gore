@@ -35,6 +35,14 @@ namespace Atsuko.Gore
             }
         }
         internal static bool On => patched && Plugin.RagdollsOn.Value && !VcPresent && !EspLink.Present;
+        // 1.0.67 (user: grenades and rounds hardly move bodies already dead): Euphoria Style Physics pushes and throws only bodies
+        // still DYING (rounds into a dying body, blast throw of the ones the blast kills); a body already dead got no push from
+        // anyone, as our pushes stepped aside for ESP. Now shot / blast pushes on dead bodies stay on with ESP, from 3 s after death
+        // (ESP's dying phase has its own pushes). The rest of our ragdoll physics (keeping bodies loose) still steps aside.
+        // with ESP installed "Own ragdoll physics" has nothing else to do, so these follow only Shot push / Explosion push (0 = off)
+        internal static bool PushOn => patched && !VcPresent && (Plugin.RagdollsOn.Value || EspLink.Present);
+        static readonly Dictionary<Corpse, float> born = new Dictionary<Corpse, float>();
+        static bool Old(Corpse c) => !EspLink.Present || (c != null && born.TryGetValue(c, out var b) && Time.time - b > 3f) || (c != null && !born.ContainsKey(c));
 
         static readonly Dictionary<Corpse, float> firstStill = new Dictionary<Corpse, float>();
         static readonly Dictionary<Corpse, float> lastPush = new Dictionary<Corpse, float>();
@@ -85,7 +93,10 @@ namespace Atsuko.Gore
         {
             try
             {
-                if (__instance == null || !On) return;
+                if (__instance == null) return;
+                if (born.Count > 400) born.Clear();
+                born[__instance] = Time.time;
+                if (!On) return;
                 if (__instance.Ragdoll != null) __instance.Ragdoll._keepRigidbody = true;
                 Track(__instance);
             }
@@ -136,7 +147,7 @@ namespace Atsuko.Gore
                 Plugin.Log.LogInfo($"[Gore] blast {(grenadeItem as EFT.InventoryLogic.Item)?.TemplateId}: reach {raw:0.0} m, push x{sc:0.00}");
                 if (sc < 0.02f) return;
                 // bodies killed by this blast become ragdolls a moment later: looked for over 0.6 s
-                if (blasts.Count < 8) blasts.Add(new Blast { P = grenadePosition, R = r, S = sc, Until = Time.time + 0.6f, Bodies = On });
+                if (blasts.Count < 8) blasts.Add(new Blast { P = grenadePosition, R = r, S = sc, Until = Time.time + 0.6f, Bodies = PushOn });
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast push: " + e.Message); }
         }
@@ -144,7 +155,7 @@ namespace Atsuko.Gore
         // a round hit a dead body: a push on the part it hit, by the round's energy (J)
         internal static void Shot(Collider col, Vector3 dir, Vector3 point, float energyJ)
         {
-            if (!On || col == null || Plugin.RagdollShot.Value <= 0f) return;
+            if (!PushOn || col == null || Plugin.RagdollShot.Value <= 0f) return;
             float imp = Mathf.Clamp(Mathf.Sqrt(Mathf.Max(energyJ, 50f)) * 0.3f, 2f, 18f)   /* 1.0.14: cap 30 -> 18 (a .50 cal threw the part) */ * Plugin.RagdollShot.Value;
             Push(col, dir.normalized * imp, point);
         }
@@ -152,7 +163,7 @@ namespace Atsuko.Gore
         static bool Ready(Collider col, out Corpse c, out Rigidbody rb)
         {
             rb = null; c = col != null ? col.GetComponentInParent<Corpse>() : null;
-            if (c == null || c.Ragdoll == null) return false;
+            if (c == null || c.Ragdoll == null || !Old(c)) return false;
             var r = c.Ragdoll;
             if (r._isPhysicsDone) { if (!Rewake(c)) return false; }
             else r.WakeUp();
@@ -249,7 +260,7 @@ namespace Atsuko.Gore
                 try { DoBlast(b); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast push: " + e.Message); }
                 if (now > b.Until) blasts.RemoveAt(i);
             }
-            if (!On) return;
+            if (!PushOn) return;   // frozen bodies we woke for a push are frozen again when still (also alongside ESP)
             for (int i = woken.Count - 1; i >= 0; i--)
             {
                 var w = woken[i];

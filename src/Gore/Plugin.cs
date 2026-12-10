@@ -29,12 +29,14 @@ namespace Atsuko.Gore
         internal static ConfigEntry<bool> HeadBurstByRound, HeadBlowOff, HeadGearOff, HeadChunks, TestHole, TestCut, LaserAim;
         internal static ConfigEntry<LaserShot> LaserDoes;
         internal static ConfigEntry<int> LightBuffer;
+        internal static ConfigEntry<bool> CutLivingBig;
+        internal static ConfigEntry<float> LimbFling, LimbFlingTime;
         internal static ConfigEntry<float> MinPunch, HeadBlowSize, HeadSnap, HeadKillBurst, HeadShell, HeadKeep, HeadDepth, HeadPopDamage, HoleSize, BowlDepth, TestDelay, ShotHole, HeadOpenMin, HeadHole, LimbChance, GibLife, SkullScale, SkullUp, SkullForward, TorsoOpenMin, TorsoHole, PitStep, TorsoScale, TorsoUp, TorsoForward, CutEase, HelmetOffChance, FirstOpening, CutRough, PaintCutLevel, CutAtOnce, PaintMaxLevel, HeadFullFrom, HeadFullChance, LimbGashMin, LimbGashHits, LimbGashSize, BlastOpenChance, BlastOpenSize, BlastGibCount, RibBloodAmt, InsideSize, CutScale, PiecesEvery, PiecesMax, BlastPiecesMax, HalfChance, HalfWithin, HalfDirect, UpperWithin, UpperChance, GoreFrameMs;
         internal enum WoundMode { PaintOnly, CutOnly, PaintThenCut }
         internal static ConfigEntry<WoundMode> Wounds;
         internal static bool Cutting => Wounds != null && Wounds.Value != WoundMode.PaintOnly;
         internal static bool PaintFirst => Wounds != null && Wounds.Value == WoundMode.PaintThenCut;
-        internal static ConfigEntry<bool> FromShots, Dismember, AtsukoMode, SolidHead, HoleRim, InsidePaint, InsidesWhole, MoreGuts, RibMeat, CleanCuts, HeadFull, SyncGore, HelmetShootOff, HalfOn, HalfRagdoll, UpperOn, DeadBlasts, LimbInsides, LimbGashes, BlastOpens, BlastGibs, HeadPop, CutThrough;
+        internal static ConfigEntry<bool> FromShots, Dismember, SolidHead, HoleRim, InsidePaint, InsidesWhole, MoreGuts, RibMeat, CleanCuts, HeadFull, SyncGore, HelmetShootOff, HalfOn, HalfRagdoll, UpperOn, DeadBlasts, LimbInsides, LimbGashes, BlastOpens, BlastGibs, HeadPop, CutThrough;
         internal static ConfigEntry<int> HeadFlaps, HeadSpurts, MaxHoles, MaxGibs, TorsoHits, RibHits, LimbHits;
         internal static Shader Flesh, BoneShader, HeadShader;
         float holeAt = -1f, cutAt = -1f;
@@ -67,7 +69,6 @@ namespace Atsuko.Gore
         private void Awake()
         {
             Log = Logger;
-            AtsukoMode = Config.Bind("Gore 0. Atsuko mode", "Atsuko mode", false, "A testing cheat for you only: you can't die or get hurt (no damage, no lost limbs, no health / energy / water drain), and your guns never run out of ammo and never malfunction. Switch it off for normal play.");
             const string T = "Gore 1. Tests";
             TestHole = Config.Bind(T, "Test: hole where you look", false, "Switch on, then look at a bot's body (alive or dead, 1-15 m away; closer is easier): after the delay below a hole is torn out where you look. Switches itself off.");
             TestCut = Config.Bind(T, "Test: cut limb where you look", false, "Switch on, then look at a bot's arm, leg or head: after the delay below it comes off there (the piece falls). Switches itself off.");
@@ -101,14 +102,16 @@ namespace Atsuko.Gore
             ArmEase = Config.Bind(DM, "Arms: ease", 1.5f, new ConfigDescription("Extra ease for arms on top of the one above (arms are thinner than legs). 1 = same as legs.", new AcceptableValueRange<float>(0.1f, 5f)));
             LegEase = Config.Bind(DM, "Legs: ease", 1f, new ConfigDescription("Extra ease for legs on top of the one above.", new AcceptableValueRange<float>(0.1f, 5f)));
             KillLimbChance = Config.Bind(DM, "Killing shot takes the limb (chance)", 0.1f, new ConfigDescription("The chance the shot that kills, when it hits an arm or leg, takes it off at once (for a 5.45 round; stronger rounds more often, weaker less). Also scaled by the eases above. 0 = never.", new AcceptableValueRange<float>(0f, 1f)));
+            LimbFling = Config.Bind(DM, "Limb off: flung back first", 1f, new ConfigDescription("1.0.67 (user): a limb that comes off from a shot is first shoved hard back along the round (as the head snaps back before a burst), then torn off and keeps flying. 1 = about 6 m/s (more for big rounds). 0 = cut at once as before. Live.", new AcceptableValueRange<float>(0f, 3f)));
+            LimbFlingTime = Config.Bind(DM, "Limb off: fling time (s)", 0.1f, new ConfigDescription("1.0.67: how long the limb swings back before it tears off. Live.", new AcceptableValueRange<float>(0.02f, 0.4f)));
             LimbPhysics = Config.Bind(DM, "Cut limbs use physics", true, "1.0.2: a limb that comes off is a real physics piece (it bounces, rolls, gets thrown by blasts) that does not snag on its own body. Off = the old scripted fall.");
             LimbKeep = Config.Bind(DM, "Cut limbs keep physics (seconds)", 30f, new ConfigDescription("How long a cut limb stays a physics piece before it is frozen where it lies (also frozen once it has lain still for 3 s after this).", new AcceptableValueRange<float>(3f, 300f)));
             BlastThrow = Config.Bind(DM, "Explosion throws limbs (speed)", 1f, new ConfigDescription("How hard a blast throws the limbs it tears off, away from the blast (1 = 4.5-9 m/s, harder the closer they were).", new AcceptableValueRange<float>(0.2f, 3f)));
             const string RG = "Gore 6. Ragdolls";
             RagdollsOn = Config.Bind(RG, "Own ragdoll physics", true, "0.9.3: dead bodies stay loose longer instead of freezing after a second, shots push the part they hit, explosions throw bodies round them, and old bodies can still be moved. Does nothing when Visceral Combat is installed (it does its own).");
             RagdollAwake = Config.Bind(RG, "Body stays loose (seconds)", 10f, new ConfigDescription("How long a fresh body keeps moving freely before it may freeze (vanilla about 1 s). It also stays loose for 3 s after every push.", new AcceptableValueRange<float>(1f, 60f)));
-            RagdollShot = Config.Bind(RG, "Shot push", 1f, new ConfigDescription("How hard a round pushes a dead body (by the round's energy). 0 = off.", new AcceptableValueRange<float>(0f, 4f)));
-            RagdollBlast = Config.Bind(RG, "Explosion push", 1f, new ConfigDescription("How hard an explosion throws the dead bodies and cut-off limbs round it (with Euphoria Style Physics or Visceral Combat installed: only the cut-off limbs, they throw the bodies). 0 = off.", new AcceptableValueRange<float>(0f, 4f)));
+            RagdollShot = Config.Bind(RG, "Shot push", 1f, new ConfigDescription("How hard a round pushes a dead body (by the round's energy). 0 = off. 1.0.67: also with Euphoria Style Physics (it only pushes bodies still dying), whatever Own ragdoll physics is set to.", new AcceptableValueRange<float>(0f, 4f)));
+            RagdollBlast = Config.Bind(RG, "Explosion push", 1f, new ConfigDescription("How hard an explosion throws the dead bodies and cut-off limbs round it. 1.0.67: with Euphoria Style Physics bodies dead for 3 s or more are thrown too (ESP only throws the ones the blast kills), whatever Own ragdoll physics is set to. With Visceral Combat: only the cut-off limbs. 0 = off.", new AcceptableValueRange<float>(0f, 4f)));
             RagdollSettle = Config.Bind(RG, "Settle energy", 0.4f, new ConfigDescription("When a body part counts as lying still, against the game's own value (1 = vanilla). Lower = bodies roll and slump a little longer before resting.", new AcceptableValueRange<float>(0.05f, 1f)));
             LimbHits = Config.Bind(S, "Limb comes off after (hits on it)", 3, new ConfigDescription("Not used since 0.9.0 (see Limb comes off after (shots on one spot)).", new AcceptableValueRange<int>(1, 12)));
             CutEase = Config.Bind(S, "Cutting ease (cut mode)", 1f, new ConfigDescription("1.0.9: how easily bodies open up in cut mode (Cut holes in bodies on). 2 = chests / bellies open with half the hits and half the strength, wounds grow twice as fast per hit; 0.5 = twice as hard.", new AcceptableValueRange<float>(0.25f, 4f)));
@@ -149,6 +152,7 @@ namespace Atsuko.Gore
             PaintMaxLevel = Config.Bind(S, "Paint then cut: paint stops at", 1.15f, new ConfigDescription("1.0.31 (Wound mode Paint then cut): painted wounds go no deeper than this (1.15 = torn muscle; no painted ribs / gut / bone: those come from the real cut). Live.", new AcceptableValueRange<float>(0.6f, 3f)));
             PaintMaxLevel.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.PaintCap(); } catch { } };
             CutAtOnce = Config.Bind(S, "Paint then cut: big rounds cut at once from", 2.0f, new ConfigDescription("1.0.31 (1.0.56: default 2.0, was 1.6): rounds at least this powerful (5.45 = 1, 7.62x54R ~1.4, .338 ~1.7, 12.7 2.2) cut open at once, no paint stage first.", new AcceptableValueRange<float>(1f, 3f)));
+            CutLivingBig = Config.Bind(S, "Big rounds cut living targets at once", true, "1.0.67 (user: .50 / flak hits did not cut holes at once): a round at least as strong as 'big rounds cut at once from' cuts its hole the moment it lands, also on a target still alive (chest, stomach, arms, legs). Off = every hit on a living target waits for his death first (so the killing shot gets the kill rules). Heads and necks always wait for the death (a helmeted survivor keeps his head). Live.");
             HeadFull = Config.Bind(S, "Head: whole head can explode", true, "1.0.31 (user): besides the burst that blows a side of the head out, the whole head can explode: it comes off at the neck and goes as a storm of skull, brain and scalp pieces and blood, the helmet / gear flies. Off: only the side burst.");
             HeadFullFrom = Config.Bind(S, "Head: whole head explodes from round power", 1.6f, new ConfigDescription("1.0.31: a head (or neck) hit by a round at least this powerful explodes whole, alive or already dead (5.45 = 1, 7.62x54R ~1.4, .338 ~1.7, 12.7 2.2).", new AcceptableValueRange<float>(1f, 3f)));
             HeadExplodeSkull = Config.Bind(S, "Head: whole head explode throws the skull and brain models", true, "1.0.56 (user): when a whole head explodes, the modelled skull bursts apart into its own pieces and the modelled brain flies out in pieces, besides the head chunks.");
@@ -206,7 +210,6 @@ namespace Atsuko.Gore
                 var m = HarmonyLib.AccessTools.Method(typeof(EffectsCommutator), nameof(EffectsCommutator.PlayHitEffect), new[] { typeof(EFT.Ballistics.Shot), typeof(EFT.PlayerHitInfo) });
                 if (m == null) Log.LogWarning("[Gore] PlayHitEffect not found: no gore from shots");
                 else h.Patch(m, postfix: new HarmonyLib.HarmonyMethod(typeof(Plugin), nameof(HitPost)));
-                Atsuko.Gore.AtsukoMode.Patch(h);
                 Atsuko.Gore.Ragdolls.Init(h);
                 try { Atsuko.Gore.Helmets.Patch(h); } catch (System.Exception e) { Log.LogWarning("[Gore] helmets: " + e.Message); }
                 InitFika();
@@ -243,6 +246,7 @@ namespace Atsuko.Gore
                 Ragdolls.Tick();
                 VcLink.Tick();
                 Head.TickBlow();
+                Atsuko.Gore.LimbFling.Tick();   // 1.0.67
                 Rig.Learn();
                 Cutter.Tick();
                 LimbBody.TickPlayers();   // 1.0.58

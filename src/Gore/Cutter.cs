@@ -650,6 +650,12 @@ namespace Atsuko.Gore
             Blood.Wound(p, head ? cut.parent : cut, C, ax, rad, true);
 
             Vector3 vel = dir.normalized * 1.5f * push + Vector3.up * (0.8f + 0.4f * (push - 1f));
+            // 1.0.67: the piece keeps the speed its ragdoll parts had (a limb flung back first flies on, it does not stop dead)
+            {
+                Vector3 sum = Vector3.zero; int nv = 0;
+                foreach (var t in below) { var rb = t != null ? t.GetComponent<Rigidbody>() : null; if (rb != null && !rb.isKinematic) { sum += rb.velocity; nv++; } }
+                if (nv > 0) vel += Vector3.ClampMagnitude(sum / nv, 14f);
+            }
             Vector3 spin = UnityEngine.Random.onUnitSphere * UnityEngine.Random.Range(90f, 250f) * Mathf.Sqrt(push);
             if (Plugin.LimbPhysics.Value)
             {
