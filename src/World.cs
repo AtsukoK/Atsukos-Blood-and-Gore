@@ -116,7 +116,7 @@ namespace Atsuko.BloodFlow
                 Stamped = MakeOwn("stamps", StampShader, 8192, 0.03f);   // 0.14.15: 3072 -> 8192, split in two (Stamp)
                 foreach (var m in Stamped.Mats) { m.SetTexture("_StampAtlas", StampAtlas); if (ImpactAtlas != null) m.SetTexture("_ImpactAtlas", ImpactAtlas); if (DripAtlas != null) m.SetTexture("_DripAtlas", DripAtlas); }
             }
-            Smears = MakeKind("smears", bleed, Tex.Blob, Tex.BlobRows, 2, 256, 0.15f);
+            Smears = MakeKind("smears", bleed, Tex.Blob, Tex.BlobRows, 2, 1024, 0.15f);   // 1.0.68: 256 -> 1024 (drag marks are several streaks)
             Needles = MakeKind("needles", bleed, Tex.Needle, Tex.NeedleRows, 2, 1024, 0.03f);
             if (streaks) Streaks = MakeOwn("streaks", RunShader, 2048, 0.05f);
             if (own && PoolShader != null) Puddles = MakeOwn("puddles", PoolShader, 256, 0.1f);
@@ -144,7 +144,7 @@ namespace Atsuko.BloodFlow
             ApplyShapes();
             Plugin.Log.LogInfo($"[BloodFlow] HollywoodFX {(Hfx ? "found" : "not found")}: stains / spatter use {(Stains.UsingOwn ? "this mod's pictures" : "the game's (HollywoodFX's) pictures")}; spatter {(Spatter.Grid && Spatter.UsingOwn ? "this mod's splat sheets" : Spatter.UsingOwn ? "this mod's pictures" : "the game's pictures")}");
             Dirty();
-            Plugin.Log.LogInfo($"[BloodFlow] world blood ready (stains / drops {cap} each, pools 128, runs {Runs.Cap}, spatter 512, needles {Needles.Cap}, smears 256, flows 1500, shader runs {(Streaks != null ? Streaks.Cap.ToString() : (RunShader == null ? "off: no shader" : "off"))}, shader pools {(Puddles != null ? Puddles.Cap.ToString() : "off")}, shader drops {(Splats != null ? Splats.Cap.ToString() : "off")}, wet wounds {(Wounds != null ? Wounds.Cap.ToString() : "off")}), own shapes {(Tex.WorldUsable ? "usable" : "not usable: the game's are used")}");
+            Plugin.Log.LogInfo($"[BloodFlow] world blood ready (stains / drops {cap} each, pools 128, runs {Runs.Cap}, spatter 512, needles {Needles.Cap}, smears 1024, flows 1500, shader runs {(Streaks != null ? Streaks.Cap.ToString() : (RunShader == null ? "off: no shader" : "off"))}, shader pools {(Puddles != null ? Puddles.Cap.ToString() : "off")}, shader drops {(Splats != null ? Splats.Cap.ToString() : "off")}, wet wounds {(Wounds != null ? Wounds.Cap.ToString() : "off")}), own shapes {(Tex.WorldUsable ? "usable" : "not usable: the game's are used")}");
             return true;
         }
 

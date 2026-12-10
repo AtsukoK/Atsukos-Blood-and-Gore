@@ -634,6 +634,31 @@ namespace Atsuko.BloodFlow
             Smears++;
         }
 
+        // 1.0.68: a drag mark from a to b: several thin streaks side by side across the dragged width (cloth / limbs pull blood into
+        // lines), each long and thin so the smear picture's stretched rows are used. More and darker streaks while soaked.
+        static readonly System.Random dragRnd = new System.Random();
+        static float DR(float a, float b) => a + (float)dragRnd.NextDouble() * (b - a);
+        internal static void DragMark(Vector3 a, Vector3 b, Vector3 n, float width, float wet)
+        {
+            if (!World.Ready) return;
+            Vector3 along = Vector3.ProjectOnPlane(b - a, n);
+            float l = along.magnitude;
+            if (l < 0.05f) return;
+            along /= l;
+            Vector3 right = Vector3.Cross(n, along).normalized;
+            int strips = 2 + Mathf.RoundToInt(Mathf.Clamp01(wet) * 4f);
+            for (int i = 0; i < strips; i++)
+            {
+                float across = (strips == 1 ? 0f : (i / (float)(strips - 1) - 0.5f)) * width + DR(-0.15f, 0.15f) * width / strips;
+                float hw = width / strips * DR(0.18f, 0.45f);                       // thin: about 8x longer than wide
+                float start = DR(-0.06f, 0.04f), end = DR(-0.04f, 0.06f);         // ragged ends, pieces overlap a little
+                Vector3 p0 = a + right * across + along * start, p1 = b + right * across + along * end;
+                Vector3 mid = (p0 + p1) * 0.5f; float half = (l + end - start) * 0.5f;
+                World.Put(World.Smears, World.Alloc(World.Smears, World.NewId()), mid, n, right, along, hw, half, 0.1f, 0);
+                Smears++;
+            }
+        }
+
         // ---------------- spray ----------------
 
         // blood out of the far side of a hit, flying on along the bullet's way: heavy clusters that land as dense spatter, and drops

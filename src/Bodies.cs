@@ -645,12 +645,13 @@ namespace Atsuko.BloodFlow
                 {
                     Vector3 seg = h.point - b.LastSmear; seg.y = 0f;
                     float wet = Mathf.Max(b.Wet, bleeding ? 0.5f : 0f);
-                    if (seg.magnitude >= 0.1f && seg.magnitude < 2.5f && wet > 0.08f)
+                    // 1.0.68 (user: drag marks were round pools): pieces of 0.3 m drawn as thin parallel streaks (DragMark); the old
+                    // 0.1 m pieces were about as wide as long, so the decal used the round picture and left a row of blobs
+                    if (seg.magnitude >= 0.3f && seg.magnitude < 2.5f && wet > 0.08f)
                     {
                         float width = Mathf.Clamp(0.05f + 0.02f * PoolStrength(b), 0.06f, 0.16f) * (0.55f + 0.75f * wet) * Rand(0.85f, 1.15f);
                         Vector3 a = new Vector3(b.LastSmear.x, h.point.y, b.LastSmear.z);
-                        Spray.Smear(a, h.point, h.normal, width);
-                        if (wet > 0.6f) Spray.Smear(a + Vector3.Cross(h.normal, seg.normalized) * width * Rand(-0.8f, 0.8f), h.point, h.normal, width * 0.5f);   // a second streak while soaked
+                        Spray.DragMark(a, h.point, h.normal, width * 2.2f, wet);
                         if (bleeding && UnityEngine.Random.value < 0.5f) DripDown(b, c, 0.8f);
                         // the pool's blood runs out over the distance dragged; bleeding keeps it going
                         b.Wet *= Mathf.Exp(-seg.magnitude / 2.5f);
