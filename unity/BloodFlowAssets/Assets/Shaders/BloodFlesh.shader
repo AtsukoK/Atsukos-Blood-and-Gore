@@ -97,7 +97,9 @@ Shader "Atsuko/BloodFlow/Flesh"
                     F = smax(F, s[k] - length(w - c[k]) / _Unit, 0.5);
                 }
                 // 1.0.31 (Gore Paint then cut): the paint stops at torn muscle, the real cut shows what is deeper (0 = no cap); a soft cap
-                if (_BFMaxLevel > 0) F = F - max(0, F - _BFMaxLevel) * 0.92;
+                // 1.1.5 (user: the skull hid the brain): heads (kind 4) and necks (kind 3) are never cut open, so the cap would hide their
+                // deepest layers (brain, spine) for good; only arms, legs, chest and belly stop at torn muscle
+                if (_BFMaxLevel > 0 && i.data.y < 2.5) F = F - max(0, F - _BFMaxLevel) * 0.92;
                 return F;
             }
 
