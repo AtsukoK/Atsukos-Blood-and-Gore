@@ -143,7 +143,7 @@ namespace Atsuko.BloodFlow
                 fSum = 0; fMax = 0; fN = 0; f25 = 0; f50 = 0;
                 if (Plugin.Report.Value && hits > 0 && frames > 0)
                     Plugin.Log.LogInfo($"[BloodFlow] last 30 s: {hits} hits; wounds {Bodies.WoundsMade} (exits {Bodies.ExitsMade}), trickle steps {Bodies.TrickleSteps}, drips {Bodies.DripsMade}, pools {Bodies.PoolsMade}, bodies {Bodies.Count} ({Bodies.StillCount} still, {Bodies.StillSkipped} still updates skipped, off screen most at once {Bodies.OffScreenMost}); " +
-                        $"{BodyPaint.Summary()}; {Spray.Summary()}; {World.Summary()}; own exit sprays {Spray.OwnSprays}; game wall blood {World.GameWall} (replaced by own splats {Hooks.GameReplaced}); {Artery.Summary()}; {Gush.Summary()}; {Airborne.Summary()}; {Squib.Summary()}; {Atsuko.BloodFlow.Mist.Summary()}; {Crown.Summary()}; time {msSum / frames:F3} ms avg, {msMax:F2} ms most{(Plugin.LightMode.Value ? " (light mode)" : "")}; {PartsLine(frames)}");
+                        $"{BodyPaint.Summary()}; {Spray.Summary()}; {World.Summary()}; own exit sprays {Spray.OwnSprays}; distant hits kept {Bodies.FarHitsKept} made real {Bodies.FarHitsMade}; scoped far {ScopeReach.Used}; game wall blood {World.GameWall} (replaced by own splats {Hooks.GameReplaced}); {Artery.Summary()}; {Gush.Summary()}; {Airborne.Summary()}; {Squib.Summary()}; {Atsuko.BloodFlow.Mist.Summary()}; {Crown.Summary()}; time {msSum / frames:F3} ms avg, {msMax:F2} ms most{(Plugin.LightMode.Value ? " (light mode)" : "")}; {PartsLine(frames)}");
                 nextReport = Time.time + 30f;
                 if (!(Plugin.Report.Value && hits > 0 && frames > 0)) for (int i = 0; i < partSum.Length; i++) { partSum[i] = 0; partMax[i] = 0; }
                 msSum = 0; msMax = 0; frames = 0; hits = 0; Bodies.OffScreenMost = 0;
@@ -260,6 +260,31 @@ namespace Atsuko.BloodFlow
 
         static bool Near(Vector3 p) => ScopeReach.Allowed(p, cam, Plugin.MaxDistance.Value * Plugin.MaxDistance.Value);   // 1.1.3: or in a scope
 
+        // 1.1.4 Simulated distant blood: a hit past Distance only writes its wounds down (no spray, no tracing); they bleed when you come near
+        static void KeepFar(Shot s, PlayerHitInfo hi, BodyPartCollider bpc, IPlayer p, Vector3 hp, Vector3 hn, Vector3 dir)
+        {
+            var body = Bodies.Get(p);
+            if (body == null) return;
+            var col = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();
+            var bone = col != null ? col.transform : bpc.transform;
+            bool neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack;
+            bool bare = hi == null || hi.Material == MaterialType.Body;
+            float cal = s.BulletDiameterMilimeters > 0.5f ? Mathf.Clamp(s.BulletDiameterMilimeters / 7.62f, 0.6f, 1.6f) : 1f;
+            float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(s.VelocitySqrMagnitude));
+            float strength = cal * (0.7f + 0.6f * energy);
+            float punch = Mathf.Max(Mathf.Clamp(strength / 0.92f, 0.5f, 2f), Plugin.MinPunch.Value);
+            strength = Mathf.Max(strength, 0.92f * punch);
+            if (hn.sqrMagnitude < 0.01f) hn = -dir;
+            Bodies.KeepFarHit(body, new FarHit { Bone = bone, LP = bone.InverseTransformPoint(hp), LN = bone.InverseTransformDirection(hn.normalized), Exit = false, Neck = neck, Bare = bare,
+                Strength = strength, Paint = 0.045f * Mathf.Lerp(cal, punch * 0.8f, 0.5f) * Plugin.WoundSize.Value, Part = bpc.BodyPartType });
+            float pExit = Plugin.ExitAlways.Value ? 1f : Mathf.Max(Mathf.InverseLerp(15f, 50f, s.PenetrationPower) * Mathf.Lerp(0.5f, 1f, energy), Mathf.InverseLerp(0.75f, 1.2f, punch));
+            if (bpc.BodyPartType == EBodyPart.Head) pExit = Mathf.Max(pExit, 0.5f);
+            if (col == null || UnityEngine.Random.value >= pExit) return;
+            if (!col.Raycast(new Ray(hp + dir * 0.7f, -dir), out var h, 0.7f) || (h.point - hp).sqrMagnitude <= 0.03f * 0.03f) return;
+            Bodies.KeepFarHit(body, new FarHit { Bone = bone, LP = bone.InverseTransformPoint(h.point), LN = bone.InverseTransformDirection(h.normal), Exit = true, Neck = neck, Bare = true,
+                Strength = strength * 1.3f, Paint = 0.07f * Mathf.Clamp(0.5f + 0.5f * punch, 0.6f, 1.6f) * Plugin.WoundSize.Value, Part = bpc.BodyPartType });
+        }
+
         internal static void OnShot(Shot s, PlayerHitInfo hi)
         {
             if (fx == null || s == null || !(s.HittedBallisticCollider is BodyPartCollider bpc)) return;
@@ -269,7 +294,7 @@ namespace Atsuko.BloodFlow
             var p = bpc.Player;
             if (p == null || p.IsYourPlayer) return;
             Vector3 hp = s.HitPoint, hn = s.HitNormal, dir = s.Direction.normalized;
-            if (!Near(hp)) return;
+            if (!Near(hp)) { if (Plugin.SimDistant.Value) try { KeepFar(s, hi, bpc, p, hp, hn, dir); } catch (Exception ex) { Fault("distant blood", ex); } return; }
             var body = Bodies.Get(p);
             if (body == null) return;
             hits++;

@@ -19,14 +19,14 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.1.3")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.1.4")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         // 1.1.0 (user: like the other mods, detail log on/off, off by default, up top by the presets): the per-event lines (every hole, cut,
         // gush, blast...; ~10000 a raid) only with this on. Startup lines, warnings, errors, test results and the 30 s summaries always.
         internal static ConfigEntry<bool> DetailLog;
-        internal static ConfigEntry<bool> WarmShaders, ScopeOn;
+        internal static ConfigEntry<bool> WarmShaders, ScopeOn, SimDistant;
         internal static ConfigEntry<float> ScopeDistance, ScopeKeep;
         internal static void Detail(string s) { if (DetailLog != null && DetailLog.Value) Log.LogInfo(s); }
         internal static BepInEx.Configuration.ConfigFile Cfg;   // 1.0.0: shared with the Gore part
@@ -213,6 +213,7 @@ namespace Atsuko.BloodFlow
             ScopeOn = Config.Bind(Layout.S(P, "Longer distance in scopes"), "Longer distance in scopes", true, "1.1.3: while you look through a magnified scope, hits and bodies inside the scope picture get blood up to Distance in scopes. Places that got it keep it for Scope distance kept (s) after you lower the scope. Everything outside the scope stays at Distance.");
             ScopeDistance = Config.Bind(Layout.S(P, "Distance in scopes"), "Distance in scopes", 300f, new ConfigDescription("1.1.3: metres, only inside a magnified scope picture.", new AcceptableValueRange<float>(60f, 1000f)));
             ScopeKeep = Config.Bind(Layout.S(P, "Scope distance kept (s)"), "Scope distance kept (s)", 30f, new ConfigDescription("1.1.3: how long a scoped place keeps the longer distance after you stop scoping (pools, gushes go on).", new AcceptableValueRange<float>(0f, 120f)));
+            SimDistant = Config.Bind(Layout.S(P, "Simulated distant blood"), "Simulated distant blood", true, "1.1.4: hits farther than Distance (fights between bots far away) only have their wounds written down, which costs almost nothing. When you come within Distance the bodies get those wounds, bleed and make pools. Blood that would have sprayed onto walls during the fight is not made.");
             WarmShaders = Config.Bind(Layout.S(P, "Warm up shaders while loading"), "Warm up shaders while loading", true, "1.1.2 (tester: the first kill of a raid still dropped the fps): while the raid loads, every blood and gore material is drawn once off screen, so the graphics card sets its shaders up then and not on the first kill. Adds a fraction of a second to the loading.");
             StampsPerFrame = Config.Bind(Layout.S(P, "Body paints per frame"), "Body paints per frame", 8, new ConfigDescription("Most blood stamps painted on bodies in one frame (each is a few small GPU draws). The rest wait.", new AcceptableValueRange<int>(1, 12)));
             SprayFrameMs = Config.Bind(Layout.S(P, "Spray: work per frame (ms)"), "Spray: work per frame (ms)", 2f, new ConfigDescription("1.0.52: time per frame for tracing flying drops and landing them (half each). A big burst past it carries on next frame (marks land a frame or a few later). 0 = counts only, as before.", new AcceptableValueRange<float>(0f, 20f)));

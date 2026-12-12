@@ -22,6 +22,16 @@ namespace Atsuko.BloodFlow
         public Vector3 Nrm => Bone.TransformDirection(LN).normalized;
     }
 
+    // 1.1.4: a hit too far away for blood, written down only (bone space); becomes a real wound when you come near
+    internal struct FarHit
+    {
+        public Transform Bone;
+        public Vector3 LP, LN;
+        public bool Exit, Neck, Bare;
+        public float Strength, Paint;
+        public EBodyPart Part;
+    }
+
     internal sealed class Trickle
     {
         public Vector3 Pos, N;
@@ -34,6 +44,7 @@ namespace Atsuko.BloodFlow
         public IPlayer P;
         public Transform Root;
         public readonly List<Wound> W = new List<Wound>();
+        public readonly List<FarHit> FarHits = new List<FarHit>();   // 1.1.4 Simulated distant blood: hits past Distance, made real when near
         public readonly List<(Transform Bone, Vector3 LP, float R)> NoFlesh = new List<(Transform, Vector3, float)>();   // 1.0.8: Gore's real torso openings (no painted wound over the real ribs / organs)
         readonly List<Renderer> rs = new List<Renderer>();
         float rsAt = -99f;
@@ -118,6 +129,34 @@ namespace Atsuko.BloodFlow
     {
         internal static int HitLayer = -1, DeadLayer = -1;
         static readonly Dictionary<IPlayer, Body> all = new Dictionary<IPlayer, Body>();
+        static float nextFarFlush;
+        internal static int FarHitsKept, FarHitsMade;
+
+        // 1.1.4 Simulated distant blood
+        internal static void KeepFarHit(Body b, FarHit h)
+        {
+            if (b.FarHits.Count >= 14) b.FarHits.RemoveAt(0);
+            b.FarHits.Add(h);
+            FarHitsKept++;
+        }
+
+        static void MakeFarHitsReal(Body b)
+        {
+            var pl = b.P as EFT.Player;
+            foreach (var h in b.FarHits)
+            {
+                if (h.Bone == null) continue;
+                Vector3 pos = h.Bone.TransformPoint(h.LP), n = h.Bone.TransformDirection(h.LN).normalized;
+                if (Plugin.Wounds.Value)
+                {
+                    AddWound(b, h.Bone, pos, n, h.Exit, h.Strength);
+                    BodyPaint.Add(new BodyPaint.Stamp { B = b, P = pos, N = n, Size = h.Paint * (Wet ? 0.55f : 1f), H = 0.15f, Tex = BodyPaint.Pick(h.Exit ? Tex.Exit : Tex.Entry) }, true);
+                }
+                try { if (h.Bare && pl != null && World.Ready) Flesh.Hit(b, pl, h.Bone, pos, n, h.Strength, h.Part, h.Exit, h.Neck); } catch (Exception e) { Blood.Fault("distant flesh wound", e); }
+                FarHitsMade++;
+            }
+            b.FarHits.Clear();
+        }
         static readonly List<IPlayer> gone = new List<IPlayer>();
         static int activeTrickles;
         internal static int WoundsMade, ExitsMade, TrickleSteps, DripsMade, PoolsMade;
@@ -356,6 +395,13 @@ namespace Atsuko.BloodFlow
                 float d2 = (b.Root.position - cam).sqrMagnitude;
                 bool far = d2 > max2 && !ScopeReach.Far(b.Root.position);   // 1.1.3: a scoped body counts as near
                 b.LightFar = Plugin.LightMode.Value && d2 > Plugin.LightFar.Value * Plugin.LightFar.Value;
+                // 1.1.4: far hits written down while away become real wounds now (one body every 0.05 s, so a field of corpses is spread out)
+                if (!far && b.FarHits.Count > 0 && now >= nextFarFlush)
+                {
+                    nextFarFlush = now + 0.05f;
+                    try { MakeFarHitsReal(b); } catch (Exception e) { b.FarHits.Clear(); Blood.Fault("distant blood", e); }
+                    b.NextIdle = 0f;
+                }
                 // 0.14.18 (both modes): a still body is updated 4 times a second, not every frame (the cost grew with the bodies: 0.9 ms
                 // at ~100 bodies, every wound of every body re-placed each frame); it wakes as soon as it moves or a trickle runs on it
                 if (Still(b, now)) { if (now < b.NextIdle) { StillSkipped++; continue; } b.NextIdle = now + 0.25f; }
