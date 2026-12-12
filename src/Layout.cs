@@ -59,7 +59,7 @@ namespace Atsuko.BloodFlow
                 "Chest / belly wounds go all the way through", "Torn flesh rim round holes (cut mode)", "Body insides are flesh (cut mode)",
                 "Pieces out every (hits into a wound)", "Pieces out at most (share of the body)", "Ribs and guts stay whole (cut mode)",
                 "Painted torn edge round openings (cut mode)", "Torn edge width", "Opening blood run length", "Meat round the ribcage (cut mode)",
-                "Fuller insides (cut mode)", "First opening size (m)", "Paint then cut: opens at depth", "Paint then cut: paint stops at",
+                "Fuller insides (cut mode)", "First opening size (m)", "Paint then cut: opens at depth", "Paint then cut: limbs open at depth", "Paint then cut: limb paint counted within (m)", "Paint then cut: paint stops at",
                 "Paint then cut: big rounds cut at once from", "Big rounds cut living targets at once", "Chest openings per body",
                 "Insides of holes drawn up to (m)", "Cut through bulky gear", "Bulky gear reach (m)");
             Put("14. Gore: head", "Head opens from (strength)", "Head opening size (m)", "Head: whole head can explode",
@@ -74,7 +74,7 @@ namespace Atsuko.BloodFlow
                 "Big rounds can take a limb from (punch)", "Big round takes a limb (chance)", "Limb comes off after (hits on it)",
                 "Limb comes off (chance once hit enough)", "Limb insides (cut mode)", "Limb wounds open (cut mode)", "Limb wound opens from (strength)",
                 "Limb wound hits in one place", "Limb wound size", "Gashes per limb", "Dismemberment ease", "Arms: ease", "Legs: ease",
-                "Killing shot takes the limb (chance)", "Limb off: flung back first", "Limb off: fling time (s)", "Cut limbs use physics",
+                "Killing shot takes the limb (chance)", "Limbs come off only once cut open", "Limb off: flung back first", "Limb off: fling time (s)", "Cut limbs use physics",
                 "Cut limbs keep physics (seconds)");
             Put("16. Gore: explosions", "Explosions tear limbs off", "Explosion: limb torn off (chance)", "Explosion: limbs torn off at most",
                 "Explosion: pieces out at most (share of the body)", "Explosion: cut in half (experimental)",

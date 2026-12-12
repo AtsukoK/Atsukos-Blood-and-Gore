@@ -137,6 +137,31 @@ namespace Atsuko.BloodFlow
 
         // 1.0.31 (Gore wound mode Paint then cut): how deep the painted wound is at pos (the shader's level: 0 torn skin, 1 muscle, more
         // = deeper, as painted before the cap); -1 = no painted wound there (armour stopped it, or wounds off)
+        // 1.1.6 (Gore Paint then cut on arms and legs): the deepest painted level within reach of pos (spread hits on a limb add up)
+        internal static float LevelNear(IPlayer p, Vector3 pos, float reach)
+        {
+            if (reach <= 0f) return LevelAt(p, pos);
+            if (p == null) return -1f;
+            var b = Bodies.Get(p);
+            if (b == null) return -1f;
+            float best = -1f;
+            foreach (var f in b.F)
+            {
+                if (f.Bone == null) continue;
+                Frame(f, out var c, out var fn, out var right, out var along);
+                Vector3 d = pos - c;
+                if (Mathf.Abs(Vector3.Dot(d, fn)) > 0.08f) continue;
+                var l = new Vector2(Vector3.Dot(d, right), Vector3.Dot(d, along));
+                for (int k = 0; k < 4; k++)
+                {
+                    if (f.S[k] <= 0f) continue;
+                    float lv = f.S[k] - Mathf.Max(0f, (f.C[k] - l).magnitude - reach) / Unit;
+                    if (lv > best) best = lv;
+                }
+            }
+            return best;
+        }
+
         internal static float LevelAt(IPlayer p, Vector3 pos)
         {
             if (p == null) return -1f;

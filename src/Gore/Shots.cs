@@ -152,6 +152,17 @@ namespace Atsuko.Gore
             catch { return true; }
         }
 
+        // 1.1.6 (user: limbs came off before any cut showed): shots on one spot / the killing shot take a limb only once that part has an
+        // open wound (Limb gash); always true when the setting is off or no limb cuts are made (paint only, Limb insides off)
+        static int limbWaits;
+        static bool LimbOpened(GoreBody b, Transform bone)
+        {
+            if (Plugin.LimbAfterCut == null || !Plugin.LimbAfterCut.Value || !Plugin.Cutting || !Plugin.LimbInsides.Value || !Plugin.LimbGashes.Value) return true;
+            if (b == null || bone == null) return true;
+            var cb = Cutter.CutBone(bone);
+            return cb != null && b.Limbs.TryGetValue(cb, out var have) && have.Gashes.Count > 0;
+        }
+
         static readonly List<Pending> owed = new List<Pending>();
         static void Owe(Pending d)
         {
@@ -178,6 +189,7 @@ namespace Atsuko.Gore
                     if (GoreApi.Spared(d.P)) continue;   // 1.0.100: a weapon asked to spare the limbs
                     bool big = lpunch >= Plugin.BigCutPunch.Value && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigCutChance.Value * ease);
                     bool kill = UnityEngine.Random.value < Mathf.Clamp01(Plugin.KillLimbChance.Value * ease * Mathf.Pow(lpunch, 2f));
+                    if (kill && !big && !LimbOpened(Cutter.Get(d.P), d.Bone)) kill = false;   // 1.1.6: only once cut open
                     if (!big && !kill) { if (cuts < 20) Plugin.Detail($"[Gore] owed limb on {d.P.Profile?.Nickname} {d.Part}: rolls said no (punch {lpunch:0.00})"); continue; }
                     Vector3 at = d.Bone.TransformPoint(d.At), dir = d.Bone.TransformDirection(d.Dir).normalized;
                     float f = Mathf.Clamp(lpunch, 1f, 2.5f);
@@ -348,9 +360,10 @@ namespace Atsuko.Gore
             int Gate(Vector3 w, float need)
             {
                 if (!ptc || atOnce) return 1;
-                float lv = Atsuko.BloodFlow.Flesh.LevelAt(d.P, w);
+                // 1.1.6: arms and legs count the deepest paint near the hit and open sooner (they came off before ever being cut)
+                float lv = limb ? Atsuko.BloodFlow.Flesh.LevelNear(d.P, w, Plugin.LimbPaintReach.Value) : Atsuko.BloodFlow.Flesh.LevelAt(d.P, w);
                 if (lv < 0f) return -1;
-                return lv >= need * Plugin.PaintCutLevel.Value / cutEase0 ? 1 : 0;
+                return lv >= need * (limb ? Plugin.LimbCutLevel.Value : Plugin.PaintCutLevel.Value) / cutEase0 ? 1 : 0;
             }
             int gate = Gate(at, 1f);
             if (exits) gate = Merge(gate, Gate(ep, 2f));
@@ -452,7 +465,9 @@ namespace Atsuko.Gore
                 float need = Plugin.LimbSpotHits.Value / ease;
                 bool big = lpunch >= Plugin.BigCutPunch.Value && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigCutChance.Value * ease);
                 bool killShot = d.WasAlive && UnityEngine.Random.value < Mathf.Clamp01(Plugin.KillLimbChance.Value * ease * Mathf.Pow(lpunch, 2f));
-                if (lhere >= need || big || killShot)
+                bool opened = LimbOpened(b, d.Bone);
+                if ((lhere >= need || killShot) && !opened && !big && limbWaits++ < 10) Plugin.Detail($"[Gore] limb kept on {d.P.Profile?.Nickname} {d.Part}: not cut open yet (Limbs come off only once cut open)");
+                if (((lhere >= need || killShot) && opened) || big)
                 {
                     // 1.0.67: flung back hard first, torn off a moment later (LimbFling); 0 = cut at once
                     if (Plugin.LimbFling.Value > 0f ? LimbFling.Start(d.P, d.Bone, at, dir, Mathf.Clamp(lpunch, 1f, 2.5f)) : Cutter.Sever(d.P, d.Bone, at, dir, Mathf.Clamp(lpunch, 1f, 2.5f)))
