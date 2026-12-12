@@ -54,6 +54,16 @@ namespace Atsuko.Gore
             return headBloody;
         }
 
+        // 1.1.2: each model with the materials it is drawn with (the shader warm-up while loading)
+        internal static System.Collections.Generic.List<(GameObject Model, Material[] Mats)> Models()
+        {
+            var l = new System.Collections.Generic.List<(GameObject, Material[])>();
+            void Add(GameObject g, Material[] m) { if (g != null && m != null && m.Length > 0) l.Add((g, m)); }
+            Add(Skull, skullM); Add(Brain, brainM); Add(BrainPieces, brainM); Add(Meat, meatM); Add(BoneModel, boneM); Add(Torso, torsoM); Add(Guts, gutsM);
+            if (HeadReady) { try { Add(HeadCore, new[] { HeadMat(true), HeadBloodyMat() }); } catch { } }
+            return l;
+        }
+
         internal static void Load(AssetBundle b)
         {
             if (b == null || Plugin.BoneShader == null) return;

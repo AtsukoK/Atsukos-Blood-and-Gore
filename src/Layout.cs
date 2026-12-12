@@ -21,7 +21,7 @@ namespace Atsuko.BloodFlow
         static Layout()
         {
             Put("1. General", "Enabled", "Own blood shapes", "Blood brightness", "Blood size (everything)", "Splat size follows the round power",
-                "Light mode", "Light mode distance (m)", "Flow speed", "Blood dries and darkens");
+                "Light mode", "Flow speed", "Blood dries and darkens");
             byOldAndKey["Blood 1. General\nWeakest round counts as"] = "1. General";
             Put("2. Wounds and bleeding", "Wounds on bodies", "Wet wounds (own shader)", "Layered flesh wounds", "Layered flesh wounds: how fast they open",
                 "Wound size", "Blood runs down bodies", "Exit on every hit", "Wounds follow the round energy", "Head wounds in layers", "Wound squirts",
@@ -87,7 +87,8 @@ namespace Atsuko.BloodFlow
                 "Skull forward (m)", "Ribcage bloodiness", "Inside meat size", "Ribcage size", "Ribcage height (share)", "Ribcage forward (m)");
             Put("18. Ragdolls", "Own ragdoll physics", "Euphoria Style Physics support", "Body stays loose (seconds)", "Shot push", "Explosion push",
                 "Settle energy", "Most moving bodies at once");
-            Put("19. Performance", "Distance", "Body paints per frame", "Spray: work per frame (ms)", "Body paint: work per frame (ms)",
+            // 1.1.2 (tester: easier to find next to Distance): Light mode distance moved here from 1. General (prev below carries the value)
+            Put("19. Performance", "Distance", "Light mode distance (m)", "Warm up shaders while loading", "Body paints per frame", "Spray: work per frame (ms)", "Body paint: work per frame (ms)",
                 "Off-screen bodies update slowly", "Corpse shadows up to (m)", "Hide small gear on corpses beyond (m)", "Small gear size (m)",
                 "Hide dead bodies behind walls", "Hide behind walls: not closer than (m)", "Hide behind walls: look ahead (s)",
                 "Hide behind walls: hide after (s)", "Hide behind walls: peek reach (m)", "Bodies behind walls count as out of view",
@@ -99,6 +100,12 @@ namespace Atsuko.BloodFlow
                 "Test: cut limb where you look", "Test delay (s)", "Hole size (m)", "Hole depth (share of its size)", "Laser aim (off hand)",
                 "Laser trigger does", "Settings copied from the old files");
         }
+
+        // 1.1.2: settings moved between the new sections after 1.0.99: new section + key -> the section they had before
+        static readonly Dictionary<string, string> prev = new Dictionary<string, string>
+        {
+            ["19. Performance\nLight mode distance (m)"] = "1. General",
+        };
 
         static readonly HashSet<string> warned = new HashSet<string>();
         internal static string S(string oldSection, string key)
@@ -119,7 +126,7 @@ namespace Atsuko.BloodFlow
         {
             try
             {
-                if (old.Count == 0) return;
+                if (old.Count == 0 && prev.Count == 0) return;
                 var prop = typeof(ConfigFile).GetProperty("OrphanedEntries", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
                 if (!(prop?.GetValue(cfg, null) is Dictionary<ConfigDefinition, string> orphans) || orphans.Count == 0) return;
                 int n = 0;
@@ -129,15 +136,16 @@ namespace Atsuko.BloodFlow
                     foreach (var kv in new List<KeyValuePair<ConfigDefinition, ConfigEntryBase>>(cfg))
                     {
                         var o = OldSection(kv.Key);
-                        if (o == null) continue;
-                        var od = new ConfigDefinition(o, kv.Key.Key);
-                        if (!orphans.TryGetValue(od, out var v)) continue;
+                        string v = null; ConfigDefinition od = null;
+                        if (o != null) { od = new ConfigDefinition(o, kv.Key.Key); if (!orphans.TryGetValue(od, out v)) v = null; }
+                        if (v == null && prev.TryGetValue(kv.Key.Section + "\n" + kv.Key.Key, out var p1)) { od = new ConfigDefinition(p1, kv.Key.Key); if (!orphans.TryGetValue(od, out v)) v = null; }
+                        if (v == null) continue;
                         try { kv.Value.SetSerializedValue(v); n++; } catch { }
                         orphans.Remove(od);
                     }
                 }
                 finally { cfg.SaveOnConfigSet = save; }
-                if (n > 0) { cfg.Save(); Plugin.Log.LogInfo($"[Blood & Gore] F12 layout 1.0.99: {n} of your settings moved to their new sections"); }
+                if (n > 0) { cfg.Save(); Plugin.Log.LogInfo($"[Blood & Gore] F12 layout: {n} of your settings moved to their new sections"); }
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] F12 layout move: " + e.Message); }
         }

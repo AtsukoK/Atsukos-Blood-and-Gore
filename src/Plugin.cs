@@ -19,13 +19,14 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.1.1")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.1.2")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         // 1.1.0 (user: like the other mods, detail log on/off, off by default, up top by the presets): the per-event lines (every hole, cut,
         // gush, blast...; ~10000 a raid) only with this on. Startup lines, warnings, errors, test results and the 30 s summaries always.
         internal static ConfigEntry<bool> DetailLog;
+        internal static ConfigEntry<bool> WarmShaders;
         internal static void Detail(string s) { if (DetailLog != null && DetailLog.Value) Log.LogInfo(s); }
         internal static BepInEx.Configuration.ConfigFile Cfg;   // 1.0.0: shared with the Gore part
         internal static AssetBundle Bundle;                     // 1.0.0: the one bundle, shared with the Gore part
@@ -208,6 +209,7 @@ namespace Atsuko.BloodFlow
             DripsSelf = Config.Bind(Layout.S(W, "Drip trails from yourself"), "Drip trails from yourself", true, "Also under you when you bleed.");
 
             MaxDistance = Config.Bind(Layout.S(P, "Distance"), "Distance", 60f, new ConfigDescription("Metres. Hits and bodies farther from you get nothing from this mod.", new AcceptableValueRange<float>(15f, 200f)));
+            WarmShaders = Config.Bind(Layout.S(P, "Warm up shaders while loading"), "Warm up shaders while loading", true, "1.1.2 (tester: the first kill of a raid still dropped the fps): while the raid loads, every blood and gore material is drawn once off screen, so the graphics card sets its shaders up then and not on the first kill. Adds a fraction of a second to the loading.");
             StampsPerFrame = Config.Bind(Layout.S(P, "Body paints per frame"), "Body paints per frame", 8, new ConfigDescription("Most blood stamps painted on bodies in one frame (each is a few small GPU draws). The rest wait.", new AcceptableValueRange<int>(1, 12)));
             SprayFrameMs = Config.Bind(Layout.S(P, "Spray: work per frame (ms)"), "Spray: work per frame (ms)", 2f, new ConfigDescription("1.0.52: time per frame for tracing flying drops and landing them (half each). A big burst past it carries on next frame (marks land a frame or a few later). 0 = counts only, as before.", new AcceptableValueRange<float>(0f, 20f)));
             PaintFrameMs = Config.Bind(Layout.S(P, "Body paint: work per frame (ms)"), "Body paint: work per frame (ms)", 1.5f, new ConfigDescription("1.0.52: time per frame for painting blood onto bodies; past it the rest wait for the next frame (at least one stamp a frame). Body paints per frame still caps the count. 0 = count only.", new AcceptableValueRange<float>(0f, 20f)));

@@ -92,6 +92,7 @@ namespace Atsuko.BloodFlow
                 Warmup.Raid(Singleton<GameWorld>.Instance);   // 1.0.80
                 try { worldOk = World.Init(e); } catch (Exception ex) { Fault("world setup", ex); }
                 try { bodyOk = BodyPaint.Init(e); } catch (Exception ex) { Fault("body setup", ex); }
+                Warmup.Shaders();   // 1.1.2: still behind the loading / deploy screen
                 retries = 0; nextRetry = Time.time + 5f;
             }
             else if ((!worldOk || !bodyOk) && retries < 6 && Time.time >= nextRetry)
