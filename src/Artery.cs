@@ -114,7 +114,7 @@ namespace Atsuko.BloodFlow
                 if (j.On && now >= j.PulseOff) SetVis(j, false, strength);
                 if (now < j.NextBeat) continue;
                 j.NextBeat = now + j.Period * (j.B.Dead ? 1.6f : 1f) * Rand(0.92f, 1.08f);
-                if ((j.W.Pos - cam).sqrMagnitude > max2 || strength < 0.05f) continue;
+                if (strength < 0.05f || !ScopeReach.Allowed(j.W.Pos, cam, max2)) continue;
                 Beats++;
                 SetVis(j, true, strength);
                 j.PulseOff = now + 0.22f;

@@ -111,7 +111,7 @@ namespace Atsuko.BloodFlow
 
             Vector3 c = b.Centre();
             Vector3 cam = Camera.main != null ? Camera.main.transform.position : c;
-            if ((c - cam).sqrMagnitude > Plugin.MaxDistance.Value * Plugin.MaxDistance.Value) return;
+            if (!ScopeReach.Allowed(c, cam, Plugin.MaxDistance.Value * Plugin.MaxDistance.Value)) return;
             // where the blast came from: its origin if the game gave one near, else against the last damage's direction, else above
             Vector3 src;
             if (has && di.MasterOrigin != Vector3.zero && (di.MasterOrigin - c).sqrMagnitude < 30f * 30f && (di.MasterOrigin - c).sqrMagnitude > 0.01f) src = di.MasterOrigin;

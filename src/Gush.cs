@@ -141,7 +141,7 @@ namespace Atsuko.BloodFlow
                     if ((g.air.Count == 0 && (!Plugin.Ooze.Value || g.Short || now > g.Until + 4f)) || now > g.Until + 6f) list.RemoveAt(i);
                     continue;
                 }
-                if ((pos - cam).sqrMagnitude > max2) continue;
+                if (!ScopeReach.Allowed(pos, cam, max2)) continue;
                 float life = Mathf.Clamp01((now - g.Start) / Mathf.Max(0.1f, g.Until - g.Start));
                 float fade = 1f - life * life;
                 // the heart: a hard push every beat, slower as it goes

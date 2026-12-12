@@ -354,7 +354,7 @@ namespace Atsuko.BloodFlow
                 var b = kv.Value;
                 if (b.Gone) { gone.Add(kv.Key); continue; }
                 float d2 = (b.Root.position - cam).sqrMagnitude;
-                bool far = d2 > max2;
+                bool far = d2 > max2 && !ScopeReach.Far(b.Root.position);   // 1.1.3: a scoped body counts as near
                 b.LightFar = Plugin.LightMode.Value && d2 > Plugin.LightFar.Value * Plugin.LightFar.Value;
                 // 0.14.18 (both modes): a still body is updated 4 times a second, not every frame (the cost grew with the bodies: 0.9 ms
                 // at ~100 bodies, every wound of every body re-placed each frame); it wakes as soon as it moves or a trickle runs on it

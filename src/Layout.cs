@@ -88,7 +88,7 @@ namespace Atsuko.BloodFlow
             Put("18. Ragdolls", "Own ragdoll physics", "Euphoria Style Physics support", "Body stays loose (seconds)", "Shot push", "Explosion push",
                 "Settle energy", "Most moving bodies at once");
             // 1.1.2 (tester: easier to find next to Distance): Light mode distance moved here from 1. General (prev below carries the value)
-            Put("19. Performance", "Distance", "Light mode distance (m)", "Warm up shaders while loading", "Body paints per frame", "Spray: work per frame (ms)", "Body paint: work per frame (ms)",
+            Put("19. Performance", "Distance", "Longer distance in scopes", "Distance in scopes", "Scope distance kept (s)", "Light mode distance (m)", "Warm up shaders while loading", "Body paints per frame", "Spray: work per frame (ms)", "Body paint: work per frame (ms)",
                 "Off-screen bodies update slowly", "Corpse shadows up to (m)", "Hide small gear on corpses beyond (m)", "Small gear size (m)",
                 "Hide dead bodies behind walls", "Hide behind walls: not closer than (m)", "Hide behind walls: look ahead (s)",
                 "Hide behind walls: hide after (s)", "Hide behind walls: peek reach (m)", "Bodies behind walls count as out of view",

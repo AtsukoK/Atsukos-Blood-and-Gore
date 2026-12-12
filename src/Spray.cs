@@ -1783,7 +1783,7 @@ namespace Atsuko.BloodFlow
             for (int i = 0; i < 2 && bursts.Count > 0; i++)
             {
                 var b = bursts.Dequeue();
-                if ((b.o - cam).sqrMagnitude < max2) { burstHead = b.head; try { DoBurst(b.o, b.d, b.e, b.c, b.ign); } finally { burstHead = false; } }
+                if (ScopeReach.Allowed(b.o, cam, max2)) { burstHead = b.head; try { DoBurst(b.o, b.d, b.e, b.c, b.ign); } finally { burstHead = false; } }
             }
             // flights are traced a few dozen a frame (the drops land a frame or two later than they would - not seen)
             // 1.0.52 (user: spread the big bursts): besides the count, a time budget per frame ("Spray: work per frame (ms)", split
@@ -1808,10 +1808,10 @@ namespace Atsuko.BloodFlow
                 if (timed && done >= 20 && sprayWatch.Elapsed.TotalMilliseconds > half) { Spread++; break; }
                 landings.RemoveAt(i);
                 done++;
-                if ((l.P - cam).sqrMagnitude < max2) Land(l);
+                if (ScopeReach.Allowed(l.P, cam, max2)) Land(l);
             }
             if (landings.Count > 3000) landings.RemoveRange(0, landings.Count - 3000);
-            for (int i = 0; i < 2 && edgeChecks.Count > 0; i++) { var ec = edgeChecks.Dequeue(); if ((ec.p - cam).sqrMagnitude < max2) EdgeCheck(ec.p, ec.n, ec.r); }
+            for (int i = 0; i < 2 && edgeChecks.Count > 0; i++) { var ec = edgeChecks.Dequeue(); if (ScopeReach.Allowed(ec.p, cam, max2)) EdgeCheck(ec.p, ec.n, ec.r); }
             TickDrips(now);
             if (now >= nextRuns)
             {

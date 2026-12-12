@@ -258,7 +258,7 @@ namespace Atsuko.BloodFlow
             Plugin.Log.LogInfo($"[BloodFlow] test: blood thrown at {h.collider.name} {h.distance:F1} m away");
         }
 
-        static bool Near(Vector3 p) => (p - cam).sqrMagnitude < Plugin.MaxDistance.Value * Plugin.MaxDistance.Value;
+        static bool Near(Vector3 p) => ScopeReach.Allowed(p, cam, Plugin.MaxDistance.Value * Plugin.MaxDistance.Value);   // 1.1.3: or in a scope
 
         internal static void OnShot(Shot s, PlayerHitInfo hi)
         {

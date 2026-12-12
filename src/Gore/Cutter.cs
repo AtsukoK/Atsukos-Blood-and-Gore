@@ -290,7 +290,7 @@ namespace Atsuko.Gore
                     nextNear = Time.time + 0.25f;
                     float far = Plugin.InsideFar != null ? Plugin.InsideFar.Value : 0f;
                     var eye = Eye();
-                    near = far <= 0f || eye == null || (src.bounds.center - eye.position).sqrMagnitude < far * far;
+                    near = far <= 0f || eye == null || (src.bounds.center - eye.position).sqrMagnitude < far * far || Atsuko.BloodFlow.ScopeReach.Far(src.bounds.center);   // 1.1.3
                     // 1.0.60: not behind a wall either (walls don't stop Unity drawing it)
                     if (near && body != null && Atsuko.BloodFlow.Sight.Hidden(body, body.position)) near = false;
                 }
