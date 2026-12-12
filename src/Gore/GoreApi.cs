@@ -24,7 +24,7 @@ namespace Atsuko.Gore
             try
             {
                 if (p == null || hit == null || p.IsYourPlayer || GoreSync.Headless || !Plugin.Dismember.Value) return false;
-                if (p.HealthController == null || p.HealthController.IsAlive) return false;
+                if (p.HealthController == null || Shots.Living(p)) return false;
                 var bone = Cutter.CutBone(hit);
                 if (bone == null || bone.name.Contains("Head")) return false;
                 bool ok = Plugin.LimbFling.Value > 0f ? LimbFling.Start(p, hit, at, dir, 2f) : Cutter.Sever(p, hit, at, dir, 2f);

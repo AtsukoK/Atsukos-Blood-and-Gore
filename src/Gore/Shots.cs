@@ -80,7 +80,7 @@ namespace Atsuko.Gore
                 float cal = s.BulletDiameterMilimeters > 0.5f ? Mathf.Clamp(s.BulletDiameterMilimeters / 7.62f, 0.6f, 1.6f) : 1f;
                 float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(s.VelocitySqrMagnitude));
                 Vector3 dir = s.Direction.sqrMagnitude > 1e-6f ? s.Direction.normalized : -s.HitNormal;
-                bool alive = p.HealthController != null && p.HealthController.IsAlive;
+                bool alive = Living(p);
                 // (0.8.4) the round's energy where it hit (J): drives the killing-shot burst and how much of the head goes
                 float mass = Mass(s);
                 float e = mass > 0f ? 0.5f * mass * 0.001f * s.VelocitySqrMagnitude : 0f;
@@ -139,6 +139,19 @@ namespace Atsuko.Gore
         // the man dies a frame later, no "cut X at ..."): the living cut runs while he still lives, so the limb rules were skipped and
         // the hit was gone from the list before the death came. Now such a limb hit is owed: if he dies within 1.5 s it gets the
         // limb rules of a killing shot (big round / killing-shot chances, same seed on every machine).
+        // 1.1.1 (tester, Fika co-op: "a friend hits me, my health bar drops to zero and they can't attack me anymore, my model stays in
+        // place"): on the shooter's machine another human player's health can read dead while he still stands (the victim's machine has
+        // the say). Gore took that as a death: limbs / head cut and their hit colliders switched off there, so his shots passed through.
+        // A human player now counts as dead only once his body has really become a corpse; bots as before (their health is the host's)
+        internal static bool Living(Player p)
+        {
+            if (p == null) return false;
+            if (p.HealthController != null && p.HealthController.IsAlive) return true;
+            if (p.IsAI) return false;
+            try { return ((Component)p).GetComponentInChildren<EFT.Interactive.Corpse>(true) == null && ((Component)p).GetComponentInParent<EFT.Interactive.Corpse>() == null; }
+            catch { return true; }
+        }
+
         static readonly List<Pending> owed = new List<Pending>();
         static void Owe(Pending d)
         {
@@ -153,7 +166,7 @@ namespace Atsuko.Gore
             {
                 var d = owed[i];
                 if (d.P == null || d.Bone == null || now > d.Until) { owed.RemoveAt(i); continue; }
-                if (d.P.HealthController != null && d.P.HealthController.IsAlive) continue;
+                if (Living(d.P)) continue;
                 owed.RemoveAt(i);
                 var st = UnityEngine.Random.state;
                 UnityEngine.Random.InitState(d.Seed == 0 ? 1 : d.Seed);
@@ -194,10 +207,10 @@ namespace Atsuko.Gore
                 if (d.P == null || d.Bone == null) { pending.RemoveAt(i); continue; }
                 // (0.8.3, user: bursts felt late) still alive: looked at again every frame (it was every 0.25 s, so a killing shot's gore
                 // came 0.25-0.75 s after it); the death is known a frame or two later offline, after the host's word in Fika
-                if (d.P.HealthController != null && d.P.HealthController.IsAlive)
+                if (Living(d.P))
                 {
                     // 1.0.67: big rounds cut at once, the target still alive (not heads / necks: those wait for the death)
-                    if (Plugin.CutLivingBig.Value && Plugin.Cutting && d.Auth != 2 && !d.Neck && d.Part != EBodyPart.Head
+                    if (Plugin.CutLivingBig.Value && Plugin.Cutting && d.Auth != 2 && d.P.IsAI && !d.Neck && d.Part != EBodyPart.Head
                         && (d.Energy > 1f ? Punch(d.Energy, d.Strength) : d.Strength / 0.92f) >= Plugin.CutAtOnce.Value)
                     {
                         pending.RemoveAt(i);
@@ -252,9 +265,12 @@ namespace Atsuko.Gore
                     P = p, Bone = bone, Col = bone.GetComponent<Collider>(), Part = (EBodyPart)h.Part, Neck = h.Neck, WasAlive = h.WasAlive,
                     At = h.At, Dir = h.Dir, N = h.N, Strength = h.Strength, Energy = h.Energy, Pellets = h.Pellets, Seed = h.Seed, ForcedGate = h.Gate, Auth = 3
                 };
+                // 1.1.1: never on this machine's own player (a hit by our own shots is skipped too), nor on a human player still standing
+                if (p.IsYourPlayer) return true;
+                if (!p.IsAI && Living(p)) { if (netApplied++ < 20) Plugin.Detail($"[Gore] sync: hit on {p.Profile?.Nickname} skipped (a player still alive here)"); return true; }
                 if (netApplied++ < 20) Plugin.Detail($"[Gore] sync: hit on {p.Profile?.Nickname} {d.Part} from another player, applied here");
                 Apply(d);
-                if (d.P.HealthController != null && d.P.HealthController.IsAlive) Owe(d);
+                if (Living(d.P)) Owe(d);
                 return true;
             }
             catch (Exception e) { Plugin.Log.LogError("[Gore] sync apply: " + e); return false; }
@@ -293,7 +309,7 @@ namespace Atsuko.Gore
             // weakest round setting); the limb comes off when one spot has had enough, or at once now and then from a really big round
             float lpunch = 0f, lhere = 0f;
             // 1.0.67: a target still alive (big round cut at once) keeps his limbs: holes only (checked on each machine at the hit)
-            bool livingNow = d.P.HealthController != null && d.P.HealthController.IsAlive;
+            bool livingNow = Living(d.P);
             if (limb && Plugin.Dismember.Value)
             {
                 lpunch = Punch(d.Energy, d.Strength);

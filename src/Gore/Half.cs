@@ -247,7 +247,7 @@ namespace Atsuko.Gore
                 if (col == null || !(col.GetComponent<BodyPartCollider>() is BodyPartCollider)) continue;
                 var p = col.GetComponentInParent<Player>();
                 if (p == null || p.IsYourPlayer || !seen.Add(p)) continue;
-                bool alive; try { alive = p.HealthController == null || p.HealthController.IsAlive; } catch { alive = true; }
+                bool alive; try { alive = p.HealthController == null || Shots.Living(p); } catch { alive = true; }
                 if (alive) continue;
                 if (blastDone.TryGetValue(p, out var t0) && Time.time - t0 < 1.5f) continue;   // killed by this blast: OnDeath did it
                 blastDone[p] = Time.time;

@@ -761,6 +761,8 @@ namespace Atsuko.Gore
             var swSever = System.Diagnostics.Stopwatch.StartNew(); double msSkins = 0, msPiece = 0;
             var cut = forceCut ?? CutBone(hit);   // 1.0.39: forceCut = the spine (cut in half)
             if (cut == null) { Plugin.Detail($"[Gore] cut: '{hit.name}' is not on a limb or the head"); return false; }
+            // 1.1.1: never on someone still alive (safety net for every caller)
+            if (Shots.Living(p)) { Plugin.Detail($"[Gore] cut on {p.Profile?.Nickname}: skipped, still alive"); return false; }
             var b = Get(p);
             if (AlreadyOff(b, cut)) { Plugin.Detail("[Gore] cut: already off"); return false; }
             bool head = cut.name.Contains("Head");
@@ -1000,8 +1002,9 @@ namespace Atsuko.Gore
 
             Limb.Drop(b, below);   // 1.0.30: the meat + bone inside go with the limb (the stump has its own)
             // shots go through where the limb was (the stump's own part of the bone keeps its collider)
+            // 1.1.1: a human player's hit colliders stay on (a revive mod, or a death the shooter's machine got wrong, must not leave him unhittable)
             int off = 0;
-            foreach (var c in cut.GetComponentsInChildren<Collider>(true))
+            if (p.IsAI) foreach (var c in cut.GetComponentsInChildren<Collider>(true))
                 if (c.enabled && (head || !IsPartOf(c.transform, cut) || Vector3.Dot(c.bounds.center - C, ax) > 0f)) { c.enabled = false; off++; }
             double msAll = swSever.Elapsed.TotalMilliseconds;
             Plugin.Detail($"[Gore] cut {p.Profile?.Nickname} at {cut.name} {tpos * 100f:0}% along (hit {hit.name}), limb radius {rad:0.000}, edges {stumpEdge.Count}/{pieceEdge.Count}, colliders off {off}, moved to the piece {moved}, triangles out per skin [{string.Join(", ", report)}], {hiddenLater.Count} hidden lod(s) later, took {msAll:0.0} ms (skins {msSkins:0.0}, piece {msPiece:0.0}, rest {msAll - msSkins - msPiece:0.0})");
