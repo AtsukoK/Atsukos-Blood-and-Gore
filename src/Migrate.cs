@@ -21,7 +21,7 @@ namespace Atsuko.BloodFlow
                 var entries = new List<KeyValuePair<ConfigDefinition, ConfigEntryBase>>(cfg);
                 foreach (var kv in entries)
                 {
-                    string sec = kv.Key.Section;
+                    string sec = Layout.OldSection(kv.Key) ?? kv.Key.Section;   // 1.0.99: the section it had in the old files' time
                     Dictionary<string, string> src = null; string old = null;
                     if (sec.StartsWith("Blood ")) { src = bf; old = sec.Substring(6); }
                     else if (sec.StartsWith("Gore ")) { src = gore; old = sec.Substring(5); }

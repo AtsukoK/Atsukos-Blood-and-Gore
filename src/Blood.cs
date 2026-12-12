@@ -14,13 +14,13 @@ namespace Atsuko.BloodFlow
     {
         static Effects fx;
         static bool worldOk, bodyOk;
-        static readonly HashSet<Shot> seen = new HashSet<Shot>();
+        static readonly HashSet<(Shot, Vector3)> seen = new HashSet<(Shot, Vector3)>()   /* 1.0.83: + hit point: the game's shot pool hands one Shot object to several hits in a frame (mod guns) */;
         static int seenFrame;
         static readonly Dictionary<string, int> faults = new Dictionary<string, int>();
         static readonly Stopwatch sw = new Stopwatch();
         static double msSum, msMax;
-        static readonly string[] partNames = { "bodies", "arteries", "gushes", "spray+landings", "gush ribbons", "drops in air", "wound bursts", "mist", "splashes", "body paint", "upload" };
-        static readonly double[] partSum = new double[11], partMax = new double[11];
+        static readonly string[] partNames = { "bodies", "arteries", "gushes", "spray+landings", "gush ribbons", "drops in air", "wound bursts", "mist", "splashes", "body paint", "upload", "corpse detail" };
+        static readonly double[] partSum = new double[12], partMax = new double[12];
         static int partNow = -1;
         static double partStart;
         static void Part(int next)
@@ -40,9 +40,8 @@ namespace Atsuko.BloodFlow
         // 1.0.57: rigidbodies that are awake in the scene (ragdolls, gore pieces, loose items): the physics load
         static int AwakeBodies()
         {
-            int n = 0;
-            foreach (var rb in UnityEngine.Object.FindObjectsOfType<Rigidbody>()) if (rb != null && !rb.isKinematic && !rb.IsSleeping()) n++;
-            return n;
+            // 1.0.79: corpse parts + cut limbs only (it searched the whole scene for every rigidbody: a hitch every 30 s on big maps)
+            try { return Atsuko.Gore.Ragdolls.AwakeParts(); } catch { return -1; }
         }
         static float nextReport, nextRetry, nextDrawn;
         static int drawnN, drawnGame, drawnOurs, drawnBodies;
@@ -67,7 +66,6 @@ namespace Atsuko.BloodFlow
             Sight.Reset();
             CorpseLod.Reset();
             Spray.Reset();
-            VCSplash.Reset();
             Artery.Reset();
             fx = null; worldOk = bodyOk = false;
         }
@@ -91,6 +89,7 @@ namespace Atsuko.BloodFlow
             {
                 Reset();
                 fx = e;
+                Warmup.Raid(Singleton<GameWorld>.Instance);   // 1.0.80
                 try { worldOk = World.Init(e); } catch (Exception ex) { Fault("world setup", ex); }
                 try { bodyOk = BodyPaint.Init(e); } catch (Exception ex) { Fault("body setup", ex); }
                 retries = 0; nextRetry = Time.time + 5f;
@@ -106,7 +105,8 @@ namespace Atsuko.BloodFlow
             cam = CamPos();
             // 0.14.16: time by part (the 30 s line): which part costs what
             Part(0); try { Bodies.Tick(cam); } catch (Exception ex) { Fault("bodies", ex); }
-            try { CorpseLod.Tick(Bodies.All); } catch (Exception ex) { Fault("corpse detail", ex); }
+            try { NeckSoak.Tick(); } catch (Exception ex) { Fault("neck soak", ex); }
+            Part(11); try { CorpseLod.Tick(Bodies.All); } catch (Exception ex) { Fault("corpse detail", ex); }   // 1.0.79: own timer
             Part(1); try { Artery.Tick(cam); } catch (Exception ex) { Fault("arteries", ex); }
             Part(2); try { Gush.Tick(cam, Time.deltaTime); } catch (Exception ex) { Fault("gushes", ex); }
             Part(3); try { Spray.Tick(cam); } catch (Exception ex) { Fault("spray", ex); }
@@ -136,13 +136,13 @@ namespace Atsuko.BloodFlow
                 {
                     string gibs = "?";
                     try { gibs = Atsuko.Gore.Gibs.Stats(); } catch { }
-                    Plugin.Log.LogInfo($"[Perf] last 30 s: game frame {fSum / fN:F1} ms avg ({1000.0 * fN / Math.Max(1.0, fSum):F0} fps), worst {fMax:F0} ms, frames over 25 ms {f25}, over 50 ms {f50}; this mod {msSum / Math.Max(1, frames):F2} ms avg; bodies {Bodies.Count}; gore pieces {gibs}; physics bodies awake {AwakeBodies()}; drawn: bodies {drawnBodies / Math.Max(1, drawnN)}, their game renderers {drawnGame / Math.Max(1, drawnN)}, ours {drawnOurs / Math.Max(1, drawnN)}; behind walls now {Sight.HiddenCount()}, wall checks {Sight.Checks}; corpse shadows off {CorpseLod.ShadowsOff}, small gear hidden {CorpseLod.GearHidden}");
-                    drawnN = drawnGame = drawnOurs = drawnBodies = 0; Sight.Checks = 0;
+                    Plugin.Log.LogInfo($"[Perf] last 30 s: game frame {fSum / fN:F1} ms avg ({1000.0 * fN / Math.Max(1.0, fSum):F0} fps), worst {fMax:F0} ms, frames over 25 ms {f25}, over 50 ms {f50}; this mod {msSum / Math.Max(1, frames):F2} ms avg; bodies {Bodies.Count}; gore pieces {gibs}; corpse / limb physics awake {AwakeBodies()}; drawn: bodies {drawnBodies / Math.Max(1, drawnN)}, their game renderers {drawnGame / Math.Max(1, drawnN)}, ours {drawnOurs / Math.Max(1, drawnN)}; behind walls now {Sight.HiddenCount()}, wall checks {Sight.Checks}; corpse shadows off {CorpseLod.ShadowsOff}, small gear hidden {CorpseLod.GearHidden}; {CorpseLod.OccSummary()}; {Atsuko.Gore.Ragdolls.Summary()}");
+                    drawnN = drawnGame = drawnOurs = drawnBodies = 0; Sight.Checks = 0; CorpseLod.OccRays = 0;
                 }
                 fSum = 0; fMax = 0; fN = 0; f25 = 0; f50 = 0;
                 if (Plugin.Report.Value && hits > 0 && frames > 0)
                     Plugin.Log.LogInfo($"[BloodFlow] last 30 s: {hits} hits; wounds {Bodies.WoundsMade} (exits {Bodies.ExitsMade}), trickle steps {Bodies.TrickleSteps}, drips {Bodies.DripsMade}, pools {Bodies.PoolsMade}, bodies {Bodies.Count} ({Bodies.StillCount} still, {Bodies.StillSkipped} still updates skipped, off screen most at once {Bodies.OffScreenMost}); " +
-                        $"{BodyPaint.Summary()}; {Spray.Summary()}; {World.Summary()}; VC splashes {VCSplash.Played}, own exit sprays {Spray.OwnSprays}; game wall blood {World.GameWall} (replaced by own splats {Hooks.GameReplaced}); {Artery.Summary()}; {Gush.Summary()}; {Airborne.Summary()}; {Squib.Summary()}; {Atsuko.BloodFlow.Mist.Summary()}; {Crown.Summary()}; time {msSum / frames:F3} ms avg, {msMax:F2} ms most{(Plugin.LightMode.Value ? " (light mode)" : "")}; {PartsLine(frames)}");
+                        $"{BodyPaint.Summary()}; {Spray.Summary()}; {World.Summary()}; own exit sprays {Spray.OwnSprays}; game wall blood {World.GameWall} (replaced by own splats {Hooks.GameReplaced}); {Artery.Summary()}; {Gush.Summary()}; {Airborne.Summary()}; {Squib.Summary()}; {Atsuko.BloodFlow.Mist.Summary()}; {Crown.Summary()}; time {msSum / frames:F3} ms avg, {msMax:F2} ms most{(Plugin.LightMode.Value ? " (light mode)" : "")}; {PartsLine(frames)}");
                 nextReport = Time.time + 30f;
                 if (!(Plugin.Report.Value && hits > 0 && frames > 0)) for (int i = 0; i < partSum.Length; i++) { partSum[i] = 0; partMax[i] = 0; }
                 msSum = 0; msMax = 0; frames = 0; hits = 0; Bodies.OffScreenMost = 0;
@@ -155,7 +155,7 @@ namespace Atsuko.BloodFlow
         static bool vrLooked;
         internal static Transform Eye()
         {
-            if (!vrLooked) { vrLooked = true; var g = HarmonyLib.AccessTools.TypeByName("TarkovVR.VRGlobals"); fVrCam = g != null ? HarmonyLib.AccessTools.Field(g, "VRCam") : null; }
+            if (!vrLooked) { vrLooked = true; var g = Atsuko.BloodFlow.ModFind.Type("TarkovVR.VRGlobals"); fVrCam = g != null ? HarmonyLib.AccessTools.Field(g, "VRCam") : null; }
             try { if (fVrCam?.GetValue(null) is Camera c && c != null) return c.transform; } catch { }
             Transform t = null;
             try { t = CameraManager.Instance?.Camera?.transform; } catch { }
@@ -263,7 +263,7 @@ namespace Atsuko.BloodFlow
         {
             if (fx == null || s == null || !(s.HittedBallisticCollider is BodyPartCollider bpc)) return;
             if (Time.frameCount != seenFrame) { seen.Clear(); seenFrame = Time.frameCount; }
-            if (!seen.Add(s)) return;
+            if (!seen.Add((s, s.HitPoint))) return;
             if (hi != null && !hi.Penetrated && hi.Material != MaterialType.Body) return;   // stopped by armour
             var p = bpc.Player;
             if (p == null || p.IsYourPlayer) return;
@@ -349,11 +349,10 @@ namespace Atsuko.BloodFlow
                 }
                 // a dead body: the round has no "penetrated" of its own any more - give it some speed so the blood still flies
                 if ((Plugin.Spray.Value || Plugin.Behind.Value) && World.Ready) Spray.Burst(ep, dir, Mathf.Max(energy, 0.45f), sz, body.Root);
+                if (World.Ready && Plugin.OpenPlumeExits.Value > 0f) { try { Spray.OpenPlume(ep, dir, punch, body.Root, false); } catch (Exception ex) { Fault("open plume", ex); } }   // 1.0.97
                 try { Spray.GameBehind(ep + dir * 0.05f, dir, energy); } catch (Exception ex) { Fault("game wall blood", ex); }
                 // Visceral Combat's hit spray if it is there and wanted; otherwise (0.13.1) this mod's own: the same look without it
-                bool vc = false;
-                try { vc = VCSplash.Play(ep, dir, energy * Mathf.Sqrt(sz), body.Root); } catch (Exception ex) { Fault("visceral splash", ex); }
-                if (!vc) try { Spray.OwnExitSpray(ep, dir, energy, sz, bone, body.Root); } catch (Exception ex) { Fault("exit spray", ex); }
+                try { Spray.OwnExitSpray(ep, dir, energy, sz, bone, body.Root); } catch (Exception ex) { Fault("exit spray", ex); }
                 // 0.14.0: the burst of liquid out of the exit, along the round's way
                 try { Squib.Burst(ep, dir, punch, true); } catch (Exception ex) { Fault("exit burst", ex); }
             }
@@ -375,7 +374,7 @@ namespace Atsuko.BloodFlow
                 var mf = HarmonyLib.Traverse.Create(tpl).Field("BulletMassGram");
                 if (!mf.FieldExists()) { massBroken = true; Plugin.Log.LogWarning("[BloodFlow] no BulletMassGram: wounds from calibre x speed"); return 0f; }
                 float m = Convert.ToSingle(mf.GetValue());
-                if (massLogs++ < 4) Plugin.Log.LogInfo($"[BloodFlow] round {m:0.0} g at {Mathf.Sqrt(s.VelocitySqrMagnitude):0} m/s = {0.5f * m * 0.001f * s.VelocitySqrMagnitude:0} J");
+                if (massLogs++ < 4) Plugin.Detail($"[BloodFlow] round {m:0.0} g at {Mathf.Sqrt(s.VelocitySqrMagnitude):0} m/s = {0.5f * m * 0.001f * s.VelocitySqrMagnitude:0} J");
                 return m;
             }
             catch (Exception ex) { massBroken = true; Plugin.Log.LogWarning("[BloodFlow] bullet mass: " + ex.Message); return 0f; }

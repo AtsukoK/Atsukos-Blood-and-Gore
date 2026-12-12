@@ -14,6 +14,15 @@ namespace Atsuko.Gore
         static Material[] skullM, brainM, meatM, boneM, torsoM, gutsM;
         static readonly Queue<GameObject> thrown = new Queue<GameObject>();
 
+        // 1.0.107: every thrown piece gone at once (GoreApi.ClearPieces, the Body Cleanup mod)
+        internal static int ClearAll()
+        {
+            int n = 0;
+            foreach (var g in thrown) if (g != null) { UnityEngine.Object.Destroy(g); n++; }
+            thrown.Clear(); pending.Clear(); jobs.Clear();
+            return n;
+        }
+
         internal static bool Ready => Skull != null && Plugin.BoneShader != null;
 
         // the solid head (tools/head_core.py): its pieces, the layer field, root space -> the model's own space (HeadMap)
@@ -123,7 +132,7 @@ namespace Atsuko.Gore
             var mf = g.GetComponent<MeshFilter>();
             var box = g.AddComponent<BoxCollider>();
             if (mf != null && mf.sharedMesh != null) { var bb = mf.sharedMesh.bounds; box.center = bb.center; box.size = Vector3.Max(bb.size, Vector3.one * 0.01f); }
-            LimbBody.IgnorePlayers(box);   // 1.0.3: gibs never hit a player either
+            LimbBody.IgnorePlayers(box, 60f);   // 1.0.3: gibs never hit a player either
             var rb = g.AddComponent<Rigidbody>();
             rb.mass = mass; rb.drag = 0.05f; rb.angularDrag = 0.3f;
             rb.interpolation = RigidbodyInterpolation.Interpolate;

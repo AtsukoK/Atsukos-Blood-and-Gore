@@ -27,7 +27,7 @@ namespace Atsuko.Gore
 
         // 1.0.2: a piece was cut off: the blood on the bones that went with it is taken off the body
         internal static void LimbOff(Player p, System.Collections.Generic.HashSet<Transform> bones, Transform cutBone, Vector3 C, Vector3 ax)
-        { try { int n = BF.Bodies.LimbOff(p, bones, cutBone, C, ax); if (n > 0) Plugin.Log.LogInfo($"[Gore] cut: {n} wound(s) / gush(es) went with the piece"); } catch (Exception e) { Warn("limb off", e); } }
+        { try { int n = BF.Bodies.LimbOff(p, bones, cutBone, C, ax); if (n > 0) Plugin.Detail($"[Gore] cut: {n} wound(s) / gush(es) went with the piece"); } catch (Exception e) { Warn("limb off", e); } }
 
         // a gib hit something: a wet mark there
         internal static void GibHit(Vector3 at, Vector3 n, Vector3 v, float size)
@@ -43,7 +43,7 @@ namespace Atsuko.Gore
 
         // a bigger fountain biased the way the shot went + a fast wide spray out of the head
         internal static void ClearFlesh(Player p, Transform bone, Vector3 at, float r)
-        { try { int n = BF.Bodies.ClearFlesh(p, bone, at, r); if (n > 0) Plugin.Log.LogInfo($"[Gore] opening: {n} painted wound(s) cleared from it"); } catch (Exception e) { Warn("clear flesh", e); } }
+        { try { int n = BF.Bodies.ClearFlesh(p, bone, at, r); if (n > 0) Plugin.Detail($"[Gore] opening: {n} painted wound(s) cleared from it"); } catch (Exception e) { Warn("clear flesh", e); } }
         // 1.0.27: the painted torn edge, soaked cloth and blood runs round a cut-mode opening (Blood Flow CutEdge.cs)
         internal static void CutEdge(Player p, Transform bone, Vector3 at, Vector3 outN, float r, float runs = 1f)
         {
@@ -54,9 +54,14 @@ namespace Atsuko.Gore
         internal static void HeadBlood(Vector3 at, Vector3 dir, float power, Transform ignore)
         { try { BF.Spray.HeadBlood(at, dir, power, ignore); } catch (Exception e) { Warn("head blood", e); } }
 
+        internal static void FeetRose(Vector3 at, Vector3 dir, float power, Transform ignore)
+        { try { BF.Spray.FeetRose(at, dir, power, ignore); } catch (Exception e) { Warn("feet splats", e); } }
+
         // a spray of blood from origin along dir (energy 0..1, cal ~1)
-        internal static void Burst(Vector3 origin, Vector3 dir, float energy, float cal)
-        { try { BF.Spray.Burst(origin, dir, energy, cal, null); } catch (Exception e) { Warn("burst", e); } }
+        // 1.0.102: 'ignore' = the body the blood comes out of (its own colliders were hit first: the blood landed on him and was lost),
+        // 'head' = blood of a head burst / explode: keeps its size however far it flies
+        internal static void Burst(Vector3 origin, Vector3 dir, float energy, float cal, Transform ignore = null, bool head = false)
+        { try { BF.Spray.Burst(origin, dir, energy, cal, ignore, head); } catch (Exception e) { Warn("burst", e); } }
 
         // a puff of fine blood mist: n drops in a cone of 'deg' along dir
         internal static void Mist(Vector3 p, Vector3 dir, float deg, int n, float speed)
@@ -67,6 +72,10 @@ namespace Atsuko.Gore
         { try { BF.Gush.Bowl(bone, centre, axis, headR, holeR); } catch (Exception e) { Warn("bowl", e); } }
 
         // a pumping stream of blood out of 'at' on bone, along dir
+        // 1.0.103: the collar round a blown-out neck soaks, runs flow down from it
+        internal static void NeckSoak(Player p, Transform neck, Vector3 top, Vector3 up, float power)
+        { try { var b = p != null ? BF.Bodies.Get(p) : null; if (b != null) BF.NeckSoak.Begin(b, neck, top, up, power); } catch (Exception e) { Warn("neck soak", e); } }
+
         internal static void Gush(Transform bone, Vector3 at, Vector3 dir, float power)
         { try { BF.Gush.Begin(bone, at, dir, power); } catch (Exception e) { Warn("gush", e); } }
 

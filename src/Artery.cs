@@ -26,9 +26,6 @@ namespace Atsuko.BloodFlow
 
         static readonly List<Jet> jets = new List<Jet>();
         internal static int Made, Beats;
-        static bool looked;
-        static PropertyInfo instanceProp;
-        static FieldInfo containerField, squirterField;
 
         static float Rand(float a, float b) => UnityEngine.Random.Range(a, b);
 
@@ -69,7 +66,6 @@ namespace Atsuko.BloodFlow
                 Period = Rand(0.5f, 0.7f),
             };
             w.BleedUntil = Mathf.Max(w.BleedUntil, jet.Until + 10f);
-            try { MakeVis(jet); } catch (Exception e) { Blood.Fault("artery squirt", e); }
             jets.Add(jet);
             Made++;
         }
@@ -86,50 +82,6 @@ namespace Atsuko.BloodFlow
             Squirts++;
         }
         internal static int Squirts;
-
-        static void Look()
-        {
-            if (looked) return;
-            looked = true;
-            var entry = AccessTools.TypeByName("VisceralCombat.VisceralEntry");
-            if (entry == null) return;
-            instanceProp = AccessTools.Property(entry, "Instance");
-            containerField = AccessTools.Field(entry, "effectContainer");
-            var container = AccessTools.TypeByName("VisceralCombat.Dismemberment.Classes.EffectContainer");
-            squirterField = container != null ? AccessTools.Field(container, "limbSquirter") : null;
-        }
-
-        static void MakeVis(Jet j)
-        {
-            if (!Plugin.UseVCJet.Value) return;
-            Look();
-            if (instanceProp == null || containerField == null || squirterField == null) return;
-            var inst = instanceProp.GetValue(null);
-            var c = inst != null ? containerField.GetValue(inst) : null;
-            var prefab = c != null ? squirterField.GetValue(c) as GameObject : null;
-            if (prefab == null) return;
-            var go = UnityEngine.Object.Instantiate(prefab);
-            go.transform.SetParent(j.W.Bone, false);
-            go.transform.position = j.W.Pos;
-            j.Ps = go.GetComponentsInChildren<ParticleSystem>(true);
-            if (j.Ps.Length == 0) { UnityEngine.Object.Destroy(go); return; }
-            // turn it so its first emitter's shape points out of the wound
-            var ps0 = j.Ps[0];
-            Quaternion shapeLocal = Quaternion.Inverse(go.transform.rotation) * ps0.transform.rotation * Quaternion.Euler(ps0.shape.rotation);
-            go.transform.rotation = Quaternion.LookRotation(j.W.Nrm, Mathf.Abs(j.W.Nrm.y) > 0.95f ? Vector3.forward : Vector3.up) * Quaternion.Inverse(shapeLocal);
-            j.BaseSpeed = new float[j.Ps.Length];
-            for (int i = 0; i < j.Ps.Length; i++)
-            {
-                var p = j.Ps[i];
-                var main = p.main;
-                main.loop = true;
-                j.BaseSpeed[i] = main.startSpeedMultiplier;
-                var em = p.emission; em.enabled = false;
-                p.Play();
-            }
-            j.Vis = go;
-            go.SetActive(true);
-        }
 
         static void SetVis(Jet j, bool on, float strength)
         {

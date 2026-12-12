@@ -197,7 +197,7 @@ namespace Atsuko.Gore
                 Gibs.Spawn(UnityEngine.Random.value < 0.5f ? Gibs.Kind.Brain : Gibs.Kind.Bone, from + UnityEngine.Random.insideUnitSphere * 0.01f, fly * UnityEngine.Random.Range(1.5f, 3.5f) * power + UnityEngine.Random.insideUnitSphere, UnityEngine.Random.Range(0.12f, 0.3f));
             if (UnityEngine.Random.value < 0.5f)
                 Gibs.Spawn(Gibs.Kind.Meat, from, fly * UnityEngine.Random.Range(1.5f, 3f) * power + UnityEngine.Random.insideUnitSphere, UnityEngine.Random.Range(0.25f, 0.45f));
-            Plugin.Log.LogInfo($"[Gore] solid head {(entry ? "entry " : "")}{(grow ? "chipped" : "opened")} on {p.Profile?.Nickname}: pieces out {gone} of {line.Count} on the line ({o.Solid.Count} left of {o.Total}, may still lose {Mathf.Max(0, left - gone)}, loose fell {loose}, top damage {o.TopDamage:0.0}{(popped ? " POPPED" : "")}, brain {brains}, bone {bones}), openings {o.Openings.Count}, keep {op.Keep:0.000} m, axes {(Known ? "learned" : "guessed")}");
+            Plugin.Detail($"[Gore] solid head {(entry ? "entry " : "")}{(grow ? "chipped" : "opened")} on {p.Profile?.Nickname}: pieces out {gone} of {line.Count} on the line ({o.Solid.Count} left of {o.Total}, may still lose {Mathf.Max(0, left - gone)}, loose fell {loose}, top damage {o.TopDamage:0.0}{(popped ? " POPPED" : "")}, brain {brains}, bone {bones}), openings {o.Openings.Count}, keep {op.Keep:0.000} m, axes {(Known ? "learned" : "guessed")}");
         }
 
         // a piece of the solid head flies off (drawn whole with the all-material, a bit smaller so it does not catch on the head)
@@ -252,7 +252,7 @@ namespace Atsuko.Gore
                 int a = (int)(kv.Key / 100000L), c = (int)(kv.Key % 100000L);
                 adj[a].Add(c); adj[c].Add(a); pairs++;
             }
-            Plugin.Log.LogInfo($"[Gore] solid head: {pairs} touching piece pairs among {n}");
+            Plugin.Detail($"[Gore] solid head: {pairs} touching piece pairs among {n}");
             if (pairs == 0) adj = new List<int>[0];      // nothing learned: never drop pieces as loose
         }
 
@@ -333,10 +333,10 @@ namespace Atsuko.Gore
                 float sc = kind == Gibs.Kind.Brain ? UnityEngine.Random.Range(0.4f, 0.75f) : kind == Gibs.Kind.Bone ? UnityEngine.Random.Range(0.1f, 0.2f) : UnityEngine.Random.Range(0.3f, 0.5f);
                 Gibs.Spawn(kind, from + UnityEngine.Random.insideUnitSphere * 0.04f, v, sc);
             }
-            Blood.Burst(from, (upW + dir.normalized).normalized, 1f, 1.5f);
-            Blood.Burst(from, (upW * 0.5f + dir.normalized).normalized, 1f, 1.2f);
-            Blood.Burst(from, upW, 0.8f, 1.2f);
-            Plugin.Log.LogInfo($"[Gore] solid head POPPED on {p.Profile?.Nickname}: {flew} pieces off the top, {o.Solid.Count} left, gibs {brains + bones + meat}");
+            Blood.Burst(from, (upW + dir.normalized).normalized, 1f, 1.5f, ((Component)p).transform, true);
+            Blood.Burst(from, (upW * 0.5f + dir.normalized).normalized, 1f, 1.2f, ((Component)p).transform, true);
+            Blood.Burst(from, upW, 0.8f, 1.2f, ((Component)p).transform, true);
+            Plugin.Detail($"[Gore] solid head POPPED on {p.Profile?.Nickname}: {flew} pieces off the top, {o.Solid.Count} left, gibs {brains + bones + meat}");
         }
 
         static readonly Vector4[] keeps = new Vector4[4];
@@ -533,7 +533,7 @@ namespace Atsuko.Gore
                 Vector3 v = (dir.normalized * 0.6f + outDir * 0.4f).normalized * UnityEngine.Random.Range(1.5f, 4.5f) * power + UnityEngine.Random.insideUnitSphere * 1.2f;
                 Gibs.Spawn(i % 3 == 2 ? Gibs.Kind.Meat : Gibs.Kind.Brain, at + outDir * 0.02f + UnityEngine.Random.insideUnitSphere * 0.02f, v, i % 3 == 2 ? UnityEngine.Random.Range(0.3f, 0.5f) : UnityEngine.Random.Range(0.45f, 0.75f));
             }
-            Plugin.Log.LogInfo($"[Gore] head {(grow ? "opening grown" : "opened")} on {p.Profile?.Nickname}: r {r:0.000} ({o.Openings.Count} openings), skull pieces off {flew} ({o.Pieces.Count} left), chunks {chunks}, axes {(Known ? "learned" : "guessed")}");
+            Plugin.Detail($"[Gore] head {(grow ? "opening grown" : "opened")} on {p.Profile?.Nickname}: r {r:0.000} ({o.Openings.Count} openings), skull pieces off {flew} ({o.Pieces.Count} left), chunks {chunks}, axes {(Known ? "learned" : "guessed")}");
         }
     }
 }

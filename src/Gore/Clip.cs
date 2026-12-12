@@ -8,7 +8,8 @@ namespace Atsuko.Gore
     internal static class Clip
     {
         static MaterialPropertyBlock mpb;
-        static readonly Vector4[] A = new Vector4[8], B = new Vector4[8];   // 1.0.10: 8 (GoreCut.cginc)
+        internal const int Slots = 32;   // 1.0.75: GoreCut.cginc arrays (1.0.10: 8)
+        static readonly Vector4[] A = new Vector4[Slots], B = new Vector4[Slots];
 
         internal static void Apply(List<Renderer> rs, List<(Vector3 c, float r)> spheres)
         {
@@ -29,7 +30,7 @@ namespace Atsuko.Gore
                 int n = 0;
                 foreach (var s in tunnels)
                 {
-                    if (n >= 8 || s.r <= 0f) continue;
+                    if (n >= Slots || s.r <= 0f) continue;
                     var bb = rr.bounds; bb.Expand(s.r * 2.6f);
                     if (!bb.Contains(s.a) && !bb.Contains(s.b) && !bb.IntersectRay(new Ray(s.a, s.b - s.a), out _)) continue;
                     Vector3 l = t.InverseTransformPoint(s.a), e = t.InverseTransformPoint(s.b);
@@ -37,7 +38,7 @@ namespace Atsuko.Gore
                     B[n] = new Vector4(e.x, e.y, e.z, 0f);
                     n++;
                 }
-                for (int i = n; i < 8; i++) { A[i] = Vector4.zero; B[i] = Vector4.zero; }
+                for (int i = n; i < Slots; i++) { A[i] = Vector4.zero; B[i] = Vector4.zero; }
                 rr.GetPropertyBlock(mpb);
                 mpb.SetVectorArray("_CutA", A);
                 mpb.SetVectorArray("_CutB", B);

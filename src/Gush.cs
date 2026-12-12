@@ -53,7 +53,7 @@ namespace Atsuko.BloodFlow
                 g.BowlR = Mathf.Clamp(headR, 0.06f, 0.15f);
                 g.BowlTh = 2f * Mathf.Asin(Mathf.Min(0.95f, holeR / (2f * g.BowlR)));
                 Bowls++;
-                Plugin.Log.LogInfo($"[BloodFlow] gush bowl on {bone.name}: head radius {g.BowlR:0.000}, opening {holeR:0.000} ({g.BowlTh * Mathf.Rad2Deg:0} deg)");
+                Plugin.Detail($"[BloodFlow] gush bowl on {bone.name}: head radius {g.BowlR:0.000}, opening {holeR:0.000} ({g.BowlTh * Mathf.Rad2Deg:0} deg)");
                 return;
             }
         }
@@ -76,7 +76,7 @@ namespace Atsuko.BloodFlow
             };
             list.Add(gu);
             Made++;
-            Plugin.Log.LogInfo($"[BloodFlow] gush from {bone.name} ({gu.Until - now:0.0} s)");
+            Plugin.Detail($"[BloodFlow] gush from {bone.name} ({gu.Until - now:0.0} s)");
         }
 
         // (0.12.4, user) a short spurt as part of a head bursting: a quick hard stream another way than the main one, gone in a moment
@@ -126,7 +126,7 @@ namespace Atsuko.BloodFlow
                         g.Floor = h.point; g.FloorN = h.normal; g.OozeFrom = pos; g.OozeDrip = dp;
                         g.oozePool = Spray.Pool(h.point, h.normal, g.OozePoolR() * 0.8f, true, g.Ign);
                         Oozes++;
-                        Plugin.Log.LogInfo($"[BloodFlow] slow pour from {g.Bone.name}: {dp.y - h.point.y:0.00} m to the floor, {g.OozeUntil - now:0} s");
+                        Plugin.Detail($"[BloodFlow] slow pour from {g.Bone.name}: {dp.y - h.point.y:0.00} m to the floor, {g.OozeUntil - now:0} s");
                     }
                 }
                 if (g.OozeStart >= 0f)

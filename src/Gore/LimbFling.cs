@@ -49,7 +49,7 @@ namespace Atsuko.Gore
                         int n = 0;
                         foreach (var c in rb.GetComponentsInChildren<Rigidbody>())   // forearm / hand, calf / foot: swing further out
                             if (c != rb && !c.isKinematic) { c.AddForce(kick * 1.3f, ForceMode.VelocityChange); n++; }
-                        if (logs++ < 8) Plugin.Log.LogInfo($"[Gore] limb flung back first ({rb.name}, {v:0.0} m/s, {n} part(s) below), off in {Plugin.LimbFlingTime.Value:0.00} s");
+                        if (logs++ < 8) Plugin.Detail($"[Gore] limb flung back first ({rb.name}, {v:0.0} m/s, {n} part(s) below), off in {Plugin.LimbFlingTime.Value:0.00} s");
                     }
                     continue;
                 }

@@ -127,6 +127,7 @@ namespace Atsuko.BloodFlow
         internal static void Reset()
         {
             all.Clear();
+            NeckSoak.Clear();
             activeTrickles = 0;
             if (HitLayer < 0) { HitLayer = LayerMask.NameToLayer("HitCollider"); DeadLayer = LayerMask.NameToLayer("Deadbody"); }
         }
@@ -513,7 +514,7 @@ namespace Atsuko.BloodFlow
         static void End(Wound w) { w.T = null; activeTrickles--; }
 
         // back onto the body: cast from just outside along the old normal onto its shapes; or inside one of them
-        static bool Surface(Body b, Vector3 p, Vector3 n, out Vector3 hp, out Vector3 hn)
+        internal static bool Surface(Body b, Vector3 p, Vector3 n, out Vector3 hp, out Vector3 hn)
         {
             hp = p; hn = n;
             float best = float.MaxValue;

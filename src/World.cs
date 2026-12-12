@@ -20,6 +20,8 @@ namespace Atsuko.BloodFlow
         public bool[] ChunkDirty;
         public int Cap, Next, Live, ChunkSize = World.Chunk;
         public int[] Owner;
+        // 1.0.105: kinds that leave a leftover stain when a slot is taken over: the hit point, normal, size (0 = leave none)
+        public Vector3[] MP, MN; public float[] MH;
         public bool Dirty;
         public float UploadEvery, NextUpload;
         public Texture Own;
@@ -36,7 +38,7 @@ namespace Atsuko.BloodFlow
 
     internal static class World
     {
-        internal static Kind Stains, Drops, Pools, Runs, Spatter, Smears, Flows, Needles, Streaks, Puddles, Splats, Wounds, Flesh;
+        internal static Kind Stains, Drops, Pools, Runs, Spatter, Smears, Flows, Needles, Streaks, Puddles, Splats, Wounds, Flesh, Leftovers;
         internal static Kind CutEdges;
         // 1.0.29: the torn edge's band width (Gore setting "Torn edge width", live)
         // 1.0.31 (Gore wound mode Paint then cut): painted flesh wounds stop at torn muscle (no painted ribs / gut / bone: the real cut
@@ -137,6 +139,13 @@ namespace Atsuko.BloodFlow
             EdgeWidth();
             PaintCap();
             Flows = MakeKind("flows", bleed, Tex.Blob, Tex.BlobRows, 2, 1500, 0.07f);
+            // 1.0.105 (user: in long raids the splats vanish while their streaks stay; places you come back to should still look bloody):
+            // a splat whose slot is taken over leaves a plain stain (the game's simple decal) where it was
+            if (Plugin.LeftoverCap.Value > 0)
+            {
+                Leftovers = MakeKind("leftovers", env, Tex.Stain, Tex.StainRows, 2, Plugin.LeftoverCap.Value, 0.5f);
+                foreach (var k in new[] { Stamped, Splats }) if (k != null) { k.MP = new Vector3[k.Cap]; k.MN = new Vector3[k.Cap]; k.MH = new float[k.Cap]; }
+            }
             // drops: this mod's own (the user's choice, 2026-12-03); runs / needles copy the drip material: copies of HollywoodFX's wall
             // material drew none of this mod's pictures (0.3.7 chart: nothing on the wall)
             Stains.PreferGame = true;
@@ -183,7 +192,7 @@ namespace Atsuko.BloodFlow
                     }
                 }
                 parts.Add("keywords [" + string.Join(" ", m.shaderKeywords) + "], queue " + m.renderQueue);
-                Plugin.Log.LogInfo($"[BloodFlow] {what} decal material '{m.name}', shader '{m.shader.name}': {string.Join(", ", parts)}");
+                Plugin.Detail($"[BloodFlow] {what} decal material '{m.name}', shader '{m.shader.name}': {string.Join(", ", parts)}");
             }
             catch (Exception e) { Plugin.Log.LogWarning($"[BloodFlow] reading the {what} material failed: {e.Message}"); }
         }
@@ -323,7 +332,31 @@ namespace Atsuko.BloodFlow
             Vector3 right = Vector3.Cross(n, along).normalized;
             SplatBox(p, along, r, stretch, UnityEngine.Random.value, UnityEngine.Random.value, UnityEngine.Random.value, out var c, out float hx, out float hz, out var d3, kind);
             float depth = Mathf.Clamp(Plugin.BoxDepth.Value * 0.5f, 0.04f, 0.15f);
-            PutOwn(k, Alloc(k, NewId()), c, new Vector3(hx, depth, hz), right, n, along, new Vector4(Time.time, stretch, UnityEngine.Random.Range(1f, 90f), r), d3, Vector4.zero, Vector4.zero);
+            int slot = Alloc(k, NewId());
+            Remember(k, slot, p, n, r, false);
+            PutOwn(k, slot, c, new Vector3(hx, depth, hz), right, n, along, new Vector4(Time.time, stretch, UnityEngine.Random.Range(1f, 90f), r), d3, Vector4.zero, Vector4.zero);
+        }
+
+        // 1.0.105 leftovers: big splats always, small ones by chance ("Leftover stains: share of small drops")
+        static void Remember(Kind k, int slot, Vector3 p, Vector3 n, float half, bool big)
+        {
+            if (k.MH == null || slot < 0 || slot >= k.Cap) return;
+            bool keep = big || UnityEngine.Random.value < Plugin.LeftoverSmall.Value;
+            k.MH[slot] = keep ? half : 0f;
+            if (keep) { k.MP[slot] = p; k.MN[slot] = n; }
+        }
+
+        internal static int LeftoversMade;
+        static void Leave(Kind k, int s)
+        {
+            float h = k.MH[s];
+            k.MH[s] = 0f;
+            if (h <= 0f || Leftovers == null) return;
+            Vector3 p = k.MP[s], n = k.MN[s];
+            Axes(n, UnityEngine.Random.Range(0f, 360f), out var right, out var fwd);
+            float r = Mathf.Clamp(h * 0.7f, 0.02f, 0.45f);
+            PutRaw(Leftovers, Alloc(Leftovers, NewId()), p, n, right, fwd, r, r, 0.04f + r * 0.5f, RandomTile(Leftovers));
+            LeftoversMade++;
         }
 
         // head half width of the slash cells 5-8 in Textures/SplatAtlas.png (Shaders/SplatCells.cginc); round cells 0-4: blob radius 0.22
@@ -346,7 +379,7 @@ namespace Atsuko.BloodFlow
         }
 
         static int hfx = -1;
-        internal static bool Hfx { get { if (hfx < 0) hfx = AccessTools.TypeByName("HollywoodFX.Plugin") != null ? 1 : 0; return hfx == 1; } }
+        internal static bool Hfx { get { if (hfx < 0) hfx = ModFind.Type("HollywoodFX.Plugin") != null ? 1 : 0; return hfx == 1; } }
 
         internal static void ApplyShapes()
         {
@@ -378,6 +411,7 @@ namespace Atsuko.BloodFlow
             int s = k.Next;
             k.Next = (k.Next + 1) % k.Cap;
             if (k.Owner[s] == 0) k.Live++;
+            else if (k.MH != null) Leave(k, s);
             k.Owner[s] = id;
             return s;
         }
@@ -404,6 +438,7 @@ namespace Atsuko.BloodFlow
             int s = next;
             next = s + 1 >= to ? from : s + 1;
             if (k.Owner[s] == 0) k.Live++;
+            else if (k.MH != null) Leave(k, s);
             k.Owner[s] = id;
             return s;
         }
@@ -413,6 +448,7 @@ namespace Atsuko.BloodFlow
         {
             if (!Owns(k, slot, id)) return;
             k.Owner[slot] = 0; k.Live--;
+            if (k.MH != null) k.MH[slot] = 0f;
             PutOwn(k, slot, Vector3.zero, new Vector3(1e-5f, 1e-5f, 1e-5f), Vector3.right, Vector3.up, Vector3.forward, Vector4.zero, Vector4.zero, Vector4.zero, Vector4.zero);
         }
 
@@ -563,6 +599,7 @@ namespace Atsuko.BloodFlow
             int half2 = Stamped.Cap / 2;
             bool bigOne = group == StampLarge || group == StampMedium || group == WallDrips || group == FloorHeavy || group == BlastBurst;
             int slot = bigOne ? AllocIn(Stamped, NewId(), 0, half2, ref stampBigNext) : AllocIn(Stamped, NewId(), half2, Stamped.Cap, ref stampSmallNext);
+            Remember(Stamped, slot, p, n, half, bigOne);
             PutOwn(Stamped, slot, c, new Vector3(half, depth, half), right, n, along,
                 new Vector4(Time.time, spread, UnityEngine.Random.Range(0f, 90f), half), new Vector4(cell, atlas, hitV, dripDur), Vector4.zero, Vector4.zero);
         }
@@ -670,6 +707,7 @@ namespace Atsuko.BloodFlow
                             int cs = k.ChunkSize;
                             k.Meshes[c] = new ManagedMesh(cs);
                             Array.Clear(k.Owner, c * cs, cs);
+                            if (k.MH != null) Array.Clear(k.MH, c * cs, Mathf.Min(cs, k.MH.Length - c * cs));
                             if (k.Uv3 != null) { k.Uv3[c] = Zeros(cs); k.Uv4[c] = Zeros(cs); k.Uv5[c] = Zeros(cs); }
                             meshes[k.Mats[c]] = k.Meshes[c];
                             readd = true;

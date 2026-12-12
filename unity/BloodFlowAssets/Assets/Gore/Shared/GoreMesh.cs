@@ -32,14 +32,25 @@ namespace Atsuko.Gore
         public static int CutHoleClean(Mesh mesh, Vector3[] worldVerts, Vector3 p, float r, float seed, float rough)
         {
             float sc = Mathf.Max(r * 1.1f, 1e-3f);
-            return ClipCut(mesh, worldVerts, w => (w - p).magnitude - r * (1f + rough * 2f * (Noise(w / sc, seed) - 0.5f)), r * (1.5f + rough), p);
+            // 1.0.85: big triangles round the edge are split first, so the hole is round where the mesh is coarse
+            // 1.0.88 (user: stutter while cutting): refine + cut in memory, ONE mesh write (was two), none when nothing is cut
+            return RefineAndCut(mesh, worldVerts, w => Mathf.Abs((w - p).magnitude - r) - r * rough, RefineEdge(r),
+                w => (w - p).magnitude - r * (1f + rough * 2f * (Noise(w / sc, seed) - 0.5f)), r * (1.5f + rough), p);
         }
 
         // a clean tube through something thick (gear): within 'inward' behind p to 2 cm in front, round the line along n
         public static int CutTubeClean(Mesh mesh, Vector3[] worldVerts, Vector3 p, Vector3 n, float r, float inward, float seed, float rough)
         {
             float sc = Mathf.Max(r * 1.1f, 1e-3f);
-            return ClipCut(mesh, worldVerts, w =>
+            // 1.0.85 (user: gear showed the wound's outline but the hole came out ragged / partly or not at all): gear is coarse (a
+            // vest panel can be one 15 cm triangle), and a cut only reaches triangles with a corner inside the circle. Big
+            // triangles round the tube's edge are split first (shared edges, so no cracks), so the hole is cut round every time.
+            return RefineAndCut(mesh, worldVerts, w =>
+            {
+                Vector3 d = w - p; float along = Vector3.Dot(d, n);
+                float band = Mathf.Abs((d - n * along).magnitude - r) - r * rough;
+                return Mathf.Max(band, Mathf.Max(along - 0.02f, -inward - along));
+            }, RefineEdge(r), w =>
             {
                 Vector3 d = w - p; float along = Vector3.Dot(d, n);
                 if (along < -inward || along > 0.02f) return 1f;
@@ -47,27 +58,204 @@ namespace Atsuko.Gore
             }, -1f, p);
         }
 
-        // cuts away where sd(world) < 0. reach > 0: only vertices within reach of 'near' are looked at (others count as outside).
-        // Returns the triangles that went or were split.
-        public static int ClipCut(Mesh mesh, Vector3[] wv, System.Func<Vector3, float> sd, float reach, Vector3 near)
+        // 1.0.89: set round cuts of far LOD levels (seen only from afar): the edge is not refined first
+        public static bool NoRefine;
+        // 1.0.91: where a cut's time goes (added up; the caller reads and resets them)
+        public static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+        public static double TRefine, TClip, TWrite;
+        public static int CacheHits;
+        // 1.0.91: every vertex channel of a cut mesh, kept after its write, so the next cut on it appends to these instead of reading
+        // the whole mesh back out of Unity. Dropped when the vertex count no longer matches (something else changed the mesh) or by Forget.
+        public static bool KeepData = true;
+        sealed class Chan
+        {
+            public int N;
+            public List<Vector3> pos, nrm; public List<Vector4> tan; public List<Color> col;
+            public List<Vector4>[] uvs = new List<Vector4>[8]; public int[] dims = new int[8];
+            public bool hasN, hasT, hasC, hasW; public int maxB;
+            public List<byte> cnt; public List<BoneWeight1> all; public List<int> st;
+            public Matrix4x4[] bind; public UnityEngine.Rendering.VertexAttributeDescriptor[] layout;
+            public string[] bsNames; public List<(float w, Vector3[] dv, Vector3[] dn, Vector3[] dt)>[] bsFrames;
+        }
+        static readonly Dictionary<Mesh, Chan> chans = new Dictionary<Mesh, Chan>();
+        static readonly List<Mesh> chanOrder = new List<Mesh>();
+        const int ChanMax = 32;
+        public static void Forget(Mesh m) { if (m != null && chans.Remove(m)) chanOrder.Remove(m); }
+        static void Keep(Mesh m, Chan c)
+        {
+            if (!chans.ContainsKey(m)) chanOrder.Add(m); else { chanOrder.Remove(m); chanOrder.Add(m); }
+            chans[m] = c;
+            // drop meshes that are gone, then the oldest past the cap
+            for (int i = chanOrder.Count - 1; i >= 0; i--) if (chanOrder[i] == null) { chans.Remove(chanOrder[i]); chanOrder.RemoveAt(i); }
+            while (chanOrder.Count > ChanMax) { chans.Remove(chanOrder[0]); chanOrder.RemoveAt(0); }
+        }
+        static Chan Read(Mesh mesh, int n0, int nn)
+        {
+            var c = new Chan { N = n0 };
+            c.pos = new List<Vector3>(nn); mesh.GetVertices(c.pos);
+            c.nrm = new List<Vector3>(nn); mesh.GetNormals(c.nrm); c.hasN = c.nrm.Count == n0;
+            c.tan = new List<Vector4>(nn); mesh.GetTangents(c.tan); c.hasT = c.tan.Count == n0;
+            c.col = new List<Color>(nn); mesh.GetColors(c.col); c.hasC = c.col.Count == n0;
+            for (int ch = 0; ch < 8; ch++)
+            {
+                var attr = (UnityEngine.Rendering.VertexAttribute)((int)UnityEngine.Rendering.VertexAttribute.TexCoord0 + ch);
+                if (!mesh.HasVertexAttribute(attr)) continue;
+                var l = new List<Vector4>(nn); mesh.GetUVs(ch, l);
+                if (l.Count == n0) { c.uvs[ch] = l; c.dims[ch] = mesh.GetVertexAttributeDimension(attr); }
+            }
+            c.layout = mesh.GetVertexAttributes();
+            {
+                var nb = mesh.GetBonesPerVertex();
+                if (nb.Length == n0)
+                {
+                    var bpv = nb.ToArray(); var allW = mesh.GetAllBoneWeights().ToArray();
+                    c.st = new List<int>(nn); c.cnt = new List<byte>(bpv); c.all = new List<BoneWeight1>(allW);
+                    int o = 0; for (int i = 0; i < n0; i++) { c.st.Add(o); o += bpv[i]; if (bpv[i] > c.maxB) c.maxB = bpv[i]; }
+                    if (o != allW.Length) c.cnt = null;
+                }
+            }
+            c.hasW = c.cnt != null && c.maxB > 0;
+            c.bind = mesh.bindposes;
+            int bsc = mesh.blendShapeCount;
+            c.bsNames = new string[bsc]; c.bsFrames = new List<(float, Vector3[], Vector3[], Vector3[])>[bsc];
+            for (int k = 0; k < bsc; k++)
+            {
+                c.bsNames[k] = mesh.GetBlendShapeName(k);
+                c.bsFrames[k] = new List<(float, Vector3[], Vector3[], Vector3[])>();
+                for (int f = 0; f < mesh.GetBlendShapeFrameCount(k); f++)
+                {
+                    var dv = new Vector3[n0]; var dn = new Vector3[n0]; var dt = new Vector3[n0];
+                    mesh.GetBlendShapeFrameVertices(k, f, dv, dn, dt);
+                    c.bsFrames[k].Add((mesh.GetBlendShapeFrameWeight(k, f), dv, dn, dt));
+                }
+            }
+            return c;
+        }
+
+        static int RefineAndCut(Mesh mesh, Vector3[] wv, System.Func<Vector3, float> band, float maxEdge,
+            System.Func<Vector3, float> sd, float reach, Vector3 near)
         {
             int n0 = wv.Length;
             if (mesh == null || mesh.vertexCount != n0) return 0;
-            var d = new float[n0]; bool anyIn = false; float reach2 = reach * reach;
-            for (int i = 0; i < n0; i++)
+            int subs = mesh.subMeshCount;
+            var tris = new List<int>[subs];
+            for (int s = 0; s < subs; s++) tris[s] = new List<int>(mesh.GetTriangles(s));
+            var P = new List<Vector3>(wv);
+            var newFrom = new List<(int a, int b, float t)>();
+            double t0 = Clock.Elapsed.TotalMilliseconds;
+            if (!NoRefine) RefineCore(P, tris, newFrom, band, maxEdge);
+            double t1 = Clock.Elapsed.TotalMilliseconds; TRefine += t1 - t0;
+            int changed = ClipCore(P, tris, newFrom, sd, reach, near);
+            double t2 = Clock.Elapsed.TotalMilliseconds; TClip += t2 - t1;
+            if (changed == 0) return 0;       // the refining is thrown away: the mesh is not touched
+            if (newFrom.Count == 0) { for (int s = 0; s < subs; s++) mesh.SetTriangles(tris[s], s, false); TWrite += Clock.Elapsed.TotalMilliseconds - t2; return changed; }
+            Write(mesh, n0, newFrom, tris);
+            TWrite += Clock.Elapsed.TotalMilliseconds - t2;
+            return changed;
+        }
+
+        // 1.0.92 (log: refine 61% + clip 16% of all cutting time, gear holes up to 37 ms in one frame): a cut in three parts.
+        // Begin (main thread): copies the triangle lists and the baked points. Run (ANY thread): refine + clip on those copies only
+        // (plain math, no Unity objects). End (main thread): checks the mesh is still the one the copies came from, then writes it.
+        // Same result as CutTubeClean / CutHoleClean (RefineTest checks it).
+        public sealed class CutJob
+        {
+            public Mesh Mesh; public int N0; public int[] IndexCounts;
+            public List<Vector3> P; public List<int>[] Tris; public List<(int a, int b, float t)> NewFrom;
+            public System.Func<Vector3, float> Band, Sd; public float MaxEdge, Reach; public Vector3 Near; public bool NoRefine;
+            public int Changed, Frame; public double MsBegin, MsRefine, MsClip, MsWrite;
+            public System.Exception Error;
+            volatile bool done; public bool Done => done; internal void MarkDone() { done = true; }
+        }
+
+        public static CutJob BeginTube(Mesh mesh, Vector3[] wv, Vector3 p, Vector3 n, float r, float inward, float seed, float rough)
+        {
+            float sc = Mathf.Max(r * 1.1f, 1e-3f);
+            return Begin(mesh, wv, w =>
             {
-                if (reach > 0f && (wv[i] - near).sqrMagnitude > reach2) { d[i] = 1f; continue; }
-                d[i] = sd(wv[i]);
+                Vector3 d = w - p; float along = Vector3.Dot(d, n);
+                float band = Mathf.Abs((d - n * along).magnitude - r) - r * rough;
+                return Mathf.Max(band, Mathf.Max(along - 0.02f, -inward - along));
+            }, RefineEdge(r), w =>
+            {
+                Vector3 d = w - p; float along = Vector3.Dot(d, n);
+                if (along < -inward || along > 0.02f) return 1f;
+                return (d - n * along).magnitude - r * (1f + rough * 2f * (Noise(w / sc, seed) - 0.5f));
+            }, -1f, p);
+        }
+
+        public static CutJob BeginHole(Mesh mesh, Vector3[] wv, Vector3 p, float r, float seed, float rough)
+        {
+            float sc = Mathf.Max(r * 1.1f, 1e-3f);
+            return Begin(mesh, wv, w => Mathf.Abs((w - p).magnitude - r) - r * rough, RefineEdge(r),
+                w => (w - p).magnitude - r * (1f + rough * 2f * (Noise(w / sc, seed) - 0.5f)), r * (1.5f + rough), p);
+        }
+
+        static CutJob Begin(Mesh mesh, Vector3[] wv, System.Func<Vector3, float> band, float maxEdge, System.Func<Vector3, float> sd, float reach, Vector3 near)
+        {
+            double t0 = Clock.Elapsed.TotalMilliseconds;
+            int n0 = wv.Length;
+            if (mesh == null || mesh.vertexCount != n0) return null;
+            int subs = mesh.subMeshCount;
+            var j = new CutJob { Mesh = mesh, N0 = n0, Tris = new List<int>[subs], IndexCounts = new int[subs], P = new List<Vector3>(wv),
+                NewFrom = new List<(int a, int b, float t)>(), Band = band, MaxEdge = maxEdge, Sd = sd, Reach = reach, Near = near, NoRefine = NoRefine };
+            for (int s = 0; s < subs; s++) { j.Tris[s] = new List<int>(mesh.GetTriangles(s)); j.IndexCounts[s] = j.Tris[s].Count; }
+            j.MsBegin = Clock.Elapsed.TotalMilliseconds - t0;
+            return j;
+        }
+
+        // any thread; never throws (the error is kept on the job)
+        public static void Run(CutJob j)
+        {
+            try
+            {
+                var w = System.Diagnostics.Stopwatch.StartNew();
+                if (!j.NoRefine) RefineCore(j.P, j.Tris, j.NewFrom, j.Band, j.MaxEdge);
+                j.MsRefine = w.Elapsed.TotalMilliseconds;
+                j.Changed = ClipCore(j.P, j.Tris, j.NewFrom, j.Sd, j.Reach, j.Near);
+                j.MsClip = w.Elapsed.TotalMilliseconds - j.MsRefine;
+            }
+            catch (System.Exception e) { j.Error = e; j.Changed = 0; }
+            finally { j.MarkDone(); }
+        }
+
+        // main thread. Returns the triangles cut, 0 = nothing cut, -1 = the mesh changed meanwhile (nothing written: cut it again)
+        public static int End(CutJob j)
+        {
+            if (j.Error != null || j.Changed == 0) return 0;
+            var mesh = j.Mesh;
+            if (mesh == null) return 0;
+            if (mesh.vertexCount != j.N0 || mesh.subMeshCount != j.IndexCounts.Length) return -1;
+            for (int s = 0; s < j.IndexCounts.Length; s++) if (mesh.GetIndexCount(s) != (uint)j.IndexCounts[s]) return -1;
+            double t0 = Clock.Elapsed.TotalMilliseconds;
+            if (j.NewFrom.Count == 0) { for (int s = 0; s < j.Tris.Length; s++) mesh.SetTriangles(j.Tris[s], s, false); }
+            else Write(mesh, j.N0, j.NewFrom, j.Tris);
+            j.MsWrite = Clock.Elapsed.TotalMilliseconds - t0;
+            return j.Changed;
+        }
+
+        // cuts away where sd(world) < 0. reach > 0: only vertices within reach of 'near' are looked at (others count as outside).
+        // Returns the triangles that went or were split.
+        public static int ClipCut(Mesh mesh, Vector3[] wv, System.Func<Vector3, float> sd, float reach, Vector3 near)
+            => RefineAndCut(mesh, wv, null, 0f, sd, reach, near);
+
+        // the cut on lists in memory: P = world points (new ones appended), tris = per-submesh index lists (replaced), newFrom =
+        // how each vertex past the mesh's own came about (appended)
+        static int ClipCore(List<Vector3> P, List<int>[] tris, List<(int a, int b, float t)> newFrom, System.Func<Vector3, float> sd, float reach, Vector3 near)
+        {
+            int nv = P.Count;
+            var d = new float[nv]; bool anyIn = false; float reach2 = reach * reach;
+            for (int i = 0; i < nv; i++)
+            {
+                if (reach > 0f && (P[i] - near).sqrMagnitude > reach2) { d[i] = 1f; continue; }
+                d[i] = sd(P[i]);
                 if (d[i] < 0f) anyIn = true;
             }
             if (!anyIn) return 0;
-
-            // the triangles first: if nothing is split, only the index lists change (cheap)
-            int subs = mesh.subMeshCount;
+            int subs = tris.Length;
             var outTris = new List<int>[subs];
-            var newFrom = new List<(int a, int b, float t)>();
             var edgeIdx = new Dictionary<long, int>();
-            int next = n0, changed = 0;
+            int changed = 0;
             int Mid(int a, int b)
             {
                 long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
@@ -75,16 +263,17 @@ namespace Atsuko.Gore
                 float t = d[a] / (d[a] - d[b]);     // a outside (>= 0), b inside (< 0): where the edge crosses 0
                 t = Mathf.Clamp(t, 0.02f, 0.98f);
                 newFrom.Add((a, b, t));
-                edgeIdx[key] = next;
-                return next++;
+                int ni = P.Count; P.Add(Vector3.LerpUnclamped(P[a], P[b], t));
+                edgeIdx[key] = ni;
+                return ni;
             }
             for (int s = 0; s < subs; s++)
             {
-                var tris = mesh.GetTriangles(s);
-                var o = new List<int>(tris.Length);
-                for (int t = 0; t < tris.Length; t += 3)
+                var T = tris[s];
+                var o = new List<int>(T.Count);
+                for (int t = 0; t < T.Count; t += 3)
                 {
-                    int i0 = tris[t], i1 = tris[t + 1], i2 = tris[t + 2];
+                    int i0 = T[t], i1 = T[t + 1], i2 = T[t + 2];
                     bool a = d[i0] < 0f, b = d[i1] < 0f, c = d[i2] < 0f;
                     int cin = (a ? 1 : 0) + (b ? 1 : 0) + (c ? 1 : 0);
                     if (cin == 0) { o.Add(i0); o.Add(i1); o.Add(i2); continue; }
@@ -111,58 +300,29 @@ namespace Atsuko.Gore
                 outTris[s] = o;
             }
             if (changed == 0) return 0;
-            if (newFrom.Count == 0)
-            {
-                for (int s = 0; s < subs; s++) mesh.SetTriangles(outTris[s], s, false);
-                return changed;
-            }
+            for (int s = 0; s < subs; s++) tris[s] = outTris[s];
+            return changed;
+        }
 
+        // the mesh with new vertices (each between two others, in order: a later one may lie between earlier new ones) and new
+        // triangle lists; every vertex channel is blended (positions, normals, tangents, colours, uvs, bone weights, blend shapes)
+        static void Write(Mesh mesh, int n0, List<(int a, int b, float t)> newFrom, List<int>[] outTris)
+        {
+            int subs = outTris.Length;
+            int nn = n0 + newFrom.Count;
             // new vertices: every channel blended between the two ends of its edge
-            int nn = next;
-            var pos = new List<Vector3>(nn); mesh.GetVertices(pos);
-            var nrm = new List<Vector3>(nn); mesh.GetNormals(nrm); bool hasN = nrm.Count == n0;
-            var tan = new List<Vector4>(nn); mesh.GetTangents(tan); bool hasT = tan.Count == n0;
-            var col = new List<Color>(nn); mesh.GetColors(col); bool hasC = col.Count == n0;
-            var uvs = new List<Vector4>[8]; var dims = new int[8];
-            for (int ch = 0; ch < 8; ch++)
-            {
-                var attr = (UnityEngine.Rendering.VertexAttribute)((int)UnityEngine.Rendering.VertexAttribute.TexCoord0 + ch);
-                if (!mesh.HasVertexAttribute(attr)) continue;
-                var l = new List<Vector4>(nn); mesh.GetUVs(ch, l);
-                if (l.Count == n0) { uvs[ch] = l; dims[ch] = mesh.GetVertexAttributeDimension(attr); }
-            }
-            // 1.0.54 (a user: "SkinnedMeshRenderer: Rendering stopped ... vertex stride" on modded clothes): the skin was written back
-            // with mesh.boneWeights, which is always 4 bones per vertex; a mesh skinned with fewer (Blender exports often use 2-3) got a
-            // wider skin stream than its renderer expects. Now each vertex keeps its own bone count, and the vertex layout (formats,
-            // streams) is put back exactly as it was at the end.
-            var layout = mesh.GetVertexAttributes();
-            byte[] bpv = null; BoneWeight1[] allW = null; int[] wStart = null; int maxB = 0;
-            {
-                var nb = mesh.GetBonesPerVertex();
-                if (nb.Length == n0)
-                {
-                    bpv = nb.ToArray(); allW = mesh.GetAllBoneWeights().ToArray(); wStart = new int[n0];
-                    int o = 0; for (int i = 0; i < n0; i++) { wStart[i] = o; o += bpv[i]; if (bpv[i] > maxB) maxB = bpv[i]; }
-                    if (o != allW.Length) bpv = null;
-                }
-            }
-            bool hasW = bpv != null && maxB > 0;
-            var newB = hasW ? new List<byte>() : null; var newW = hasW ? new List<BoneWeight1>() : null;
-            var bind = mesh.bindposes;
-            // blend shapes
-            int bsc = mesh.blendShapeCount;
-            var bsNames = new string[bsc]; var bsFrames = new List<(float w, Vector3[] dv, Vector3[] dn, Vector3[] dt)>[bsc];
-            for (int k = 0; k < bsc; k++)
-            {
-                bsNames[k] = mesh.GetBlendShapeName(k);
-                bsFrames[k] = new List<(float, Vector3[], Vector3[], Vector3[])>();
-                for (int f = 0; f < mesh.GetBlendShapeFrameCount(k); f++)
-                {
-                    var dv = new Vector3[n0]; var dn = new Vector3[n0]; var dt = new Vector3[n0];
-                    mesh.GetBlendShapeFrameVertices(k, f, dv, dn, dt);
-                    bsFrames[k].Add((mesh.GetBlendShapeFrameWeight(k, f), dv, dn, dt));
-                }
-            }
+            // 1.0.54 (a user: "SkinnedMeshRenderer: Rendering stopped ... vertex stride" on modded clothes): each vertex keeps its own
+            // bone count, and the vertex layout (formats, streams) is put back exactly as it was at the end.
+            // 1.0.91: the channels come from the kept copy when this mesh was written by us last (same vertex count)
+            Chan c = null;
+            if (KeepData && chans.TryGetValue(mesh, out var kept) && kept.N == n0) { c = kept; CacheHits++; }
+            chans.Remove(mesh); chanOrder.Remove(mesh);   // taken out while being changed: a throw below leaves nothing half-done kept
+            if (c == null) c = Read(mesh, n0, nn);
+            var pos = c.pos; var nrm = c.nrm; var tan = c.tan; var col = c.col; var uvs = c.uvs; var dims = c.dims;
+            bool hasN = c.hasN, hasT = c.hasT, hasC = c.hasC, hasW = c.hasW; int maxB = c.maxB;
+            var cntL = c.cnt; var allL = c.all; var stL = c.st;
+            var layout = c.layout; var bind = c.bind;
+            int bsc = c.bsNames.Length; var bsNames = c.bsNames; var bsFrames = c.bsFrames;
             foreach (var e in newFrom)
             {
                 int a = e.a, b = e.b; float t = e.t;
@@ -171,7 +331,7 @@ namespace Atsuko.Gore
                 if (hasT) { var tv = Vector4.Lerp(tan[a], tan[b], t); var t3 = new Vector3(tv.x, tv.y, tv.z).normalized; tan.Add(new Vector4(t3.x, t3.y, t3.z, tan[a].w)); }
                 if (hasC) col.Add(Color.Lerp(col[a], col[b], t));
                 for (int ch = 0; ch < 8; ch++) if (uvs[ch] != null) uvs[ch].Add(Vector4.Lerp(uvs[ch][a], uvs[ch][b], t));
-                if (hasW) BlendInto(allW, wStart, bpv, a, b, t, maxB, newB, newW);
+                if (hasW) BlendInto(allL, stL, cntL, a, b, t, maxB);
             }
             var bsOut = new List<(float w, Vector3[] dv, Vector3[] dn, Vector3[] dt)>[bsc];
             for (int k = 0; k < bsc; k++)
@@ -184,9 +344,9 @@ namespace Atsuko.Gore
                     for (int j = 0; j < newFrom.Count; j++)
                     {
                         var e = newFrom[j];
-                        dv[n0 + j] = Vector3.Lerp(fr.dv[e.a], fr.dv[e.b], e.t);
-                        dn[n0 + j] = Vector3.Lerp(fr.dn[e.a], fr.dn[e.b], e.t);
-                        dt[n0 + j] = Vector3.Lerp(fr.dt[e.a], fr.dt[e.b], e.t);
+                        dv[n0 + j] = Vector3.Lerp(dv[e.a], dv[e.b], e.t);   // 1.0.85: from the new arrays (a new vertex may sit between new ones)
+                        dn[n0 + j] = Vector3.Lerp(dn[e.a], dn[e.b], e.t);
+                        dt[n0 + j] = Vector3.Lerp(dt[e.a], dt[e.b], e.t);
                     }
                     bsOut[k].Add((fr.w, dv, dn, dt));
                 }
@@ -209,11 +369,9 @@ namespace Atsuko.Gore
             if (hasW)
             {
                 var cnt = new Unity.Collections.NativeArray<byte>(nn, Unity.Collections.Allocator.Temp);
-                var ws = new Unity.Collections.NativeArray<BoneWeight1>(allW.Length + newW.Count, Unity.Collections.Allocator.Temp);
-                for (int i = 0; i < n0; i++) cnt[i] = bpv[i];
-                for (int i = 0; i < newB.Count; i++) cnt[n0 + i] = newB[i];
-                for (int i = 0; i < allW.Length; i++) ws[i] = allW[i];
-                for (int i = 0; i < newW.Count; i++) ws[allW.Length + i] = newW[i];
+                var ws = new Unity.Collections.NativeArray<BoneWeight1>(allL.Count, Unity.Collections.Allocator.Temp);
+                for (int i = 0; i < nn; i++) cnt[i] = cntL[i];
+                for (int i = 0; i < allL.Count; i++) ws[i] = allL[i];
                 mesh.SetBoneWeights(cnt, ws);
                 cnt.Dispose(); ws.Dispose();
             }
@@ -223,13 +381,14 @@ namespace Atsuko.Gore
             mesh.subMeshCount = subs;
             for (int s = 0; s < subs; s++) mesh.SetTriangles(outTris[s], s, false);
             mesh.bounds = bounds;
-            return changed;
+            c.N = nn; c.bsFrames = bsOut;
+            if (KeepData) Keep(mesh, c);
         }
 
         // the bone weights of a new vertex between a and b: both ends' weights mixed, the heaviest 'max' kept (the mesh's own most
         // bones per vertex), heaviest first, summing to 1
         static readonly List<BoneWeight1> mix = new List<BoneWeight1>(16);
-        static void BlendInto(BoneWeight1[] all, int[] start, byte[] count, int a, int b, float t, int max, List<byte> outCount, List<BoneWeight1> outW)
+        static void BlendInto(List<BoneWeight1> all, List<int> start, List<byte> count, int a, int b, float t, int max)
         {
             mix.Clear();
             void Put(BoneWeight1 x, float k)
@@ -241,18 +400,19 @@ namespace Atsuko.Gore
             }
             for (int i = 0; i < count[a]; i++) Put(all[start[a] + i], 1f - t);
             for (int i = 0; i < count[b]; i++) Put(all[start[b] + i], t);
+            int s0 = all.Count;
             if (mix.Count == 0)
             {
                 // neither end weighted: copy a as it is
-                outCount.Add(count[a]);
-                for (int i = 0; i < count[a]; i++) outW.Add(all[start[a] + i]);
+                start.Add(s0); count.Add(count[a]);
+                for (int i = 0; i < count[a]; i++) all.Add(all[start[a] + i]);
                 return;
             }
             mix.Sort((x, y) => y.weight.CompareTo(x.weight));
             int n = Mathf.Min(mix.Count, Mathf.Max(1, max));
             float sum = 0f; for (int i = 0; i < n; i++) sum += mix[i].weight;
-            outCount.Add((byte)n);
-            for (int i = 0; i < n; i++) outW.Add(new BoneWeight1 { boneIndex = mix[i].boneIndex, weight = mix[i].weight / sum });
+            start.Add(s0); count.Add((byte)n);
+            for (int i = 0; i < n; i++) all.Add(new BoneWeight1 { boneIndex = mix[i].boneIndex, weight = mix[i].weight / sum });
         }
 
         // 1.0.54: puts the mesh's vertex layout (formats, dimensions, streams) back as it was; Unity's simple setters (SetVertices,
@@ -282,6 +442,7 @@ namespace Atsuko.Gore
         // bones than it had (mesh.boneWeights = ... always made it 4)
         public static void SetWeights(Mesh mesh, BoneWeight[] bw)
         {
+            Forget(mesh);   // 1.0.91: its kept channels are stale now
             var layout = mesh.GetVertexAttributes();
             var had = mesh.GetBonesPerVertex().ToArray();
             int n = bw.Length;
@@ -345,6 +506,127 @@ namespace Atsuko.Gore
                 if (d2 < ragged * ragged) { gone[i] = true; any = true; }
             }
             return any ? Drop(mesh, gone, false) : 0;
+        }
+
+        static float RefineEdge(float r) => Mathf.Max(r * 0.45f, 0.004f);
+
+        // 1.0.85: splits the triangles near the cut's edge ('band' = about the distance to the edge, < 0 on it) until no edge there is
+        // longer than maxEdge. An edge is split for both triangles that share it (no cracks). Works on the lists only (no mesh write).
+        // 1.0.88: band is worked out once per vertex (was 3 times per triangle per pass), and a submesh's list is only rebuilt when
+        // one of its edges was split.
+        static void RefineCore(List<Vector3> P, List<int>[] tris, List<(int a, int b, float t)> newFrom, System.Func<Vector3, float> band, float maxEdge, int passes = 5, int maxNew = 20000)
+        {
+            if (band == null || maxEdge <= 1e-4f) return;
+            int subs = tris.Length;
+            float me2 = maxEdge * maxEdge;
+            var bandV = new List<float>(P.Count + 256);
+            for (int i = 0; i < P.Count; i++) bandV.Add(band(P[i]));
+            var mark = new Dictionary<long, int>();
+            var order = new List<long>();
+            long Key(int a, int b) => a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+            for (int pass = 0; pass < passes; pass++)
+            {
+                mark.Clear(); order.Clear();
+                for (int s = 0; s < subs; s++)
+                {
+                    var T = tris[s];
+                    for (int t = 0; t < T.Count; t += 3)
+                    {
+                        int a = T[t], b = T[t + 1], c = T[t + 2];
+                        float bm = Mathf.Min(bandV[a], Mathf.Min(bandV[b], bandV[c]));
+                        Vector3 A = P[a], B = P[b], C = P[c];
+                        float l0 = (A - B).sqrMagnitude, l1 = (B - C).sqrMagnitude, l2 = (C - A).sqrMagnitude;
+                        float lm = Mathf.Max(l0, Mathf.Max(l1, l2));
+                        if (lm <= me2) continue;
+                        // every point of the triangle is within its longest edge of a corner: farther than that = cannot reach the edge
+                        if (bm > 0f && bm * bm > lm) continue;
+                        if (l0 > me2) { long k = Key(a, b); if (!mark.ContainsKey(k)) { mark[k] = -1; order.Add(k); } }
+                        if (l1 > me2) { long k = Key(b, c); if (!mark.ContainsKey(k)) { mark[k] = -1; order.Add(k); } }
+                        if (l2 > me2) { long k = Key(c, a); if (!mark.ContainsKey(k)) { mark[k] = -1; order.Add(k); } }
+                    }
+                }
+                if (order.Count == 0 || newFrom.Count + order.Count > maxNew) break;
+                foreach (var k in order)
+                {
+                    int lo = (int)(k >> 32), hi = (int)(k & 0xffffffffL);
+                    mark[k] = P.Count;
+                    Vector3 m = (P[lo] + P[hi]) * 0.5f;
+                    P.Add(m); bandV.Add(band(m));
+                    newFrom.Add((lo, hi, 0.5f));
+                }
+                for (int s = 0; s < subs; s++)
+                {
+                    // a split edge can be shared with another submesh's triangle: every submesh is checked, but a list is only
+                    // copied once it holds a split edge
+                    var T = tris[s]; List<int> o = null;
+                    for (int t = 0; t < T.Count; t += 3)
+                    {
+                        int i0 = T[t], i1 = T[t + 1], i2 = T[t + 2];
+                        int m0 = mark.TryGetValue(Key(i0, i1), out var v0) ? v0 : -1;
+                        int m1 = mark.TryGetValue(Key(i1, i2), out var v1) ? v1 : -1;
+                        int m2 = mark.TryGetValue(Key(i2, i0), out var v2) ? v2 : -1;
+                        int cnt = (m0 >= 0 ? 1 : 0) + (m1 >= 0 ? 1 : 0) + (m2 >= 0 ? 1 : 0);
+                        if (cnt == 0) { if (o != null) { o.Add(i0); o.Add(i1); o.Add(i2); } continue; }
+                        if (o == null) { o = new List<int>(T.Count + 64); for (int u = 0; u < t; u++) o.Add(T[u]); }
+                        if (cnt == 3)
+                        {
+                            o.Add(i0); o.Add(m0); o.Add(m2);
+                            o.Add(m0); o.Add(i1); o.Add(m1);
+                            o.Add(m2); o.Add(m1); o.Add(i2);
+                            o.Add(m0); o.Add(m1); o.Add(m2);
+                            continue;
+                        }
+                        // turn the triangle (winding kept): cnt 1 -> split edge is x-y; cnt 2 -> the edge NOT split is z-x
+                        int x, y, z, mxy, myz;
+                        if (cnt == 1)
+                        {
+                            if (m0 >= 0) { x = i0; y = i1; z = i2; mxy = m0; }
+                            else if (m1 >= 0) { x = i1; y = i2; z = i0; mxy = m1; }
+                            else { x = i2; y = i0; z = i1; mxy = m2; }
+                            o.Add(x); o.Add(mxy); o.Add(z);
+                            o.Add(mxy); o.Add(y); o.Add(z);
+                            continue;
+                        }
+                        if (m2 < 0) { x = i0; y = i1; z = i2; mxy = m0; myz = m1; }
+                        else if (m0 < 0) { x = i1; y = i2; z = i0; mxy = m1; myz = m2; }
+                        else { x = i2; y = i0; z = i1; mxy = m2; myz = m0; }
+                        o.Add(mxy); o.Add(y); o.Add(myz);
+                        o.Add(x); o.Add(mxy); o.Add(myz);
+                        o.Add(x); o.Add(myz); o.Add(z);
+                    }
+                    if (o != null) tris[s] = o;
+                }
+            }
+        }
+
+        // 1.0.85: where the line through p along n (out of the body) crosses the mesh's triangles, the outermost crossing within
+        // 'depth' of p. For coarse meshes (gear) whose corners all lie off the line (SurfaceAlong looks at corners only).
+        public static bool SurfaceAlongTris(Mesh mesh, Vector3[] wv, Vector3 p, Vector3 n, float depth, out Vector3 surf)
+        {
+            surf = p;
+            if (mesh == null || mesh.vertexCount != wv.Length) return false;
+            Vector3 o = p + n * depth, d = -n;
+            float best = float.MaxValue;
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                var T = mesh.GetTriangles(s);
+                for (int t = 0; t < T.Length; t += 3)
+                {
+                    Vector3 A = wv[T[t]], B = wv[T[t + 1]], C = wv[T[t + 2]];
+                    Vector3 e1 = B - A, e2 = C - A, h = Vector3.Cross(d, e2);
+                    float det = Vector3.Dot(e1, h);
+                    if (det > -1e-9f && det < 1e-9f) continue;
+                    float inv = 1f / det; Vector3 q = o - A;
+                    float u = Vector3.Dot(q, h) * inv; if (u < 0f || u > 1f) continue;
+                    Vector3 qe = Vector3.Cross(q, e1);
+                    float v = Vector3.Dot(d, qe) * inv; if (v < 0f || u + v > 1f) continue;
+                    float k = Vector3.Dot(e2, qe) * inv;
+                    if (k >= 0f && k <= 2f * depth && k < best) best = k;
+                }
+            }
+            if (best == float.MaxValue) return false;
+            surf = o + d * best;
+            return true;
         }
 
         // Where a mesh's surface is on the line through p along n (n = out of the body): of the vertices within 'rad' of the line and

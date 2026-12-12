@@ -16,6 +16,8 @@ namespace Atsuko.BloodFlow
             public float Size, Travel, Speed;
             public int Kind;
             public bool Main;            // the burst's main heavy cluster: one big splat of our own where it lands
+            public bool Head;            // 1.0.102: head burst / explode blood: keeps its size however far it flies
+            public bool Keep;            // 1.0.104: a deliberate big wall splat: lands big from the large sheet however far it flew
             public float Big;            // 0.14.14: > 0 = lands as a splat from the large sheet this half size (m), on the floor under a body it hits
             public bool Drips;           // 0.14.23: on a wall it lands as a drip picture (World.WallDrips)
             public Gush G;
@@ -28,7 +30,7 @@ namespace Atsuko.BloodFlow
             public Vector3 P, V, Origin;
             public float Size, T0;
             public int Kind;
-            public bool Main;
+            public bool Main, Head, Keep;
             public float Big;            // 0.14.14 (see Landing.Big)
             public bool Drips;           // 0.14.23 (see Landing.Drips)
             public Transform Ign;
@@ -81,7 +83,7 @@ namespace Atsuko.BloodFlow
         static readonly Queue<Flight> flights = new Queue<Flight>();
         static readonly List<Run> runs = new List<Run>();
         static readonly List<PoolItem> pools = new List<PoolItem>();
-        static readonly Queue<(Vector3 o, Vector3 d, float e, float c, Transform ign)> bursts = new Queue<(Vector3, Vector3, float, float, Transform)>();
+        static readonly Queue<(Vector3 o, Vector3 d, float e, float c, Transform ign, bool head)> bursts = new Queue<(Vector3, Vector3, float, float, Transform, bool)>();
         static float nextRuns, nextPools;
         internal static int Bursts, Stains, Drops, RunsMade, Raycasts, Spatters, Smears, Fingers;
         static int mask, bodyMask;
@@ -662,9 +664,9 @@ namespace Atsuko.BloodFlow
         // ---------------- spray ----------------
 
         // blood out of the far side of a hit, flying on along the bullet's way: heavy clusters that land as dense spatter, and drops
-        internal static void Burst(Vector3 origin, Vector3 dir, float energy, float cal, Transform ignore)
+        internal static void Burst(Vector3 origin, Vector3 dir, float energy, float cal, Transform ignore, bool head = false)
         {
-            if (bursts.Count < 16) bursts.Enqueue((origin, dir, energy, cal, ignore));
+            if (bursts.Count < 16) bursts.Enqueue((origin, dir, energy, cal, ignore, head));
         }
 
         // an arterial pump: a narrow stream of small drops
@@ -672,7 +674,7 @@ namespace Atsuko.BloodFlow
         internal static void Stream(Vector3 p, Vector3 v, float t0, float size, Transform ignore, Gush g)
         {
             if (flights.Count > 2500) return;
-            flights.Enqueue(new Flight { P = p, V = v, Origin = p, Size = size, Kind = KStream, Ign = ignore, T0 = t0, G = g });
+            flights.Enqueue(new Flight { Head = burstHead, P = p, V = v, Origin = p, Size = size, Kind = KStream, Ign = ignore, T0 = t0, G = g });
         }
 
         // where a gush hits: a wet splat stretched along its way, on walls sometimes a run
@@ -724,7 +726,7 @@ namespace Atsuko.BloodFlow
             {
                 float big = Random.value; big *= big;
                 Vector3 d = Cone(dir, side, Rand(0f, 9f));
-                flights.Enqueue(new Flight { Burst = burstNow, P = origin, V = d * speed * Rand(0.8f, 1.15f), Origin = origin, Size = Mathf.Lerp(0.004f, 0.013f, big), Kind = KStain, Ign = ignore, T0 = Time.time + i * 0.012f });
+                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = origin, V = d * speed * Rand(0.8f, 1.15f), Origin = origin, Size = Mathf.Lerp(0.004f, 0.013f, big), Kind = KStain, Ign = ignore, T0 = Time.time + i * 0.012f });
             }
         }
 
@@ -743,7 +745,7 @@ namespace Atsuko.BloodFlow
                 Vector3 d = (Random.onUnitSphere + Vector3.up * 0.35f).normalized;
                 float big = Random.value; big *= big;
                 float size = Mathf.Lerp(0.005f, 0.016f, big) * cal;
-                flights.Enqueue(new Flight { Burst = burstNow, P = o, V = d * Rand(1.5f, 5f), Origin = at, Size = size, Kind = KStain, Ign = ignore, T0 = Time.time });
+                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = o, V = d * Rand(1.5f, 5f), Origin = at, Size = size, Kind = KStain, Ign = ignore, T0 = Time.time });
             }
         }
 
@@ -751,7 +753,7 @@ namespace Atsuko.BloodFlow
         internal static void Satellite(Vector3 p, Vector3 v, float size, float t0)
         {
             if (!World.Ready) return;
-            flights.Enqueue(new Flight { P = p, V = v, Origin = p, Size = size, Kind = KStain, Ign = null, T0 = t0 });
+            flights.Enqueue(new Flight { Head = burstHead, P = p, V = v, Origin = p, Size = size, Kind = KStain, Ign = null, T0 = t0 });
             Satellites++;
         }
         internal static int Satellites;
@@ -778,6 +780,11 @@ namespace Atsuko.BloodFlow
         // dir = the shot's way (zero: no bias)
         internal static void HeadBlood(Vector3 at, Vector3 dir, float power, Transform ignore)
         {
+            bool was = burstHead; burstHead = true;   // 1.0.102: all of it is head blood (keeps its size far out)
+            try { HeadBloodInner(at, dir, power, ignore); } finally { burstHead = was; }
+        }
+        static void HeadBloodInner(Vector3 at, Vector3 dir, float power, Transform ignore)
+        {
             burstNow = ++burstSeq;
             if (!World.Ready) return;
             power = Mathf.Clamp(power, 0.6f, 1.6f);
@@ -798,7 +805,7 @@ namespace Atsuko.BloodFlow
                     Vector2 c = Random.insideUnitCircle * Rand(0f, 0.35f);
                     Vector3 v = new Vector3(c.x, Rand(1.6f, 2.6f) * Mathf.Sqrt(power), c.y);
                     if (aimed && Random.value < 0.5f) v += flat * Rand(0.1f, 0.4f);
-                    flights.Enqueue(new Flight { Burst = burstNow, P = at + Random.insideUnitSphere * 0.04f, V = v, Origin = at, Size = Rand(0.025f, 0.04f), Kind = KStain, Ign = ignore, T0 = now + Rand(0f, 0.15f), Main = true,
+                    flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + Random.insideUnitSphere * 0.04f, V = v, Origin = at, Size = Rand(0.025f, 0.04f), Kind = KStain, Ign = ignore, T0 = now + Rand(0f, 0.15f), Main = true,
                         Big = Rand(0.14f, 0.28f) * Mathf.Sqrt(power) * Plugin.SpatterSize.Value });
                 }
                 BigDrops += straight;
@@ -809,7 +816,7 @@ namespace Atsuko.BloodFlow
                     Vector3 h = new Vector3(c.x, 0f, c.y) * (big ? Rand(0.15f, 0.7f) : Rand(0.3f, 1.4f));
                     if (aimed && Random.value < 0.6f) h += flat * (big ? Rand(0.1f, 0.5f) : Rand(0.2f, 0.9f));   // more on the far side
                     Vector3 v = h + Vector3.up * (big ? Rand(1.2f, 2.4f) : Rand(1.4f, 3.0f)) * Mathf.Sqrt(power);
-                    flights.Enqueue(new Flight { Burst = burstNow, P = at + Random.insideUnitSphere * 0.04f, V = v, Origin = at, Size = big ? Rand(0.02f, 0.035f) : Rand(0.006f, 0.015f), Kind = KStain, Ign = ignore, T0 = now + Rand(0f, 0.1f), Main = big });
+                    flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + Random.insideUnitSphere * 0.04f, V = v, Origin = at, Size = big ? Rand(0.02f, 0.035f) : Rand(0.006f, 0.015f), Kind = KStain, Ign = ignore, T0 = now + Rand(0f, 0.1f), Main = big });
                 }
                 Fountains++;
             }
@@ -828,12 +835,152 @@ namespace Atsuko.BloodFlow
                                      : (Random.onUnitSphere + d0 * 0.6f + Vector3.up * 0.4f).normalized;
                     float speed = (cone ? Rand(3.5f, 8f) : Rand(2.5f, 5.5f)) * Mathf.Lerp(0.85f, 1.15f, (power - 0.6f));
                     float big = Random.value; big *= big;
-                    flights.Enqueue(new Flight { Burst = burstNow, P = at + d * 0.04f, V = d * speed, Origin = at, Size = Mathf.Lerp(0.004f, 0.016f, big), Kind = KStain, Ign = ignore, T0 = now + Rand(0f, 0.05f) });
+                    flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + d * 0.04f, V = d * speed, Origin = at, Size = Mathf.Lerp(0.004f, 0.016f, big), Kind = KStain, Ign = ignore, T0 = now + Rand(0f, 0.05f) });
                 }
                 HeadSprays++;
             }
+            HeadWallSplat(at, dir, power, ignore);   // 1.0.101
+            OpenPlume(at, dir, power, ignore, true);   // 1.0.97: the open-area plume + floor fan
+        }
+
+        // 1.0.101 (user picture: the big head splats on the wall behind look right, but came only sometimes): that big splat was the
+        // main cluster of the exit burst, and there is no exit burst when a helmet / face shield stopped the round (the head can still
+        // burst), while a whole head explode's six extra bursts fly every way and land big splats wherever they meet a wall. Now every
+        // head burst / explode throws one heavy cluster straight along the shot when a wall really is within "Big wall splat reach":
+        // it lands as one big splat from the large sheet, the same as the good ones.
+        internal static int HeadWallSplats;
+        static void HeadWallSplat(Vector3 at, Vector3 dir, float power, Transform ignore)
+        {
+            if (dir.sqrMagnitude < 1e-4f) return;
+            Vector3 d0 = dir.normalized;
+            burstNow = ++burstSeq;
+            float reach = Mathf.Max(Plugin.BigSplatReach.Value, Plugin.HeadWallReach.Value);
+            if (Plugin.HeadWallSplat.Value) WallBlob(at, d0, reach, Rand(1.4f, 1.7f), power, ignore);
+            if (!Plugin.HeadSideSplats.Value) return;
+            // 1.0.104 (user picture: the big splat on the wall behind is what a head explode should leave; in a hallway the side walls
+            // got only small drops): the same big splat on the walls left and right of him (a little back along the shot), and a
+            // second one now and then a bit further along
+            Vector3 flat = Vector3.ProjectOnPlane(d0, Vector3.up);
+            flat = flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.forward;
+            Vector3 side = Vector3.Cross(Vector3.up, flat);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Vector3 w = (side * s + flat * Rand(0.2f, 0.5f) + Vector3.up * Rand(0.05f, 0.25f)).normalized;
+                WallBlob(at, Quaternion.AngleAxis(Rand(-12f, 12f), Vector3.up) * w, reach, Rand(1.25f, 1.55f), power, ignore);
+                if (Random.value < 0.6f)
+                {
+                    Vector3 w2 = (side * s + flat * Rand(0.6f, 1.1f) + Vector3.up * Rand(-0.05f, 0.3f)).normalized;
+                    WallBlob(at, w2, reach, Rand(0.9f, 1.2f), power, ignore);
+                }
+            }
+        }
+
+        // one heavy cluster thrown along d at a wall within reach: lands as one big splat from the large sheet (Keep: full size far out)
+        static void WallBlob(Vector3 at, Vector3 d, float reach, float size, float power, Transform ignore)
+        {
+            Raycasts++;
+            if (!Physics.Raycast(at + d * 0.15f, d, out var wh, reach, mask, QueryTriggerInteraction.Ignore) || Mathf.Abs(wh.normal.y) > 0.6f) return;   // walls only
+            if (wh.collider != null && ((1 << wh.collider.gameObject.layer) & bodyMask) != 0) return;   // a body in the way
+            float speed = Rand(9f, 12f);
+            float k = Mathf.Lerp(1f, 0.8f, Mathf.InverseLerp(2f, 8f, wh.distance));   // a little smaller far off
+            flights.Enqueue(new Flight { Head = burstHead, Keep = true, Burst = burstNow, P = at + d * 0.05f, V = d * speed + Vector3.up * (0.5f * 9.81f * wh.distance / speed), Origin = at,
+                Size = size * k * Mathf.Sqrt(Mathf.Clamp(power, 0.6f, 1.8f)), Kind = KSpatter, Ign = ignore, T0 = Time.time + Rand(0f, 0.04f), Main = true });
+            HeadWallSplats++;
         }
         internal static int HeadSprays;
+
+        // 1.0.97 (user: a head blowout in the open looked dull next to one by a wall; "the blood may land a little later, it is still
+        // flying"): with no wall within ~2.5 m behind, two things more, both landing through the normal flights (spray work budget):
+        //  1. the plume: a dense jet of drops thrown back along the shot in a narrow cone (0-22 deg, a little up), 3-8.5 m/s, drawn while
+        //     they fly, with a red mist cloud; they land as a long trail on the ground behind (glancing drops = long slashes)
+        //  2. the floor fan: heavy blobs thrown low and fast along the shot that are still moving sideways when they land 1-3 m behind:
+        //     floor impact pictures with their spines pointing away (BigLand), biggest nearest, smaller and wider further out
+        // head = a head blowout (full); otherwise an ordinary exit wound ('plume and fan on body exits' share). A wall close behind
+        // gets the wall splat instead: nothing here (fading in from 0.8 to 2.5 m).
+        internal static void OpenPlume(Vector3 at, Vector3 dir, float power, Transform ignore, bool head)
+        {
+            float share = head ? 1f : Plugin.OpenPlumeExits.Value;
+            float amt = Plugin.OpenPlume.Value * share, fan = Plugin.OpenFan.Value * share;
+            if ((amt <= 0f && fan <= 0f) || !World.Ready || dir.sqrMagnitude < 1e-6f) return;
+            dir.Normalize();
+            Vector3 flat = Vector3.ProjectOnPlane(dir, Vector3.up);
+            if (flat.sqrMagnitude < 0.04f) return;   // shot (nearly) straight up or down: no "behind him"
+            flat.Normalize();
+            Raycasts++;
+            float open = Physics.Raycast(at + dir * 0.05f, dir, out var wh, 2.5f, mask, QueryTriggerInteraction.Ignore) ? Mathf.InverseLerp(0.8f, 2.5f, wh.distance) : 1f;
+            if (open < 0.1f) return;
+            if (Plugin.LightMode.Value) amt *= 0.5f;
+            power = Mathf.Clamp(power, 0.6f, 1.8f);
+            burstNow = ++burstSeq;
+            float now = Time.time;
+            Vector3 side = Vector3.Cross(dir, Mathf.Abs(dir.y) > 0.95f ? Vector3.right : Vector3.up).normalized;
+            int n = Mathf.RoundToInt(Rand(60f, 100f) * amt * open * Mathf.Sqrt(power));
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 d = (Cone(dir, side, Rand(0f, 22f)) + Vector3.up * Rand(-0.08f, 0.22f)).normalized;
+                float speed = Rand(3f, 8.5f) * Mathf.Lerp(0.9f, 1.15f, power - 0.6f);
+                float big = Random.value; big = big * big * big;
+                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + d * 0.03f, V = d * speed, Origin = at, Size = Mathf.Lerp(0.003f, 0.014f, big), Kind = KStain, Ign = ignore, T0 = now + Rand(0f, 0.08f) });
+            }
+            if (n > 0)
+            {
+                if (Plugin.Mist.Value) Airborne.Mist(at + dir * 0.05f, dir, 20f, Mathf.RoundToInt(40f * amt * open), 7f);
+                if (Plugin.OpenPlumeMist.Value) { try { Mist.Puff(at, dir, power * (head ? 1.4f : 1f), true, true); } catch { } }
+                Plumes++;
+            }
+            int nf = Mathf.RoundToInt(Rand(6f, 10f) * Mathf.Min(fan, 1.5f) * open);
+            Vector3 fside = Vector3.Cross(Vector3.up, flat);
+            for (int i = 0; i < nf; i++)
+            {
+                float t = (i + Rand(0f, 1f)) / nf;   // 0 = nearest .. 1 = farthest
+                Vector3 v = flat * Mathf.Lerp(2f, 5f, t) * Mathf.Lerp(0.9f, 1.1f, power - 0.6f) + fside * Rand(-0.9f, 0.9f) * Mathf.Lerp(0.3f, 1f, t) + Vector3.up * Rand(0f, 0.8f);
+                float half = Mathf.Lerp(0.16f, 0.09f, t) * Rand(0.8f, 1.2f) * Mathf.Sqrt(power) * fan * Plugin.SpatterSize.Value;   // fan: x this (was its square root)
+                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + Random.insideUnitSphere * 0.03f, V = v, Origin = at, Size = 0.03f, Kind = KStain, Ign = ignore, T0 = now + Rand(0f, 0.06f), Main = true, Big = half });
+            }
+            FanBlobs += nf;
+            // (user: one big directional splat on the floor as well): the heaviest blob, thrown low and straight along the shot, lands
+            // ~1-1.6 m behind still going sideways: one big floor impact picture (about 0.6-0.8 m across), its spines pointing away
+            if (fan > 0f && Plugin.OpenBigSplat.Value)
+            {
+                Vector3 v = flat * Rand(2.2f, 3f) * Mathf.Lerp(0.9f, 1.1f, power - 0.6f) + fside * Rand(-0.15f, 0.15f) + Vector3.up * Rand(0f, 0.3f);
+                float half = Rand(0.32f, 0.42f) * Mathf.Sqrt(power) * Mathf.Min(fan, 1.5f) * open * Plugin.SpatterSize.Value;
+                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + Random.insideUnitSphere * 0.02f, V = v, Origin = at, Size = 0.03f, Kind = KStain, Ign = ignore, T0 = now + Rand(0f, 0.03f), Main = true, Big = half });
+                FanBlobs++;
+            }
+        }
+        internal static int Plumes, FanBlobs, RoseSplats;
+
+        // 1.0.98 (user: after a whole head explode the floor under him and toward the shooter stayed bare; "it should still happen
+        // even if a wall is nearby"): five heavy blobs fall from the head round the feet: one almost straight down (big, round), one
+        // toward the shooter, one each side, one behind past his feet. Each direction jittered +-12 deg, distances and sizes random.
+        // ~0.6 s in the air from head height: horizontal speed = distance / 0.6.
+        internal static void FeetRose(Vector3 at, Vector3 dir, float power, Transform ignore)
+        {
+            burstNow = ++burstSeq;
+            if (!Plugin.FeetRose.Value || !World.Ready) return;
+            Vector3 flat = Vector3.ProjectOnPlane(dir, Vector3.up);
+            flat = flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.forward;
+            Vector3 fside = Vector3.Cross(Vector3.up, flat);
+            power = Mathf.Clamp(power, 0.6f, 1.8f);
+            float sz = Mathf.Sqrt(power) * Plugin.SpatterSize.Value, now = Time.time;
+            for (int i = 0; i < 5; i++)
+            {
+                Vector3 way; float dist, half;
+                switch (i)
+                {
+                    case 0: way = Vector3.zero; dist = 0f; half = Rand(0.2f, 0.26f); break;               // under him
+                    case 1: way = -flat; dist = Rand(0.45f, 0.6f); half = Rand(0.15f, 0.19f); break;       // toward the shooter
+                    case 2: way = fside; dist = Rand(0.45f, 0.6f); half = Rand(0.13f, 0.17f); break;       // left
+                    case 3: way = -fside; dist = Rand(0.45f, 0.6f); half = Rand(0.13f, 0.17f); break;      // right
+                    default: way = flat; dist = Rand(0.55f, 0.75f); half = Rand(0.16f, 0.2f); break;       // behind his feet
+                }
+                if (i > 0) way = Quaternion.AngleAxis(Rand(-12f, 12f), Vector3.up) * way;
+                Vector2 r = Random.insideUnitCircle * 0.06f;
+                Vector3 v = way * (dist / 0.6f) + new Vector3(r.x, Rand(0f, 0.3f), r.y);
+                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + way * 0.05f + Random.insideUnitSphere * 0.02f, V = v, Origin = at, Size = 0.03f, Kind = KStain, Ign = ignore, T0 = now + Rand(0.02f, 0.12f), Main = true, Big = half * sz });
+            }
+            RoseSplats += 5;
+        }
 
         // 0.14.14 (user 2026-12-06: in the open most of the floor blood came only from the pool later): one heavy blob from every hit
         // falls from the wound to the floor under him (a little the way the shot went) and lands as a splat from the large sheet
@@ -847,7 +994,7 @@ namespace Atsuko.BloodFlow
             Vector2 r = Random.insideUnitCircle * 0.25f;
             Vector3 v = flat * Rand(0.3f, 0.9f) * Mathf.Lerp(0.8f, 1.3f, energy) + new Vector3(r.x, -0.3f, r.y);
             float half = Rand(0.08f, 0.15f) * Mathf.Sqrt(cal) * Mathf.Lerp(0.85f, 1.2f, energy) * k * Plugin.SpatterSize.Value;
-            flights.Enqueue(new Flight { Burst = burstNow, P = hp, V = v, Origin = hp, Size = 0.03f, Kind = KStain, Ign = ignore, T0 = Time.time + Rand(0f, 0.05f), Main = true, Big = half });
+            flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = hp, V = v, Origin = hp, Size = 0.03f, Kind = KStain, Ign = ignore, T0 = Time.time + Rand(0f, 0.05f), Main = true, Big = half });
             UnderDrops++;
         }
         internal static int UnderDrops, BigDrops, BigSplats, HeadFloors, OpenSplats, WallBlobs, LowerSprays;
@@ -870,7 +1017,7 @@ namespace Atsuko.BloodFlow
             {
                 Vector2 c = Random.insideUnitCircle.normalized;
                 Vector3 d = new Vector3(c.x, 0f, c.y) * Rand(1f, 2.4f) + Vector3.up * Rand(0.6f, 1.4f) + Vector3.ProjectOnPlane(vel, Vector3.up) * 0.3f;
-                flights.Enqueue(new Flight { Burst = burstNow, P = p + n * 0.06f + new Vector3(c.x, 0f, c.y) * half * 0.4f, V = d, Origin = p, Size = Rand(0.006f, 0.016f), Kind = KStain, Ign = null, T0 = now + Rand(0f, 0.04f) });
+                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = p + n * 0.06f + new Vector3(c.x, 0f, c.y) * half * 0.4f, V = d, Origin = p, Size = Rand(0.006f, 0.016f), Kind = KStain, Ign = null, T0 = now + Rand(0f, 0.04f) });
             }
         }
 
@@ -931,7 +1078,7 @@ namespace Atsuko.BloodFlow
                 bool big = i >= small;
                 Vector2 h = Random.insideUnitCircle * (big ? Rand(0.1f, 0.45f) : Rand(0.2f, 0.75f));
                 Vector3 v = new Vector3(h.x, (big ? Rand(1.2f, 2.4f) : Rand(1.6f, 3.2f)) * Mathf.Sqrt(power), h.y);
-                flights.Enqueue(new Flight { Burst = burstNow, P = at + Random.insideUnitSphere * 0.03f, V = v, Origin = at, Size = big ? Rand(0.02f, 0.035f) : Rand(0.006f, 0.014f), Kind = KStain, Ign = ignore, T0 = now + Rand(0f, 0.08f), Main = big });
+                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + Random.insideUnitSphere * 0.03f, V = v, Origin = at, Size = big ? Rand(0.02f, 0.035f) : Rand(0.006f, 0.014f), Kind = KStain, Ign = ignore, T0 = now + Rand(0f, 0.08f), Main = big });
             }
             Fountains++;
         }
@@ -962,7 +1109,7 @@ namespace Atsuko.BloodFlow
             {
                 int d = Random.Range(2, 5);
                 for (int i = 0; i < d; i++)
-                    flights.Enqueue(new Flight { Burst = burstNow, P = p + n * 0.02f, V = Vector3.Reflect(v, n) * 0.35f + Random.insideUnitSphere * 1.2f, Origin = p, Size = Rand(0.004f, 0.01f), Kind = KStain, Ign = null, T0 = Time.time });
+                    flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = p + n * 0.02f, V = Vector3.Reflect(v, n) * 0.35f + Random.insideUnitSphere * 1.2f, Origin = p, Size = Rand(0.004f, 0.01f), Kind = KStain, Ign = null, T0 = Time.time });
             }
             Stains++;
             OnStain(p, n, r, 0.2f, v * 0.1f);
@@ -982,13 +1129,14 @@ namespace Atsuko.BloodFlow
             {
                 float big = Random.value; big *= big;
                 Vector3 d = Cone(back, side, Rand(0f, 35f));
-                flights.Enqueue(new Flight { Burst = burstNow, P = at + back * 0.02f, V = d * Rand(1.5f, 4.5f) * Mathf.Lerp(0.8f, 1.2f, energy), Origin = at, Size = Mathf.Lerp(0.006f, 0.02f, big) * cal, Kind = KStain, Ign = ignore, T0 = Time.time + Rand(0f, 0.08f) });
+                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + back * 0.02f, V = d * Rand(1.5f, 4.5f) * Mathf.Lerp(0.8f, 1.2f, energy), Origin = at, Size = Mathf.Lerp(0.006f, 0.02f, big) * cal, Kind = KStain, Ign = ignore, T0 = Time.time + Rand(0f, 0.08f) });
             }
         }
 
         static Vector3 Cone(Vector3 dir, Vector3 side, float deg) =>
             Quaternion.AngleAxis(Rand(0f, 360f), dir) * (Quaternion.AngleAxis(Rand(0f, deg), side) * dir);
 
+        static bool burstHead;   // 1.0.102: the burst being made is head blood (its flights get Head)
         static void DoBurst(Vector3 origin, Vector3 dir, float energy, float cal, Transform ignore)
         {
             burstNow = ++burstSeq;
@@ -1012,7 +1160,7 @@ namespace Atsuko.BloodFlow
                     Vector3 d = Cone(dir, side, i == 0 ? 3f : Rand(6f, 18f + 16f * near));
                     float speed = Mathf.Lerp(6f, 13f, energy) * Rand(0.8f, 1.15f) * reach;
                     float scale = cal * Mathf.Lerp(0.8f, 1.2f, energy) * (i == 0 ? 1f : Rand(0.55f, 0.85f));
-                    flights.Enqueue(new Flight { Burst = burstNow, P = o, V = d * speed, Origin = origin, Size = scale, Kind = KSpatter, Ign = ignore, T0 = Time.time, Main = i == 0 });
+                    flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = o, V = d * speed, Origin = origin, Size = scale, Kind = KSpatter, Ign = ignore, T0 = Time.time, Main = i == 0 });
                 }
             }
             // 0.14.19 (user: a wall metres behind got far more blood than the floor close behind him in the open): the clusters above fly
@@ -1029,7 +1177,7 @@ namespace Atsuko.BloodFlow
                 {
                     Vector3 v = flat * Rand(1.2f, 3f) * Mathf.Lerp(0.85f, 1.15f, energy) + fside * Rand(-0.7f, 0.7f) + Vector3.up * Rand(0f, 0.6f);
                     float half = (i == 0 ? Rand(0.16f, 0.24f) : Rand(0.09f, 0.17f)) * Mathf.Sqrt(cal) * Mathf.Lerp(0.85f, 1.15f, energy) * Mathf.Sqrt(open) * Plugin.SpatterSize.Value;
-                    flights.Enqueue(new Flight { Burst = burstNow, P = o, V = v, Origin = origin, Size = 0.03f, Kind = KStain, Ign = ignore, T0 = Time.time + Rand(0f, 0.06f), Main = true, Big = half });
+                    flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = o, V = v, Origin = origin, Size = 0.03f, Kind = KStain, Ign = ignore, T0 = Time.time + Rand(0f, 0.06f), Main = true, Big = half });
                 }
                 OpenSplats += nb;
             }
@@ -1048,14 +1196,14 @@ namespace Atsuko.BloodFlow
                         Vector3 d = Cone(Quaternion.AngleAxis(Rand(12f, 40f), axis) * dir, side, Rand(0f, 14f));
                         float speed = Mathf.Lerp(5f, 10f, energy) * Rand(0.8f, 1.15f) * reach;
                         float scale = cal * Mathf.Lerp(0.8f, 1.2f, energy) * Rand(0.5f, 0.8f);
-                        flights.Enqueue(new Flight { Burst = burstNow, P = o, V = d * speed, Origin = origin, Size = scale, Kind = KSpatter, Ign = ignore, T0 = Time.time + Rand(0f, 0.03f), Drips = true });
+                        flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = o, V = d * speed, Origin = origin, Size = scale, Kind = KSpatter, Ign = ignore, T0 = Time.time + Rand(0f, 0.03f), Drips = true });
                     }
                     int nd = Mathf.RoundToInt(Rand(10f, 18f) * low * cal * amt);
                     for (int i = 0; i < nd; i++)
                     {
                         float big = Random.value; big = big * big;
                         Vector3 d = Cone(Quaternion.AngleAxis(Rand(8f, 45f), axis) * dir, side, Rand(0f, 25f));
-                        flights.Enqueue(new Flight { Burst = burstNow, P = o, V = d * Mathf.Lerp(6f, 13f, energy) * Rand(0.6f, 1.1f) * reach, Origin = origin, Size = Mathf.Lerp(0.01f, 0.035f, big) * cal, Kind = KStain, Ign = ignore, T0 = Time.time });
+                        flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = o, V = d * Mathf.Lerp(6f, 13f, energy) * Rand(0.6f, 1.1f) * reach, Origin = origin, Size = Mathf.Lerp(0.01f, 0.035f, big) * cal, Kind = KStain, Ign = ignore, T0 = Time.time });
                     }
                     LowerSprays++;
                 }
@@ -1069,7 +1217,7 @@ namespace Atsuko.BloodFlow
                 float size = Mathf.Lerp(0.012f, 0.045f, big) * cal;
                 Vector3 d = Cone(dir, side, Mathf.Min(80f, Mathf.Lerp(60f, 18f, big) * widen) * Mathf.Sqrt(Random.value));
                 float speed = Mathf.Lerp(7f, 16f, energy) * Rand(0.5f, 1.15f) * reach;
-                flights.Enqueue(new Flight { Burst = burstNow, P = o, V = d * speed, Origin = origin, Size = size, Kind = KStain, Ign = ignore, T0 = Time.time });
+                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = o, V = d * speed, Origin = origin, Size = size, Kind = KStain, Ign = ignore, T0 = Time.time });
             }
         }
 
@@ -1091,7 +1239,7 @@ namespace Atsuko.BloodFlow
                 {
                     if (f.Ign != null && h.collider.transform.IsChildOf(f.Ign)) { p = h.point + seg / len * 0.02f; v += g * dt; t += dt; continue; }
                     float at = f.T0 + t + dt * h.distance / len;
-                    landings.Add(new Landing { At = at, P = h.point, N = h.normal, Dir = v.normalized, Size = f.Size, Kind = f.Kind, Hit = h.collider, Travel = (h.point - f.Origin).magnitude, Speed = v.magnitude, Main = f.Main, Big = f.Big, Drips = f.Drips, G = f.G, Burst = f.Burst });
+                    landings.Add(new Landing { Head = f.Head, Keep = f.Keep, At = at, P = h.point, N = h.normal, Dir = v.normalized, Size = f.Size, Kind = f.Kind, Hit = h.collider, Travel = (h.point - f.Origin).magnitude, Speed = v.magnitude, Main = f.Main, Big = f.Big, Drips = f.Drips, G = f.G, Burst = f.Burst });
                     Show(f, at);
                     return;
                 }
@@ -1144,7 +1292,7 @@ namespace Atsuko.BloodFlow
                 Strand(l);
             }
             // drops that flew far are the small ones (the user, 2026-12-04: far splats looked too big): a third of the size after ~4 m
-            float far = l.Travel > 0f ? Mathf.Lerp(1f, 0.35f, Mathf.Clamp01((l.Travel - 0.7f) / 3.5f)) : 1f;
+            float far = l.Travel > 0f && !(l.Keep || (l.Head && Plugin.HeadKeepSize.Value)) ? Mathf.Lerp(1f, Plugin.DropFarSize.Value, Mathf.Clamp01((l.Travel - 0.7f) / 3.5f)) : 1f;   // 1.0.102: head blood keeps its size   // 1.0.97: far size a setting (was 0.35)
             if (!lf && l.Kind == KDrop && l.Size >= 0.012f && l.Speed > 2.5f && l.N.y > 0.5f && Random.value < 0.5f)
                 Atsuko.BloodFlow.Crown.Splash(l.P, l.N, l.Dir * l.Speed, l.Size * 0.6f, OnPool(l.P));
             if (l.Kind == KDrop && World.Splats != null)
@@ -1176,8 +1324,12 @@ namespace Atsuko.BloodFlow
                 float grow = 0.2f + 0.11f * Mathf.Min(l.Travel, 1.5f);
                 // 0.14.30 (user clip: head blowout, the splats high on the wall were far bigger than the first splash): the size grew with the
                 // flight up to 1.5 m, so a wall 1.5-2 m behind got the biggest. Now it shrinks with the flight: full at 0.3 m, 0.4x by 2.8 m
-                float shrink = 0.3f * Mathf.Lerp(1f, 0.4f, Mathf.Clamp01((l.Travel - 0.3f) / 2.5f));
+                // 1.0.97 (user picture: a kill 2.5-3 m from a wall left a third of a close one): the far size and distance are settings now
+                bool keep = l.Keep || (l.Head && Plugin.HeadKeepSize.Value);   // 1.0.102 (user clip: a head explode in a long hallway looked like nothing)
+                float tr = keep ? Mathf.Min(l.Travel, 0.3f) : l.Travel;
+                float shrink = 0.3f * Mathf.Lerp(1f, Plugin.SpatterFarSize.Value, Mathf.Clamp01((tr - 0.3f) / Mathf.Max(0.5f, Plugin.SpatterFarAt.Value - 0.3f)));
                 float sk = Plugin.SpatterShrink.Value;
+                if (keep) farK = 1f;
                 float baseK = sk > 0f ? Mathf.Lerp(grow * farK, shrink, sk) : grow * farK;
                 float sz = Mathf.Clamp(baseK * l.Size, 0.08f * Mathf.Lerp(1f, 0.6f, sk), 0.6f) * Plugin.SpatterSize.Value * floorK;
                 float stretch = Mathf.Clamp(1f / Mathf.Max(0.4f, cosHit), 1f, 2.3f);
@@ -1187,7 +1339,8 @@ namespace Atsuko.BloodFlow
                 int tile = World.RandomTile(World.Spatter);
                 if (World.Stamps)
                 {
-                    int grp = l.Main && l.Travel < 1.6f ? World.StampLarge : l.Travel > 2.2f ? World.StampDrops : Random.value < 0.55f || !Plugin.MediumSplats.Value ? World.StampSpray : World.StampMedium;
+                    float reach = Plugin.BigSplatReach.Value;   // 1.0.97: was 1.6 m (large) / 2.2 m (drops)
+                    int grp = l.Main && (l.Travel < reach || keep) ? World.StampLarge : l.Travel > reach + 0.6f && !keep ? World.StampDrops : Random.value < 0.55f || !Plugin.MediumSplats.Value ? World.StampSpray : World.StampMedium;
                     if (grp == World.StampLarge) sz *= 1.25f; else if (grp == World.StampDrops) sz *= 0.8f;
                     tile = World.StampTile(grp);
                 }
@@ -1510,6 +1663,16 @@ namespace Atsuko.BloodFlow
 
         static float BendAt(float s, float tan0, float k) => tan0 * k * (1f - Mathf.Exp(-Mathf.Max(0f, s) / k));
 
+        // 1.0.105 (user: too many long streaks; they can be as short as a few cm): the length is drawn mostly short
+        //   45 %: 2.5-8 cm, 30 %: 8-20 cm, 18 %: 20-45 cm, 7 %: 45-90 cm (was 25-90 cm evenly); before size / Run length / lenMul
+        static float RunPick()
+        {
+            if (!Plugin.ShortRuns.Value) return Rand(0.25f, 0.9f);
+            float r = Random.value;
+            return r < 0.45f ? Rand(0.025f, 0.08f) : r < 0.75f ? Rand(0.08f, 0.2f) : r < 0.93f ? Rand(0.2f, 0.45f) : Rand(0.45f, 0.9f);
+        }
+        internal static int ShortRunsMade;
+
         static Run StartRun(Vector3 p, Vector3 n, float size, float width = 0f, Vector3 momentum = default, float lenMul = 1f, float minLen = 0.05f, float wantLen = -1f)
         {
             Vector3 down = Vector3.ProjectOnPlane(Vector3.down, n).normalized;
@@ -1519,12 +1682,14 @@ namespace Atsuko.BloodFlow
             if (width <= 0f && Crowded(p, n, down)) return null;
             recentRuns.Add((p, n, Time.time));
             if (recentRuns.Count > 200) recentRuns.RemoveAt(0);
-            float want = wantLen > 0f ? wantLen : Rand(0.25f, 0.9f) * Plugin.RunLength.Value * Mathf.Clamp(size / 0.06f, 0.5f, 1.6f) * lenMul;
+            float want = wantLen > 0f ? wantLen : RunPick() * Plugin.RunLength.Value * Mathf.Clamp(size / 0.06f, 0.5f, 1.6f) * lenMul;
+            if (Plugin.ShortRuns.Value && wantLen <= 0f) { want = Mathf.Max(want, 0.025f); minLen = Mathf.Min(minLen, 0.02f); }   // 1.0.105: a few cm is fine
             float ok = 0f;
             bool wallEnded = false;
             bool floor = false;
             RaycastHit fh = default;
-            for (float s = 0.03f; s <= want; s += 0.03f)
+            float step = want < 0.09f ? 0.01f : 0.03f;   // 1.0.105: short runs checked in 1 cm steps
+            for (float s = step; s <= want + 1e-4f; s += step)
             {
                 Raycasts++;
                 bool on = Physics.Raycast(p + down * s + rightB * BendAt(s, tan0, kb) + n * 0.05f, -n, out var wh, 0.1f, mask, QueryTriggerInteraction.Ignore);
@@ -1541,7 +1706,8 @@ namespace Atsuko.BloodFlow
                 }
                 ok = s;
             }
-            if (ok < minLen) return null;
+            if (ok < minLen || ok <= 0f) return null;
+            if (ok < 0.08f) ShortRunsMade++;
             int id = World.NewId();
             var r = new Run
             {
@@ -1617,7 +1783,7 @@ namespace Atsuko.BloodFlow
             for (int i = 0; i < 2 && bursts.Count > 0; i++)
             {
                 var b = bursts.Dequeue();
-                if ((b.o - cam).sqrMagnitude < max2) DoBurst(b.o, b.d, b.e, b.c, b.ign);
+                if ((b.o - cam).sqrMagnitude < max2) { burstHead = b.head; try { DoBurst(b.o, b.d, b.e, b.c, b.ign); } finally { burstHead = false; } }
             }
             // flights are traced a few dozen a frame (the drops land a frame or two later than they would - not seen)
             // 1.0.52 (user: spread the big bursts): besides the count, a time budget per frame ("Spray: work per frame (ms)", split
@@ -1659,6 +1825,6 @@ namespace Atsuko.BloodFlow
             }
         }
 
-        internal static string Summary() => $"sprays {Bursts}, edge drips {DripsStarted} ({EdgesFound} edges, side runs at {EdgeRuns}, edge curtains {Curtains}, {drippers.Count} dripping), stains {Stains}, spatters {Spatters}, drops {Drops}, runs {RunsMade} ({runs.Count} running), smears {Smears}, pool arms {Fingers} (stopped uphill {ArmsStoppedUphill}), slopes measured {SlopesMeasured} (corrected {SlopesCorrected}), pools growing {pools.Count}, raycasts {Raycasts}, head fountains {Fountains}, head sprays {HeadSprays}, splash satellites {Satellites}, big floor splats {BigSplats} (under hits {UnderDrops}, open floor behind {OpenSplats}, head straight drops {BigDrops}, hit a wall first {WallBlobs}), lower wall sprays {LowerSprays}, head hit floor {HeadFloors}, strands {StrandsMade}, splash pools {SplashPoolsMade} (drops taken in {Absorbed}), spread to next frame {Spread}";
+        internal static string Summary() => $"sprays {Bursts}, edge drips {DripsStarted} ({EdgesFound} edges, side runs at {EdgeRuns}, edge curtains {Curtains}, {drippers.Count} dripping), stains {Stains}, spatters {Spatters}, drops {Drops}, runs {RunsMade} ({ShortRunsMade} short, {runs.Count} running), leftover stains {World.LeftoversMade}, smears {Smears}, pool arms {Fingers} (stopped uphill {ArmsStoppedUphill}), slopes measured {SlopesMeasured} (corrected {SlopesCorrected}), pools growing {pools.Count}, raycasts {Raycasts}, head fountains {Fountains}, head sprays {HeadSprays}, splash satellites {Satellites}, big floor splats {BigSplats} (under hits {UnderDrops}, open floor behind {OpenSplats}, head straight drops {BigDrops}, hit a wall first {WallBlobs}), lower wall sprays {LowerSprays}, head hit floor {HeadFloors}, strands {StrandsMade}, splash pools {SplashPoolsMade} (drops taken in {Absorbed}), spread to next frame {Spread}";
     }
 }

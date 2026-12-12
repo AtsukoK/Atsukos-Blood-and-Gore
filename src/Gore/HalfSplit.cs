@@ -59,9 +59,9 @@ namespace Atsuko.Gore
         {
             var b = Get(p);
             var root = UpperRoot(p, s1);
-            if (root == null) { Plugin.Log.LogInfo("[Gore] cut in half: no ragdoll part above the pelvis"); return false; }
+            if (root == null) { Plugin.Detail("[Gore] cut in half: no ragdoll part above the pelvis"); return false; }
             var pelvis = root.parent;   // what the stump hangs on (moves with the pelvis part)
-            Plugin.Log.LogInfo($"[Gore] cut in half: split above {pelvis.name} at {root.name}");
+            Plugin.Detail($"[Gore] cut in half: split above {pelvis.name} at {root.name}");
             s1 = root;
             var upper = new HashSet<Transform>(root.GetComponentsInChildren<Transform>(true));
             var body = ((Component)p).transform;
@@ -85,7 +85,7 @@ namespace Atsuko.Gore
                 j.connectedBody = rb;
                 freed++;
             }
-            if (freed == 0) { Plugin.Log.LogInfo("[Gore] cut in half: no ragdoll joint across the waist"); return false; }
+            if (freed == 0) { Plugin.Detail("[Gore] cut in half: no ragdoll joint across the waist"); return false; }
 
             // 2. the skins split at the waist
             float seed = Random.Range(1f, 90f);
@@ -155,7 +155,7 @@ namespace Atsuko.Gore
                 s.updateWhenOffscreen = true;   // the halves may lie apart: never culled by the old bounds
                 split++;
             }
-            if (split == 0) { Plugin.Log.LogInfo("[Gore] cut in half: no skin to split (the joints are loose anyway)"); }
+            if (split == 0) { Plugin.Detail("[Gore] cut in half: no skin to split (the joints are loose anyway)"); }
             b.Halved = true;
 
             // 3. the torn ends
@@ -192,7 +192,7 @@ namespace Atsuko.Gore
             }
             foreach (var rb in ((Component)p).GetComponentsInChildren<Rigidbody>(true))
                 if (rb != null && !rb.isKinematic && !upper.Contains(rb.transform) && rb.GetComponent<JointAnchor>() == null) rb.velocity += -away * push * 0.25f;
-            Plugin.Log.LogInfo($"[Gore] ragdoll cut in half: joints freed {freed}, skins split {split}, triangles out {dropped}, edges {lowEdge.Count}/{upEdge.Count}, radius {rad:0.000}, upper parts pushed {pushed}");
+            Plugin.Detail($"[Gore] ragdoll cut in half: joints freed {freed}, skins split {split}, triangles out {dropped}, edges {lowEdge.Count}/{upEdge.Count}, radius {rad:0.000}, upper parts pushed {pushed}");
             return true;
         }
     }

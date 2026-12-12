@@ -198,7 +198,9 @@ namespace Atsuko.BloodFlow
             {
                 foreach (var kv in Entries())
                 {
-                    if (!values.TryGetValue(kv.Key.Section + "\n" + kv.Key.Key, out var v)) { kept++; continue; }   // setting newer than the preset
+                    // 1.0.99: presets saved before the new F12 layout name the setting's old section
+                    if (!values.TryGetValue(kv.Key.Section + "\n" + kv.Key.Key, out var v)
+                        && !(Layout.OldSection(kv.Key) is string os && values.TryGetValue(os + "\n" + kv.Key.Key, out v))) { kept++; continue; }   // setting newer than the preset
                     try { kv.Value.SetSerializedValue(v); set++; } catch { bad++; }
                 }
             }

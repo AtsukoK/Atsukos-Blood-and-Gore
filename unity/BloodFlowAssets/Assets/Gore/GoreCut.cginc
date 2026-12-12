@@ -1,13 +1,13 @@
-// Atsuko's Gore: shot-away tunnels. Up to 8 capsules per renderer (1.0.10, was 4) (MaterialPropertyBlock, object space): _CutA[i].xyz start,
+// Atsuko's Gore: shot-away tunnels. Up to 32 capsules per renderer (1.0.75; 1.0.10 8, was 4) (MaterialPropertyBlock, object space): _CutA[i].xyz start,
 // .w radius; _CutB[i].xyz end. Nothing is drawn inside them (a ragged edge). Set by Torso.cs on the ribcage, organs and lining.
 #ifndef GORE_CUT_INCLUDED
 #define GORE_CUT_INCLUDED
-float4 _CutA[8];
-float4 _CutB[8];
+float4 _CutA[32];
+float4 _CutB[32];
 float _CutCount;
 // keep balls (the torso lining, 2026-12-04): with _KeepOn > 0.5 only what lies inside one of _Keep[i] (xyz, .w radius, object space)
 // is drawn - the lining can be big enough to back every opening without poking out of the body elsewhere
-float4 _Keep[8];
+float4 _Keep[32];
 float _KeepOn, _KeepCount;
 
 float gcHash(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -23,14 +23,14 @@ void goreCuts(float3 lp, float ragged)
     if (_KeepOn > 0.5)
     {
         float best = -1;
-        for (int k = 0; k < 8; k++)
+        for (int k = 0; k < 32; k++)
         {
             if (k >= (int)_KeepCount) break;
             best = max(best, _Keep[k].w - length(lp - _Keep[k].xyz));
         }
         clip(best);
     }
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 32; i++)
     {
         if (i >= (int)_CutCount) break;
         float3 a = _CutA[i].xyz, ab = _CutB[i].xyz - a;

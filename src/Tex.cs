@@ -95,7 +95,7 @@ namespace Atsuko.BloodFlow
             c.g = Mathf.Min(c.g, 0.06f); c.b = Mathf.Min(c.b, 0.05f);
             c *= Plugin.Brightness.Value;
             c.a = 1f;
-            Plugin.Log.LogInfo($"[BloodFlow] own blood colour {c.r:F2} {c.g:F2} {c.b:F2}");
+            Plugin.Detail($"[BloodFlow] own blood colour {c.r:F2} {c.g:F2} {c.b:F2}");
             return c;
         }
 
@@ -126,7 +126,7 @@ namespace Atsuko.BloodFlow
                     r += p.r / 255.0 * al; g += p.g / 255.0 * al; b += p.b / 255.0 * al;
                 }
                 double am = a / px.Length;
-                Plugin.Log.LogInfo($"[BloodFlow] {what} picture '{t.name}' {t.width}x{t.height}: mean alpha {am:F2}, colour {(w > 0 ? r / w : 0):F2} {(w > 0 ? g / w : 0):F2} {(w > 0 ? b / w : 0):F2}");
+                Plugin.Detail($"[BloodFlow] {what} picture '{t.name}' {t.width}x{t.height}: mean alpha {am:F2}, colour {(w > 0 ? r / w : 0):F2} {(w > 0 ? g / w : 0):F2} {(w > 0 ? b / w : 0):F2}");
                 if (am > 0.97 || w < 1e-3)
                 {
                     Plugin.Log.LogWarning($"[BloodFlow] {what}: the game's picture has no shape in its alpha - its own pictures are kept for this");

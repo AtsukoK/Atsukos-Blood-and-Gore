@@ -40,7 +40,7 @@ namespace Atsuko.Gore
             boneLength = toRoot.MultiplyVector(dl * sz[ax]).magnitude;
             float w1 = sz[(ax + 1) % 3], w2 = sz[(ax + 2) % 3];
             boneWidth = toRoot.MultiplyVector(Vector3.one * ((w1 + w2) * 0.5f)).magnitude / 1.732f;
-            Plugin.Log.LogInfo($"[Gore] bone model: long axis {"xyz"[ax]}{(sign > 0 ? "+" : "-")} = splintered end, {boneLength:0.000} m long, {boneWidth:0.000} m wide");
+            Plugin.Detail($"[Gore] bone model: long axis {"xyz"[ax]}{(sign > 0 ? "+" : "-")} = splintered end, {boneLength:0.000} m long, {boneWidth:0.000} m wide");
             return boneLength > 0f;
         }
 
@@ -192,7 +192,7 @@ namespace Atsuko.Gore
             go.AddComponent<MeshFilter>().sharedMesh = m;
             go.AddComponent<MeshRenderer>().sharedMaterial = Cutter.FleshMat(1, rm);
             if (model) { try { BoneIn(go.transform, Bc, z, rb, hb, boneLen, seed); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] stump bone: " + e.Message); } }
-            Plugin.Log.LogInfo($"[Gore] {name}: torn edge found in {found}/{S} sectors ({edge.Count} points), radius {rm:0.000}, bone {rb:0.000} out {boneLen:0.000}");
+            Plugin.Detail($"[Gore] {name}: torn edge found in {found}/{S} sectors ({edge.Count} points), radius {rm:0.000}, bone {rb:0.000} out {boneLen:0.000}");
             return go;
         }
     }

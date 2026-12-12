@@ -27,10 +27,13 @@ namespace Atsuko.Gore
             try { if (Plugin.HeadGearOff.Value) gear = Cutter.KnockGear(p, b, head, dir, up, pw); } catch (System.Exception e) { Plugin.Log.LogError("[Gore] head explode gear: " + e.Message); }
             // 1.0.45: cutAt = the neck (upper body blast). 1.0.49 fix: this comment used to sit at the end of the line and swallowed the
             // failure block, so the head piece below was only removed when the cut FAILED = the cut head stayed and rolled off.
-            bool cutOk = cutAt != null ? Cutter.Sever(p, cutAt, at, dir, pw, 0.15f, cutAt, head) : Cutter.Sever(p, head, at, dir, pw);
-            if (!cutOk) { Plugin.Log.LogInfo($"[Gore] head explode on {p.Profile?.Nickname}: the neck cut failed"); return false; }
+            bool cutOk = cutAt != null ? Cutter.Sever(p, cutAt, at, dir, pw, 0.15f, cutAt, head, discard: true) : Cutter.Sever(p, head, at, dir, pw, discard: true);
+            if (!cutOk) { Plugin.Detail($"[Gore] head explode on {p.Profile?.Nickname}: the neck cut failed"); return false; }
             if (Cutter.LastPiece != null) { Object.Destroy(Cutter.LastPiece); Cutter.LastPiece = null; }
             st.Burst = true;
+            // 1.0.81 (user, optional): the impact throws the torso back: a shove on the chest at the top of the neck
+            if (Plugin.HeadExplodePush.Value > 0f && neck != null)
+                Shove(neck, neckTop, (dir * 0.9f + up * 0.15f).normalized * Plugin.HeadExplodePush.Value * Mathf.Lerp(0.9f, 1.3f, Mathf.InverseLerp(0.9f, 2.2f, pw)));
 
             // the storm: every way, mostly along the shot and a little up
             // 1.0.56 (user: the pieces felt very small; the modelled skull and brain were not used): the modelled skull bursts apart into
@@ -61,14 +64,16 @@ namespace Atsuko.Gore
             for (int i = 0; i < nm; i++) { var o = Way(0.6f); Gibs.Spawn(Gibs.Kind.Meat, c + Random.insideUnitSphere * 0.04f, o * R(1.5f, 4.5f) * sp, R(0.35f, 0.6f) * ps); bits++; }
 
             // blood: bursts every way, a mist cloud along the shot and up, the big head splash, a gush out of the neck
-            for (int i = 0; i < 6; i++) Blood.Burst(c, Way(0.8f), 1.1f, 1.6f);
+            for (int i = 0; i < 6; i++) Blood.Burst(c, Way(0.8f), 1.1f, 1.6f, ((Component)p).transform, true);
             Blood.Mist(c, dir, 55f, 60, 6.5f * Mathf.Clamp(pw, 0.9f, 1.4f));
             Blood.Mist(c, up, 85f, 30, 3.5f);
             Blood.HeadBlood(c, dir, pw, ((Component)p).transform);
+            Blood.FeetRose(c, dir, pw, ((Component)p).transform);
             Blood.Squib(c, dir, 2.2f, true);
             Blood.Squib(c, (up + dir * 0.3f).normalized, 1.8f, true);
             if (neck != null) Blood.Gush(neck, neckTop, up, Mathf.Clamp(pw, 0.9f, 1.3f));
-            Plugin.Log.LogInfo($"[Gore] WHOLE HEAD exploded on {p.Profile?.Nickname}: punch {punch:0.00}, chunks {chunks}, skull model {(skullN > 0 ? "yes" : "no")}, brain model {(brainN > 0 ? "yes" : "no")}, bits {bits} (queued), gear off {gear}, took {sw.Elapsed.TotalMilliseconds:0.0} ms");
+            if (neck != null) Blood.NeckSoak(p, neck, neckTop, up, pw);
+            Plugin.Detail($"[Gore] WHOLE HEAD exploded on {p.Profile?.Nickname}: punch {punch:0.00}, chunks {chunks}, skull model {(skullN > 0 ? "yes" : "no")}, brain model {(brainN > 0 ? "yes" : "no")}, bits {bits} (queued), gear off {gear}, took {sw.Elapsed.TotalMilliseconds:0.0} ms");
             return true;
         }
 

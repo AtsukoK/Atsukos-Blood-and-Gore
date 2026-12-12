@@ -46,13 +46,41 @@ namespace Atsuko.Gore
 
         // every living player's colliders (the character controller the body walks with, hit boxes, VR hands): a piece never pushes,
         // blocks or trips anyone; players who appear later are caught by Update
-        internal static void IgnorePlayers(Collider mine)
+        // 1.0.79 (perf): each gib / limb fetched every collider of every living player (allocations + ~1000 ignore calls per piece,
+        // 15-40 pieces per head explode / blast). Now the players' colliders are kept for 1 s, and players farther than 60 m from the
+        // piece are skipped for gibs (a gib cannot reach them while it has physics; newcomers are caught by TickPlayers for limbs).
+        sealed class PlCols { public Transform T; public Collider[] C; }
+        static readonly System.Collections.Generic.List<PlCols> plCache = new System.Collections.Generic.List<PlCols>();
+        static float plCacheAt = -99f; static object plWorld;
+        static void FillCache(EFT.GameWorld gw)
+        {
+            plCache.Clear();
+            plCacheAt = Time.time; plWorld = gw;
+            var list = gw.AllAlivePlayersList;
+            if (list != null) foreach (var pl in list) Add(pl);
+            if (gw.MainPlayer != null && (list == null || !list.Contains(gw.MainPlayer))) Add(gw.MainPlayer);
+        }
+        static void Add(EFT.Player pl)
+        {
+            if (pl == null) return;
+            var cols = new System.Collections.Generic.List<Collider>(pl.GetComponentsInChildren<Collider>(true));
+            try { var cc = pl.CharacterController; if (cc != null && cc.GetCollider() is Collider ccc) cols.Add(ccc); } catch { }
+            plCache.Add(new PlCols { T = ((Component)pl).transform, C = cols.ToArray() });
+        }
+
+        // within > 0 (gibs only: their collider goes when they settle, 15 s at most): players farther than that are skipped. Limbs keep
+        // their collider when frozen, so they ignore every player as before.
+        internal static void IgnorePlayers(Collider mine, float within = 0f)
         {
             var gw = Comfort.Common.Singleton<EFT.GameWorld>.Instance;
             if (gw == null || mine == null) return;
-            var list = gw.AllAlivePlayersList;
-            if (list != null) foreach (var pl in list) IgnoreOne(mine, pl);
-            IgnoreOne(mine, gw.MainPlayer);
+            if (Time.time - plCacheAt > 1f || !ReferenceEquals(gw, plWorld)) FillCache(gw);
+            Vector3 at = mine.transform.position;
+            foreach (var pc in plCache)
+            {
+                if (pc.T == null || (within > 0f && (pc.T.position - at).sqrMagnitude > within * within)) continue;
+                foreach (var c in pc.C) if (c != null) Physics.IgnoreCollision(mine, c, true);
+            }
         }
 
         static void IgnoreOne(Collider mine, EFT.Player pl)

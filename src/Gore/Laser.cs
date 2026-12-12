@@ -21,8 +21,8 @@ namespace Atsuko.Gore
         static bool Pose(out Vector3 pos, out Quaternion rot)
         {
             pos = Vector3.zero; rot = Quaternion.identity;
-            if (!looked) { looked = true; var g = HarmonyLib.AccessTools.TypeByName("TarkovVR.VRGlobals"); fOffsetter = g == null ? null : HarmonyLib.AccessTools.Field(g, "vrOffsetter");
-                var hd = HarmonyLib.AccessTools.TypeByName("TarkovVR.Source.Controls.Handedness");
+            if (!looked) { looked = true; var g = Atsuko.BloodFlow.ModFind.Type("TarkovVR.VRGlobals"); fOffsetter = g == null ? null : HarmonyLib.AccessTools.Field(g, "vrOffsetter");
+                var hd = Atsuko.BloodFlow.ModFind.Type("TarkovVR.Source.Controls.Handedness");
                 pOffHand = hd == null ? null : HarmonyLib.AccessTools.Property(hd, "OffHandPose");
                 pTrigger = hd == null ? null : HarmonyLib.AccessTools.Property(hd, "OffHandTrigger"); }
             var go = fOffsetter?.GetValue(null) as GameObject;
@@ -56,6 +56,7 @@ namespace Atsuko.Gore
                     if (Plugin.LaserDoes.Value == LaserShot.Cut) Cutter.Sever(p, h.collider.transform, h.point, dir);
                     else if (Plugin.LaserDoes.Value == LaserShot.Open) OpenTest(p, h, dir);
                     else if (Plugin.LaserDoes.Value == LaserShot.BlowHead) Head.Chunks(p, Cutter.Get(p), p.PlayerBones?.Head?.Original ?? h.collider.transform, h.point, dir, 1.3f, true, true);
+                    else if (Plugin.LaserDoes.Value == LaserShot.HeadThrough) Head.Through(p, Cutter.Get(p), p.PlayerBones?.Head?.Original ?? h.collider.transform, h.point, dir, 1.2f);
                     else Cutter.Hole(p, h.point, h.normal, h.collider.transform, Plugin.HoleSize.Value);
                 }
             }

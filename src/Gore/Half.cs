@@ -22,7 +22,7 @@ namespace Atsuko.Gore
             var head = p.PlayerBones?.Head?.Original;
             if (head == null) return false;
             var s1 = Rig.Up(head, "Spine1"); var s2 = Rig.Up(head, "Spine2");
-            if (s1 == null || s2 == null) { Plugin.Log.LogInfo("[Gore] cut in half: spine bones not found"); return false; }
+            if (s1 == null || s2 == null) { Plugin.Detail("[Gore] cut in half: spine bones not found"); return false; }
             var b = Cutter.Get(p);
             if (b.Halved || Cutter.AlreadyOff(b, s1)) return false;
             Vector3 waist = s1.position;
@@ -44,7 +44,7 @@ namespace Atsuko.Gore
                 }
             }
             catch { }
-            if (d > within) { Plugin.Log.LogInfo($"[Gore] cut in half on {p.Profile?.Nickname}: blast too far from the torso ({d:0.00} m, needs {within:0.0})"); return false; }
+            if (d > within) { Plugin.Detail($"[Gore] cut in half on {p.Profile?.Nickname}: blast too far from the torso ({d:0.00} m, needs {within:0.0})"); return false; }
             // a direct hit (impact grenade on the body) counts double; then less the farther it was, none past the limit
             // 1.0.42 (user: direct HEDP hits still did not split anyone; log: 0.32 m rolled 50 % and lost, 0.92 m only 10 %): a direct hit
             // (under 0.5 m) has its own high chance; out from there it falls from 1.6x to 0.5x the base chance at the limit
@@ -59,7 +59,7 @@ namespace Atsuko.Gore
             if (roll > Mathf.Clamp01(chance))
             {
                 halfBonus[p] = Mathf.Min(bonus + 0.15f, 0.45f);
-                Plugin.Log.LogInfo($"[Gore] cut in half on {p.Profile?.Nickname}: roll said no ({d:0.00} m, chance {chance:0.00}{(bonus > 0f ? $" incl. +{bonus:0.00} from earlier blasts" : "")})");
+                Plugin.Detail($"[Gore] cut in half on {p.Profile?.Nickname}: roll said no ({d:0.00} m, chance {chance:0.00}{(bonus > 0f ? $" incl. +{bonus:0.00} from earlier blasts" : "")})");
                 return false;
             }
             halfBonus.Remove(p);
@@ -95,7 +95,7 @@ namespace Atsuko.Gore
                 {
                     bool ok = ready && Cutter.SplitHalf(j.P, j.S1, j.S2, j.Away, j.Push);
                     if (ok) Spill(j.P, j.S1, j.S2, j.Away, j.Near, j.D, j.Chance, j.Dead, "ragdoll");
-                    else { Plugin.Log.LogInfo("[Gore] cut in half: no ragdoll to split, the upper body goes as one piece"); HalfSolid(j.P, b, j.S1, j.S2, j.S1.position, j.Away, j.Push, j.Near, j.D, j.Chance, j.Dead); }
+                    else { Plugin.Detail("[Gore] cut in half: no ragdoll to split, the upper body goes as one piece"); HalfSolid(j.P, b, j.S1, j.S2, j.S1.position, j.Away, j.Push, j.Near, j.D, j.Chance, j.Dead); }
                 }
                 catch (Exception e) { Plugin.Log.LogWarning("[Gore] cut in half (ragdoll): " + e.Message); }
             }
@@ -103,7 +103,7 @@ namespace Atsuko.Gore
 
         static bool HalfSolid(Player p, GoreBody b, Transform s1, Transform s2, Vector3 waist, Vector3 away, float push, float near, float d, float chance, bool dead)
         {
-            if (!Cutter.Sever(p, s1, waist, (away + Vector3.up * 0.5f).normalized, push, 0.35f, s1, s2)) { Plugin.Log.LogInfo($"[Gore] cut in half on {p.Profile?.Nickname}: the cut failed"); return false; }
+            if (!Cutter.Sever(p, s1, waist, (away + Vector3.up * 0.5f).normalized, push, 0.35f, s1, s2)) { Plugin.Detail($"[Gore] cut in half on {p.Profile?.Nickname}: the cut failed"); return false; }
             b.Halved = true;
             Spill(p, s1, s2, away, near, d, chance, dead, "solid upper piece");
             return true;
@@ -134,7 +134,7 @@ namespace Atsuko.Gore
                 if (pelvis != null) Blood.Gush(pelvis, s1.position, Vector3.up, 1.4f);
             }
             catch { }
-            Plugin.Log.LogInfo($"[Gore] CUT IN HALF {p.Profile?.Nickname}{(dead ? " (dead body)" : "")} ({how}): blast {d:0.00} m, chance {chance:0.00}");
+            Plugin.Detail($"[Gore] CUT IN HALF {p.Profile?.Nickname}{(dead ? " (dead body)" : "")} ({how}): blast {d:0.00} m, chance {chance:0.00}");
         }
 
         // 1.0.45 (user: blasts above a person / by the head should take the head, neck and the top of the chest away; nearly all
@@ -156,14 +156,37 @@ namespace Atsuko.Gore
             if (dh > within || dh > dp * 0.8f) return false;
             float chance = dh < 0.5f ? 1f : Plugin.UpperChance.Value * Mathf.Lerp(1f, 0.4f, Mathf.InverseLerp(0.5f, within, dh));
             if (!known) chance *= 0.6f;
-            if (UnityEngine.Random.value > chance) { Plugin.Log.LogInfo($"[Gore] upper body blast on {p.Profile?.Nickname}: roll said no ({dh:0.00} m from the head, chance {chance:0.00})"); return false; }
+            if (UnityEngine.Random.value > chance) { Plugin.Detail($"[Gore] upper body blast on {p.Profile?.Nickname}: roll said no ({dh:0.00} m from the head, chance {chance:0.00})"); return false; }
             var b = Cutter.Get(p);
             float near = Mathf.Clamp01(1f - dh / Mathf.Max(within, 0.1f));
             Vector3 dir = head.position - src; dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.down;
             bool headGone = false;
             if (Plugin.Dismember.Value && !Cutter.AlreadyOff(b, neck) && !Cutter.AlreadyOff(b, head))
                 headGone = Head.Explode(p, b, head, head.position, dir, Mathf.Lerp(1.6f, 2.2f, near), neck);
+            // 1.0.96 (log: upper body blast 15 ms median in one step): with the head gone, the chest top opens in its own step (the next
+            // frame or so); without it, at once as before (the caller needs to know if anything happened)
+            if (headGone)
+            {
+                Later("upper body blast: chest", () =>
+                {
+                    if (p == null) return;
+                    int n = 0;
+                    try { n = UpperChest(p, b, src, dir, neck, near); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] upper body blast chest: " + e.Message); }
+                    Plugin.Detail($"[Gore] upper body blast on {p.Profile?.Nickname}: chest top opened {n}");
+                });
+                Plugin.Detail($"[Gore] UPPER BODY BLAST on {p.Profile?.Nickname}{(dead ? " (dead body)" : "")}: {dh:0.00} m from the head, head + neck gone, chest top next step");
+                return true;
+            }
+            int opened = UpperChest(p, b, src, dir, neck, near);
+            if (opened == 0) return false;
+            Plugin.Detail($"[Gore] UPPER BODY BLAST on {p.Profile?.Nickname}{(dead ? " (dead body)" : "")}: {dh:0.00} m from the head, head + neck kept, chest top opened {opened}");
+            return true;
+        }
+
+        static int UpperChest(Player p, GoreBody b, Vector3 src, Vector3 dir, Transform neck, float near)
+        {
             int opened = 0;
+            if (neck == null) return 0;
             if (Plugin.Cutting && Plugin.BlastOpens.Value)
             {
                 foreach (var bpc in p.GetComponentsInChildren<BodyPartCollider>(false))
@@ -183,14 +206,12 @@ namespace Atsuko.Gore
                         opened++;
                         BlastGibs(bpc.transform, at, toward, near);
                         int bo = Torso.BlastOut(b, toward, near);
-                        if (bo > 0) Plugin.Log.LogInfo($"[Gore] upper blast threw {bo} real rib / organ pieces out");
+                        if (bo > 0) Plugin.Detail($"[Gore] upper blast threw {bo} real rib / organ pieces out");
                     }
                     break;
                 }
             }
-            if (!headGone && opened == 0) return false;
-            Plugin.Log.LogInfo($"[Gore] UPPER BODY BLAST on {p.Profile?.Nickname}{(dead ? " (dead body)" : "")}: {dh:0.00} m from the head, head + neck {(headGone ? "gone" : "kept")}, chest top opened {opened}");
-            return true;
+            return opened;
         }
 
         // Ragdolls.BlastPost: every blast; the dead bodies near it are handled a moment later (the ones it killed go through OnDeath)
@@ -236,7 +257,7 @@ namespace Atsuko.Gore
                 Vector3 c = pel != null ? pel.position : col.bounds.center;
                 float d = Vector3.Distance(c, at);
                 if (d > r) continue;
-                Plugin.Log.LogInfo($"[Gore] blast {d:0.0} m from the dead body of {p.Profile?.Nickname}");
+                Plugin.Detail($"[Gore] blast {d:0.0} m from the dead body of {p.Profile?.Nickname}");
                 // 1.0.51: as jobs over the next frames (VcLink.RunJobs)
                 Later("upper body blast (dead)", () =>
                 {

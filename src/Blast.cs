@@ -106,7 +106,7 @@ namespace Atsuko.BloodFlow
             EDamageType t = pl.LastDamageType;
             DamageInfo di = default; bool has = false;
             try { if (lastInfo != null) { di = (DamageInfo)lastInfo.GetValue(pl); has = true; } } catch { }
-            if (++seen <= 12) Plugin.Log.LogInfo($"[BloodFlow] death of {pl.Profile?.Nickname}: last damage {t} / {(has ? di.DamageType.ToString() : "?")}");
+            if (++seen <= 12) Plugin.Detail($"[BloodFlow] death of {pl.Profile?.Nickname}: last damage {t} / {(has ? di.DamageType.ToString() : "?")}");
             if ((t & Kinds) == 0 && !(has && (di.DamageType & Kinds) != 0)) return;
 
             Vector3 c = b.Centre();
@@ -171,7 +171,7 @@ namespace Atsuko.BloodFlow
             try { Splats(c, src); } catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] blast splats: " + e.Message); }
             try { WallBlood(c, src); } catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] blast wall blood: " + e.Message); }
             Done++;
-            Plugin.Log.LogInfo($"[BloodFlow] blast kill ({((t & Kinds) != 0 ? t : di.DamageType)}) on {pl.Profile?.Nickname}: {spots} torn places, wall blood splashes so far {WallSplats}");
+            Plugin.Detail($"[BloodFlow] blast kill ({((t & Kinds) != 0 ? t : di.DamageType)}) on {pl.Profile?.Nickname}: {spots} torn places, wall blood splashes so far {WallSplats}");
         }
     }
 }

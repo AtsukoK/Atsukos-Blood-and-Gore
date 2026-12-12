@@ -36,8 +36,8 @@ namespace Atsuko.Gore
             int flaps = Plugin.HeadFlaps.Value > 0 ? Cutter.LastFlaps(b, head, hole, n, r, Plugin.HeadFlaps.Value) : 0;
             int gear = Plugin.HeadGearOff.Value ? Cutter.KnockGear(p, b, head, dir, n, power) : 0;
             if (Plugin.HeadSnap.Value > 0f) Snap(head, ((dir.normalized * 0.8f + n * 0.3f).normalized * 4f * Plugin.HeadSnap.Value * Mathf.Clamp(power, 0.8f, 1.5f)));
-            BackSpray(hole, dir.normalized, n, power);
-            Plugin.Log.LogInfo($"[Gore] head BLOWN on {p.Profile?.Nickname}: r {r:0.000}, triangles out {cut}, flaps {flaps}, gear off {gear}, took {sw.Elapsed.TotalMilliseconds:0.0} ms");
+            BackSpray(hole, dir.normalized, n, power, ((Component)p).transform);
+            Plugin.Detail($"[Gore] head BLOWN on {p.Profile?.Nickname}: r {r:0.000}, triangles out {cut}, flaps {flaps}, gear off {gear}, took {sw.Elapsed.TotalMilliseconds:0.0} ms");
             return true;
         }
 
@@ -50,14 +50,14 @@ namespace Atsuko.Gore
             return Gibs.HeadToCore * root.inverse;
         }
 
-        static void BackSpray(Vector3 from, Vector3 dir, Vector3 n, float power)
+        static void BackSpray(Vector3 from, Vector3 dir, Vector3 n, float power, Transform ignore = null)
         {
             Vector3 main = (dir + n * 0.35f).normalized;
             Vector3 s1 = Vector3.Cross(main, Mathf.Abs(main.y) > 0.9f ? Vector3.right : Vector3.up).normalized, s2 = Vector3.Cross(main, s1);
             for (int i = 0; i < 4; i++)
             {
                 float a = Random.Range(0f, Mathf.PI * 2f), t = Random.Range(0.1f, 0.45f);
-                Blood.Burst(from, (main + (s1 * Mathf.Cos(a) + s2 * Mathf.Sin(a)) * t).normalized, 1f, 1.5f);
+                Blood.Burst(from, (main + (s1 * Mathf.Cos(a) + s2 * Mathf.Sin(a)) * t).normalized, 1f, 1.5f, ignore, true);
             }
             Blood.Mist(from, main, 35f, 40, 5.5f * Mathf.Clamp(power, 0.8f, 1.4f));
             Blood.Mist(from, n, 50f, 20, 3f);
@@ -80,8 +80,38 @@ namespace Atsuko.Gore
 
         static void Snap(Transform head, Vector3 v) { if (head != null && snaps.Count < 16) snaps.Add(new SnapJob { Head = head, V = v, Due = Time.time }); }
 
+        // 1.0.81: the whole-head-explode shove: on the chest part (the ragdoll part holding the neck), pushed at the top of the neck so
+        // the torso tips back; the part below it (spine / pelvis) gets a third so the body goes along instead of only folding
+        sealed class ShoveJob { public Transform Neck; public Vector3 LocalAt, V; public float Due; public int Tries; }
+        static readonly List<ShoveJob> shoves = new List<ShoveJob>();
+        static void Shove(Transform neck, Vector3 at, Vector3 v) { if (neck != null && shoves.Count < 16) shoves.Add(new ShoveJob { Neck = neck, LocalAt = neck.InverseTransformPoint(at), V = v, Due = Time.time }); }
+        static int shoveLogs;
+
+        static void TickShoves(float now)
+        {
+            for (int i = shoves.Count - 1; i >= 0; i--)
+            {
+                var s = shoves[i];
+                if (now < s.Due) continue;
+                if (s.Neck == null) { shoves.RemoveAt(i); continue; }
+                var rb = s.Neck.GetComponent<Rigidbody>() ?? s.Neck.GetComponentInParent<Rigidbody>();
+                if (rb != null && !rb.isKinematic)
+                {
+                    rb.AddForceAtPosition(s.V * rb.mass, s.Neck.TransformPoint(s.LocalAt), ForceMode.Impulse);
+                    var below = rb.transform.parent != null ? rb.transform.parent.GetComponentInParent<Rigidbody>() : null;
+                    if (below != null && !below.isKinematic) below.AddForce(s.V * 0.35f, ForceMode.VelocityChange);
+                    Ragdolls.Pushed(rb.GetComponentInParent<EFT.Interactive.Corpse>());   // Fika: not pulled back to the host's copy
+                    if (shoveLogs++ < 6) Plugin.Detail($"[Gore] head explode shove: {rb.name} {s.V.magnitude:0.0} m/s{(below != null ? ", " + below.name + " too" : "")}");
+                    shoves.RemoveAt(i);
+                }
+                else if (++s.Tries < 10) s.Due = now + 0.08f;   // not a ragdoll yet (dies this frame)
+                else { if (shoveLogs++ < 6) Plugin.Detail($"[Gore] head explode shove: no loose ragdoll ({(rb == null ? "no rigidbody" : "kinematic")})"); shoves.RemoveAt(i); }
+            }
+        }
+
         internal static void TickBlow()
         {
+            if (shoves.Count > 0) TickShoves(Time.time);
             if (snaps.Count == 0) return;
             float now = Time.time;
             for (int i = snaps.Count - 1; i >= 0; i--)
@@ -95,11 +125,11 @@ namespace Atsuko.Gore
                     rb.AddForce(s.V, ForceMode.VelocityChange);
                     var below = rb.transform.parent != null ? rb.transform.parent.GetComponentInParent<Rigidbody>() : null;
                     if (below != null && !below.isKinematic) below.AddForce(s.V * 0.35f, ForceMode.VelocityChange);
-                    if (snapLogs++ < 6) Plugin.Log.LogInfo($"[Gore] head snapped back ({rb.name}, {s.V.magnitude:0.0} m/s{(below != null ? ", " + below.name + " too" : "")})");
+                    if (snapLogs++ < 6) Plugin.Detail($"[Gore] head snapped back ({rb.name}, {s.V.magnitude:0.0} m/s{(below != null ? ", " + below.name + " too" : "")})");
                     snaps.RemoveAt(i);
                 }
                 else if (++s.Tries < 8) s.Due = now + 0.08f;
-                else { if (snapLogs++ < 6) Plugin.Log.LogInfo($"[Gore] head snap: no ragdoll on the head ({(rb == null ? "no rigidbody" : "kinematic")})"); snaps.RemoveAt(i); }
+                else { if (snapLogs++ < 6) Plugin.Detail($"[Gore] head snap: no ragdoll on the head ({(rb == null ? "no rigidbody" : "kinematic")})"); snaps.RemoveAt(i); }
             }
         }
     }
@@ -243,7 +273,7 @@ namespace Atsuko.Gore
                 }
             mesh.vertices = v;
             mesh.RecalculateNormals(); mesh.RecalculateBounds();
-            Plugin.Log.LogInfo($"[Gore] blown head bowl: head radius {headR:0.000}, edge found in {found}/{segs} sectors, edge angle {th0 * Mathf.Rad2Deg:0}° expected, skin points {fd.Count}");
+            Plugin.Detail($"[Gore] blown head bowl: head radius {headR:0.000}, edge found in {found}/{segs} sectors, edge angle {th0 * Mathf.Rad2Deg:0}° expected, skin points {fd.Count}");
             Material mat;
             if (Gibs.HeadReady)
             {
@@ -396,7 +426,8 @@ namespace Atsuko.Gore
                 {
                     if (skip.Contains(r)) continue;
                     Mesh mesh; Matrix4x4 world;
-                    if (r is SkinnedMeshRenderer s) { mesh = new Mesh(); s.BakeMesh(mesh, true); world = Matrix4x4.TRS(s.transform.position, s.transform.rotation, Vector3.one); }
+                    bool baked = false;
+                    if (r is SkinnedMeshRenderer s) { mesh = new Mesh(); s.BakeMesh(mesh, true); baked = true; world = Matrix4x4.TRS(s.transform.position, s.transform.rotation, Vector3.one); }
                     else { var mf = r.GetComponent<MeshFilter>(); if (mf == null || mf.sharedMesh == null) continue; mesh = mf.sharedMesh; world = r.transform.localToWorldMatrix; }
                     var local = w2l * world;
                     var c = new GameObject(r.name);
@@ -405,6 +436,7 @@ namespace Atsuko.Gore
                     c.transform.localRotation = local.rotation;
                     c.transform.localScale = local.lossyScale;
                     c.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    if (baked) OwnedMesh.Own(c, mesh);   // 1.0.79: the baked copy is ours, freed with it (a plain gear mesh is the game's)
                     var mr = c.AddComponent<MeshRenderer>();
                     mr.sharedMaterials = r.sharedMaterials;
                     r.GetPropertyBlock(mpb); if (!mpb.isEmpty) mr.SetPropertyBlock(mpb);
@@ -432,7 +464,7 @@ namespace Atsuko.Gore
                 Object.Destroy(go, Plugin.GibLife.Value);
                 flew++;
             }
-            if (names.Count > 0) Plugin.Log.LogInfo($"[Gore] head gear knocked off: {string.Join(", ", names)}");
+            if (names.Count > 0) Plugin.Detail($"[Gore] head gear knocked off: {string.Join(", ", names)}");
             return flew;
         }
 

@@ -55,9 +55,9 @@ namespace Atsuko.Gore
                     Gibs.Spawn(kind, from + Random.insideUnitSphere * 0.03f, v, kind == Gibs.Kind.Brain ? R(0.35f, 0.6f) : R(0.15f, 0.3f));
                     bits++;
                 }
-                Blood.Burst(from, (dir + outN).normalized, 1f, 1.5f);
-                Blood.Burst(from, (outN + up * 0.5f).normalized, 0.9f, 1.3f);
-                Blood.Burst(from, dir, 0.8f, 1.2f);
+                Blood.Burst(from, (dir + outN).normalized, 1f, 1.5f, ((Component)p).transform, true);
+                Blood.Burst(from, (outN + up * 0.5f).normalized, 0.9f, 1.3f, ((Component)p).transform, true);
+                Blood.Burst(from, dir, 0.8f, 1.2f, ((Component)p).transform, true);
                 // part of the head goes for real (2026-12-05): the head model loses its top / back on the exit side, a filled torn bowl,
                 // hanging scalp flaps, the helmet flies, the head snaps back, a cone of blood behind
                 bool blown = false; Vector3 hole = at, hn = outN;
@@ -115,9 +115,9 @@ namespace Atsuko.Gore
                     Gibs.Spawn(kind, from, v, kind == Gibs.Kind.Brain ? R(0.35f, 0.6f) : kind == Gibs.Kind.Bone ? R(0.12f, 0.22f) : R(0.25f, 0.4f));
                     bits++;
                 }
-                if (exit) Blood.Burst(from, (dir + outN * 0.5f).normalized, 0.7f, 1.1f);
+                if (exit) Blood.Burst(from, (dir + outN * 0.5f).normalized, 0.7f, 1.1f, ((Component)p).transform, true);
             }
-            Plugin.Log.LogInfo($"[Gore] head chunks on {p.Profile?.Nickname}: {(exit ? "exit" : "entry")} power {power:0.00}, chunks {made} (head total {st.Chunks}), bits {bits}, damage {st.Damage:0.0}{(st.Burst && made > 2 ? (force ? " BURST (killing shot)" : " BURST") : "")}");
+            Plugin.Detail($"[Gore] head chunks on {p.Profile?.Nickname}: {(exit ? "exit" : "entry")} power {power:0.00}, chunks {made} (head total {st.Chunks}), bits {bits}, damage {st.Damage:0.0}{(st.Burst && made > 2 ? (force ? " BURST (killing shot)" : " BURST") : "")}");
         }
 
         // a small bit of skull: one skull piece of the solid head (sometimes with a neighbour), drawn bloody, thrown
@@ -130,7 +130,7 @@ namespace Atsuko.Gore
             {
                 skullIdx = new List<int>();
                 for (int i = 0; i < root.childCount; i++) { string n = root.GetChild(i).name; int us = n.LastIndexOf('_'); if (us >= 0 && n.Substring(us + 1).Contains("S")) skullIdx.Add(i); }
-                Plugin.Log.LogInfo($"[Gore] skull bits: {skullIdx.Count} skull pieces in the solid head");
+                Plugin.Detail($"[Gore] skull bits: {skullIdx.Count} skull pieces in the solid head");
             }
             if (skullIdx.Count == 0) return false;
             var t = root.GetChild(skullIdx[Random.Range(0, skullIdx.Count)]);

@@ -1,0 +1,145 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using BepInEx.Configuration;
+
+namespace Atsuko.BloodFlow
+{
+    // 1.0.99 (user: the F12 menu must be properly grouped and numbered, presets on top). The settings were in 9 sections, two of them
+    // huge ("Gore 3. Shots" 102, "Blood 3. World" 73). Here every setting is given its place in 20 themed, numbered sections. Each
+    // Config.Bind asks S(old section, key) for its section. A value the user had under the old section is copied over once (Move),
+    // and presets saved before 1.0.99 still load (OldSection).
+    internal static class Layout
+    {
+        static readonly Dictionary<string, string> byKey = new Dictionary<string, string>();
+        static readonly Dictionary<string, string> byOldAndKey = new Dictionary<string, string>();
+        // new section + "\n" + key -> old section
+        static readonly Dictionary<string, string> old = new Dictionary<string, string>();
+
+        static void Put(string section, params string[] keys) { foreach (var k in keys) byKey[k] = section; }
+
+        static Layout()
+        {
+            Put("1. General", "Enabled", "Own blood shapes", "Blood brightness", "Blood size (everything)", "Splat size follows the round power",
+                "Light mode", "Light mode distance (m)", "Flow speed", "Blood dries and darkens");
+            byOldAndKey["Blood 1. General\nWeakest round counts as"] = "1. General";
+            Put("2. Wounds and bleeding", "Wounds on bodies", "Wet wounds (own shader)", "Layered flesh wounds", "Layered flesh wounds: how fast they open",
+                "Wound size", "Blood runs down bodies", "Exit on every hit", "Wounds follow the round energy", "Head wounds in layers", "Wound squirts",
+                "Bleeding time", "Flesh wound ambient light", "Wound bursts", "Wound burst size");
+            Put("3. Arterial sprays and gushes", "Arterial sprays", "Arterial chance", "Arterial power", "Gushes", "Gush length (s)",
+                "Smooth liquid streams", "Slow pour after a gush", "Slow pour length (s)");
+            Put("4. Drops, spray and mist", "Drops seen in the air", "Drops seen in the air: size", "Flying drops size far away", "Mist at hits",
+                "Blood mist clouds", "Blood mist size", "Blood mist brightness", "Exit spray", "Spray amount", "Spray reach", "All-round drops",
+                "Angled drop size", "Strands between drops");
+            Put("5. Splatter behind hits", "Blood behind hits", "Spatter size", "Spatter shrinks with distance", "Spatter size far away",
+                "Spatter far away from (m)", "Big wall splat reach (m)", "Spatter on the lower wall behind hits", "Wall splats with painted drips",
+                "Big splat under every hit", "Big floor splat size", "Big floor splats behind hits in the open", "Turn streaks a quarter", "Decal depth (m)");
+            Put("6. Splat pictures", "Own splat pictures", "Medium splat pictures", "Flip splat tails", "Splats spread out", "Splash on landing",
+                "Splash size", "Heavy drops land as small pools", "Drop lands round only when this square on", "Spatter turns directional below this squareness",
+                "Varied turn and size for floor splats", "Floor impact pictures");
+            Put("7. Head explode blood", "Head pour comes out of the neck", "Head blowout drops round the body", "Head blowout big floor splats",
+                "Head blowout spray", "Head burst spurt speed", "Head burst spurt length", "Big splat where the head hits the floor",
+                "Whole head explode: splats round the feet", "Head explode: big wall splat behind every time", "Head explode: blood keeps its size far out",
+                "Head explode: collar soaks", "Head explode: collar soak amount",
+                "Head explode: big splats on side walls", "Head explode: wall splat reach (m)");
+            Put("8. Open area kills", "Open area: blood plume", "Open area: floor fan", "Open area: one big floor splat",
+                "Open area: plume and fan on body exits", "Open area: plume mist cloud");
+            Put("9. Explosion blood", "Explosion kills tear bodies open", "Explosion wounds amount", "Explosion: wall blood all round", "Explosion blood splats");
+            Put("10. Pools, runs and drips", "Pools under bodies", "New pool for new hits on the dead", "Pool size", "Pool growth seconds",
+                "Pools follow dragged bodies", "Drips off edges", "Runs down walls", "Blood runs over edges", "Curved runs", "Own shaders",
+                "Wall run speed", "Run length", "Wall runs: mostly short", "Drip trails", "Drip trails from yourself");
+            Put("11. Game and HollywoodFX blood", "Replace the game blood", "Darken the game blood", "Game wall blood behind every hit",
+                "HollywoodFX pictures for stains and spatter", "Turn off HollywoodFX stains and splatter");
+            Put("12. Gore: general", "Wound mode", "Cutting ease (cut mode)", "Cut size", "Gore from shots on the dead", "Clean cut edges",
+                "Cut edge wobble", "Sync gore in Fika", "Helmets can be shot off", "Helmet shot off chance", "Flesh light buffer", "Holes per body",
+                "Shot hole size (m)");
+            byOldAndKey["Gore 3. Shots\nWeakest round counts as"] = "12. Gore: general";
+            Put("13. Gore: chest and belly", "Chest / belly opens from (strength)", "Chest / belly opening size (m)",
+                "Chest / belly opens after (hits in one place)", "Wound grows after (hits in one place)", "Wound grows per hit (m)",
+                "Chest / belly wounds go all the way through", "Torn flesh rim round holes (cut mode)", "Body insides are flesh (cut mode)",
+                "Pieces out every (hits into a wound)", "Pieces out at most (share of the body)", "Ribs and guts stay whole (cut mode)",
+                "Painted torn edge round openings (cut mode)", "Torn edge width", "Opening blood run length", "Meat round the ribcage (cut mode)",
+                "Fuller insides (cut mode)", "First opening size (m)", "Paint then cut: opens at depth", "Paint then cut: paint stops at",
+                "Paint then cut: big rounds cut at once from", "Big rounds cut living targets at once", "Chest openings per body",
+                "Insides of holes drawn up to (m)", "Cut through bulky gear", "Bulky gear reach (m)");
+            Put("14. Gore: head", "Head opens from (strength)", "Head opening size (m)", "Head: whole head can explode",
+                "Head: whole head explodes from round power", "Head: whole head explode throws the skull and brain models",
+                "Head: whole head explode piece size", "Head: whole head chance on a burst", "Head: clean hole through (optional)",
+                "Head: clean hole through chance", "Head: clean hole through exit size (m)", "Solid head: share that can come off",
+                "Solid head: chip depth (m)", "Solid head: top blows off", "Solid head: hits to blow the top off", "Head: chunks fly, no cuts",
+                "Head: killing shot blows the brains out", "Head: burst chance and size follow the round", "Head burst: part of the head goes",
+                "Head burst: size of the piece (m)", "Head burst: hanging scalp flaps", "Head burst: short spurts", "Head burst: helmet flies off",
+                "Head burst: head snaps back", "Whole head explodes: body thrown back (m/s)", "Solid head");
+            Put("15. Gore: limbs", "Limbs come off", "Limb comes off after (shots on one spot)", "Limb spot size (m)",
+                "Big rounds can take a limb from (punch)", "Big round takes a limb (chance)", "Limb comes off after (hits on it)",
+                "Limb comes off (chance once hit enough)", "Limb insides (cut mode)", "Limb wounds open (cut mode)", "Limb wound opens from (strength)",
+                "Limb wound hits in one place", "Limb wound size", "Gashes per limb", "Dismemberment ease", "Arms: ease", "Legs: ease",
+                "Killing shot takes the limb (chance)", "Limb off: flung back first", "Limb off: fling time (s)", "Cut limbs use physics",
+                "Cut limbs keep physics (seconds)");
+            Put("16. Gore: explosions", "Explosions tear limbs off", "Explosion: limb torn off (chance)", "Explosion: limbs torn off at most",
+                "Explosion: pieces out at most (share of the body)", "Explosion: cut in half (experimental)",
+                "Explosion: cut in half keeps both halves ragdolls", "Explosion: upper body blast", "Explosion: upper body blast within (m)",
+                "Explosion: upper body blast chance", "Explosion: cut in half chance", "Explosion: cut in half chance on a direct hit",
+                "Explosion: cut in half within (m)", "Explosions tear dead bodies further", "Explosions open the chest (cut mode)",
+                "Explosion opening chance", "Explosion opening size", "Explosion openings throw pieces", "Explosion pieces amount",
+                "Explosion throws limbs (speed)");
+            Put("17. Gore: pieces", "Pieces at most", "Pieces last (s)", "Solid head: hidden outer shell (m)", "Skull size", "Skull height (m)",
+                "Skull forward (m)", "Ribcage bloodiness", "Inside meat size", "Ribcage size", "Ribcage height (share)", "Ribcage forward (m)");
+            Put("18. Ragdolls", "Own ragdoll physics", "Euphoria Style Physics support", "Body stays loose (seconds)", "Shot push", "Explosion push",
+                "Settle energy", "Most moving bodies at once");
+            Put("19. Performance", "Distance", "Body paints per frame", "Spray: work per frame (ms)", "Body paint: work per frame (ms)",
+                "Off-screen bodies update slowly", "Corpse shadows up to (m)", "Hide small gear on corpses beyond (m)", "Small gear size (m)",
+                "Hide dead bodies behind walls", "Hide behind walls: not closer than (m)", "Hide behind walls: look ahead (s)",
+                "Hide behind walls: hide after (s)", "Hide behind walls: peek reach (m)", "Bodies behind walls count as out of view",
+                "Dead bodies out of view keep trickling", "Off-screen angle (degrees)", "Stains kept", "Leftover stains kept", "Leftover stains: share of small drops", "Body blood resolution",
+                "Explosion gore: work per frame (ms)", "Cut gear in the next frames", "Cut gear on a background thread",
+                "Cut skin on a background thread", "Prepare bodies nearer than (m)", "Keep cut mesh data");
+            Put("20. Tests and debug", "Test: splatter where you look", "Test: shape chart where you look", "Test: runs where you look",
+                "Test: pool where you look", "Debug: magenta boxes", "Log a summary every 30 seconds", "Test: hole where you look",
+                "Test: cut limb where you look", "Test delay (s)", "Hole size (m)", "Hole depth (share of its size)", "Laser aim (off hand)",
+                "Laser trigger does", "Settings copied from the old files");
+        }
+
+        static readonly HashSet<string> warned = new HashSet<string>();
+        internal static string S(string oldSection, string key)
+        {
+            if (!byOldAndKey.TryGetValue(oldSection + "\n" + key, out var sec) && !byKey.TryGetValue(key, out sec))
+            {
+                if (warned.Add(key)) Plugin.Log?.LogWarning($"[Blood & Gore] F12 layout: no place for [{oldSection}] {key}, left there");
+                return oldSection;
+            }
+            if (sec != oldSection) old[sec + "\n" + key] = oldSection;
+            return sec;
+        }
+
+        internal static string OldSection(ConfigDefinition d) => old.TryGetValue(d.Section + "\n" + d.Key, out var o) ? o : null;
+
+        // values the user had under the old sections (now "orphaned" in the file) are put on the moved settings, once
+        internal static void Move(ConfigFile cfg)
+        {
+            try
+            {
+                if (old.Count == 0) return;
+                var prop = typeof(ConfigFile).GetProperty("OrphanedEntries", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                if (!(prop?.GetValue(cfg, null) is Dictionary<ConfigDefinition, string> orphans) || orphans.Count == 0) return;
+                int n = 0;
+                bool save = cfg.SaveOnConfigSet; cfg.SaveOnConfigSet = false;
+                try
+                {
+                    foreach (var kv in new List<KeyValuePair<ConfigDefinition, ConfigEntryBase>>(cfg))
+                    {
+                        var o = OldSection(kv.Key);
+                        if (o == null) continue;
+                        var od = new ConfigDefinition(o, kv.Key.Key);
+                        if (!orphans.TryGetValue(od, out var v)) continue;
+                        try { kv.Value.SetSerializedValue(v); n++; } catch { }
+                        orphans.Remove(od);
+                    }
+                }
+                finally { cfg.SaveOnConfigSet = save; }
+                if (n > 0) { cfg.Save(); Plugin.Log.LogInfo($"[Blood & Gore] F12 layout 1.0.99: {n} of your settings moved to their new sections"); }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] F12 layout move: " + e.Message); }
+        }
+    }
+}

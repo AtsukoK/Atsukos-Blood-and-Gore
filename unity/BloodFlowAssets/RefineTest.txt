@@ -1,0 +1,52 @@
+[plain] corner search False, triangle search True at (0.04, 0.03, 0.00)
+PASS triangle search finds the panel on the line
+  triangles out/split 112, vertices 364, triangles 562, hole area 38.0 cm2 (circle 38.5)
+PASS something is cut
+PASS hole area within 12% of the circle
+PASS no triangle left inside the hole
+PASS normals per vertex
+PASS uvs per vertex
+PASS bone counts per vertex
+PASS bone weights add up
+PASS every vertex's weights sum to 1
+PASS new vertices' uvs blended right
+PASS winding kept
+  body hole: area 38.0 cm2
+PASS body hole area within 12%
+  three holes: 896 vertices, kept data used 2 time(s)
+PASS kept data used on the 2nd and 3rd hole
+PASS kept data gives the same mesh as reading it back
+  background path (panel): 848 vs 848 vertices, 1185 vs 1185 triangles
+PASS background test cut something
+PASS background path gives the same mesh as the old one
+  background path (24x24 grid): 1251 vs 1251 vertices, 1898 vs 1898 triangles
+PASS background test cut something
+PASS background path gives the same mesh as the old one
+PASS stale background cut is not written
+[blend shape] corner search False, triangle search True at (0.04, 0.03, 0.00)
+PASS triangle search finds the panel on the line
+  triangles out/split 112, vertices 364, triangles 562, hole area 38.0 cm2 (circle 38.5)
+PASS something is cut
+PASS hole area within 12% of the circle
+PASS no triangle left inside the hole
+PASS normals per vertex
+PASS uvs per vertex
+PASS bone counts per vertex
+PASS bone weights add up
+PASS every vertex's weights sum to 1
+PASS new vertices' uvs blended right
+PASS blend shape on new vertices blended right
+PASS winding kept
+  body hole: area 38.0 cm2
+PASS body hole area within 12%
+  three holes: 896 vertices, kept data used 2 time(s)
+PASS kept data used on the 2nd and 3rd hole
+PASS kept data gives the same mesh as reading it back
+  background path (panel): 848 vs 848 vertices, 1185 vs 1185 triangles
+PASS background test cut something
+PASS background path gives the same mesh as the old one
+  background path (24x24 grid): 1251 vs 1251 vertices, 1898 vs 1898 triangles
+PASS background test cut something
+PASS background path gives the same mesh as the old one
+PASS stale background cut is not written
+ALL PASS

@@ -52,7 +52,7 @@ namespace Atsuko.Gore
                 if (++samples >= 3)
                 {
                     foreach (var n in names)
-                        if (fwd.ContainsKey(n)) { fwd[n] = fwd[n].normalized; up[n] = Vector3.ProjectOnPlane(up[n], fwd[n]).normalized; Plugin.Log.LogInfo($"[Gore] {n} bone axes learned: face {fwd[n]:F2}, up {up[n]:F2}"); }
+                        if (fwd.ContainsKey(n)) { fwd[n] = fwd[n].normalized; up[n] = Vector3.ProjectOnPlane(up[n], fwd[n]).normalized; Plugin.Detail($"[Gore] {n} bone axes learned: face {fwd[n]:F2}, up {up[n]:F2}"); }
                     return;
                 }
             }

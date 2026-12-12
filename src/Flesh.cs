@@ -196,7 +196,7 @@ namespace Atsuko.BloodFlow
                 AmbDir[0] = n;
                 sh.Evaluate(AmbDir, AmbCol);
                 Color a = AmbCol[0] * k;
-                if (Time.time > nextAmbLog) { nextAmbLog = Time.time + 60f; Plugin.Log.LogInfo($"[Flesh] ambient at wound {a.r:0.000} {a.g:0.000} {a.b:0.000}"); }
+                if (Time.time > nextAmbLog) { nextAmbLog = Time.time + 60f; Plugin.Detail($"[Flesh] ambient at wound {a.r:0.000} {a.g:0.000} {a.b:0.000}"); }
                 int r = Mathf.Clamp(Mathf.RoundToInt(Mathf.Sqrt(Mathf.Max(a.r, 0f) / 4f) * 255f), 0, 255);
                 int g = Mathf.Clamp(Mathf.RoundToInt(Mathf.Sqrt(Mathf.Max(a.g, 0f) / 4f) * 255f), 0, 255);
                 int b = Mathf.Clamp(Mathf.RoundToInt(Mathf.Sqrt(Mathf.Max(a.b, 0f) / 4f) * 255f), 0, 255);

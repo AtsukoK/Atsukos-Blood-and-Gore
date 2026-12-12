@@ -77,7 +77,7 @@ namespace Atsuko.Gore
                 }
                 C[k] = mid; R[k] = Mathf.Clamp(rs / Mathf.Max(rn, 1), 0.02f, 0.12f); ok[k] = true; sumR += R[k]; nR++;
             }
-            if (nR < 3) { Plugin.Log.LogInfo($"[Gore] limb insides: {cut.name} skin not found ({nR} stations)"); b.Limbs[cut] = new Ins { Bone = cut }; return null; }
+            if (nR < 3) { Plugin.Detail($"[Gore] limb insides: {cut.name} skin not found ({nR} stations)"); b.Limbs[cut] = new Ins { Bone = cut }; return null; }
             float r0 = sumR / nR;
             for (int k = 0; k < K; k++) if (!ok[k]) R[k] = r0;   // stations without skin (gaps): the mean, on the bone line
             float rb = Mathf.Clamp(r0 * 0.2f, 0.008f, 0.02f), ri = rb * 1.4f;
@@ -135,7 +135,7 @@ namespace Atsuko.Gore
             ins.A = cut.InverseTransformPoint(P0); ins.B = cut.InverseTransformPoint(P1);
             b.Limbs[cut] = ins;
             ApplyCuts(ins);   // 1.0.36: nothing drawn until a gash opens
-            Plugin.Log.LogInfo($"[Gore] limb insides on {p.Profile?.Nickname} {cut.name}: {len:0.000} m long, radius {r0:0.000} m ({nR}/{K} stations), bone {rb:0.000} m");
+            Plugin.Detail($"[Gore] limb insides on {p.Profile?.Nickname} {cut.name}: {len:0.000} m long, radius {r0:0.000} m ({nR}/{K} stations), bone {rb:0.000} m");
             return ins;
         }
 
@@ -171,7 +171,7 @@ namespace Atsuko.Gore
             float ease = Mathf.Max(0.1f, Plugin.CutEase.Value);
             int near = Cutter.HitsNear(b, at, 0.06f);
             bool rules = strength * ease >= Plugin.LimbGashMin.Value || near >= Mathf.Max(1, Mathf.RoundToInt(Plugin.LimbGashHits.Value / ease));
-            if (!full && ins.Gashes.Count < 3 && Plugin.LimbGashes.Value && (gate == 1 || rules))
+            if (!full && ins.Gashes.Count < Plugin.LimbGashMax.Value && Plugin.LimbGashes.Value && (gate == 1 || rules))
             {
                 Open(p, b, ins, at, n, dir, strength);
                 return true;
@@ -227,7 +227,7 @@ namespace Atsuko.Gore
             int chunks = Random.Range(1, 3);
             for (int i = 0; i < chunks; i++)
                 Gibs.Spawn(Gibs.Kind.Meat, c + Random.insideUnitSphere * 0.02f, (-dir * 0.3f + n * 0.6f + Vector3.up * 0.3f).normalized * Random.Range(1f, 3f) * power + Random.insideUnitSphere * 0.5f, Random.Range(0.25f, 0.45f));
-            Plugin.Log.LogInfo($"[Gore] limb gash on {p.Profile?.Nickname} {L.name}: r {r:0.000} m, depth {g.Depth:0.000} / {toBone:0.000} m to the bone, gashes {ins.Gashes.Count}");
+            Plugin.Detail($"[Gore] limb gash on {p.Profile?.Nickname} {L.name}: r {r:0.000} m, depth {g.Depth:0.000} / {toBone:0.000} m to the bone, gashes {ins.Gashes.Count}");
         }
 
         static void Carve(Player p, GoreBody b, Ins ins, Gash g, float power)
@@ -253,7 +253,7 @@ namespace Atsuko.Gore
                 for (int i = 0; i < shards; i++)
                     Gibs.Spawn(Gibs.Kind.Bone, c + inw * g.ToBone * 0.5f + Random.insideUnitSphere * 0.01f, (n * 0.7f + Vector3.up * 0.3f).normalized * Random.Range(1.2f, 3f) * pw + Random.insideUnitSphere, Random.Range(0.08f, 0.16f));
             }
-            Plugin.Log.LogInfo($"[Gore] limb gash on {p.Profile?.Nickname} {L.name} hit {g.Hits}: r {g.R:0.000} m, depth {g.Depth:0.000} / {g.ToBone:0.000} m{(g.BoneHit ? ", bone showing" : "")}");
+            Plugin.Detail($"[Gore] limb gash on {p.Profile?.Nickname} {L.name} hit {g.Hits}: r {g.R:0.000} m, depth {g.Depth:0.000} / {g.ToBone:0.000} m{(g.BoneHit ? ", bone showing" : "")}");
         }
 
         // the muscle shell takes each gash as two tunnels: a sausage along the limb at the skin (the long tear) and one from the skin
@@ -261,7 +261,7 @@ namespace Atsuko.Gore
         static readonly List<(Vector3 a, Vector3 b, float r)> tun = new List<(Vector3, Vector3, float)>();
         static readonly List<Renderer> one = new List<Renderer>(1);
         static MaterialPropertyBlock keepBlock;
-        static readonly Vector4[] keeps = new Vector4[8];
+        static readonly Vector4[] keeps = new Vector4[Clip.Slots];
         static void ApplyCuts(Ins ins)
         {
             if (ins.MuscleR == null) return;
@@ -281,7 +281,7 @@ namespace Atsuko.Gore
             // gashes (as the torso lining), nowhere else; the bone only once there is a gash
             var mt = ins.MuscleR.transform; float sc = Mathf.Max(1e-5f, mt.lossyScale.x);
             int n = 0;
-            for (int i = ins.Gashes.Count - 1; i >= 0 && n < 8; i--)
+            for (int i = ins.Gashes.Count - 1; i >= 0 && n < Clip.Slots; i--)
             {
                 var g = ins.Gashes[i];
                 Vector3 c = L.TransformPoint(g.At), bp = OnBone(ins, c);
@@ -289,7 +289,7 @@ namespace Atsuko.Gore
                 Vector3 l = mt.InverseTransformPoint(bp);
                 keeps[n++] = new Vector4(l.x, l.y, l.z, rad / sc);
             }
-            for (int i = n; i < 8; i++) keeps[i] = Vector4.zero;
+            for (int i = n; i < Clip.Slots; i++) keeps[i] = Vector4.zero;
             if (keepBlock == null) keepBlock = new MaterialPropertyBlock();
             ins.MuscleR.GetPropertyBlock(keepBlock);
             keepBlock.SetVectorArray("_Keep", keeps);

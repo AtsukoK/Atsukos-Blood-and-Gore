@@ -36,6 +36,8 @@ namespace Atsuko.BloodFlow
             return n;
         }
 
+        internal static int WallMask() => Mask();   // 1.0.78: CorpseLod's hiding
+
         internal static void Reset() { seen.Clear(); mask = -1; }
 
         // is the body whose root (feet) is at root behind a wall? key = any object that stands for the body

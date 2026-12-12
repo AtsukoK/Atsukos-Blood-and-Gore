@@ -21,7 +21,9 @@ namespace Atsuko.Gore
         }
 
         static readonly List<Pending> pending = new List<Pending>();
-        static readonly HashSet<Shot> seen = new HashSet<Shot>();
+        static readonly System.Diagnostics.Stopwatch tickWatch = new System.Diagnostics.Stopwatch();
+        static int deferred;
+        static readonly HashSet<(Shot, Vector3)> seen = new HashSet<(Shot, Vector3)>()   /* 1.0.83: + hit point: the game's shot pool hands one Shot object to several hits in a frame (mod guns) */;
         static int seenFrame;
         static int made, neckSkipped, lateLogs, cuts;
         internal static bool Waiting(Player p) { foreach (var q in pending) if (q.P == p) return true; return false; }
@@ -59,7 +61,7 @@ namespace Atsuko.Gore
                 if (d < bd) { bd = d; best = b; }
             }
             if (best == null || bd > 0.12f * 0.12f) return false;
-            if (gearLogs++ < 12) Plugin.Log.LogInfo($"[Gore] hit on worn gear '{c.name}' (layer {LayerMask.LayerToName(c.gameObject.layer)}) of {p.Profile?.Nickname}: counted as a hit on {best.BodyPartType}{(onHead ? " (head gear)" : "")}, {Mathf.Sqrt(bd) * 100f:0.0} cm off it");
+            if (gearLogs++ < 12) Plugin.Detail($"[Gore] hit on worn gear '{c.name}' (layer {LayerMask.LayerToName(c.gameObject.layer)}) of {p.Profile?.Nickname}: counted as a hit on {best.BodyPartType}{(onHead ? " (head gear)" : "")}, {Mathf.Sqrt(bd) * 100f:0.0} cm off it");
             Take(s, best);
             return true;
         }
@@ -69,7 +71,7 @@ namespace Atsuko.Gore
             try
             {
                 if (Time.frameCount != seenFrame) { seen.Clear(); seenFrame = Time.frameCount; }
-                if (!seen.Add(s)) return;
+                if (!seen.Add((s, s.HitPoint))) return;
                 // hits stopped by armour count too (the body is dead; the hole goes through the gear and shows the wound under it)
                 var p = bpc.Player as Player;
                 if (p == null || p.IsYourPlayer) return;
@@ -119,7 +121,7 @@ namespace Atsuko.Gore
                 var mf = HarmonyLib.Traverse.Create(tpl).Field("BulletMassGram");
                 if (!mf.FieldExists()) { massBroken = true; Plugin.Log.LogWarning("[Gore] no BulletMassGram on the ammo: energy from calibre x speed"); return 0f; }
                 float m = System.Convert.ToSingle(mf.GetValue());
-                if (massLogs++ < 6) Plugin.Log.LogInfo($"[Gore] round: {m:0.0} g, {Mathf.Sqrt(s.VelocitySqrMagnitude):0} m/s, {0.5f * m * 0.001f * s.VelocitySqrMagnitude:0} J");
+                if (massLogs++ < 6) Plugin.Detail($"[Gore] round: {m:0.0} g, {Mathf.Sqrt(s.VelocitySqrMagnitude):0} m/s, {0.5f * m * 0.001f * s.VelocitySqrMagnitude:0} J");
                 return m;
             }
             catch (Exception ex) { massBroken = true; Plugin.Log.LogWarning("[Gore] bullet mass: " + ex.Message); return 0f; }
@@ -127,18 +129,66 @@ namespace Atsuko.Gore
 
         // how hard it hits next to a 5.45x39 rifle round (1): the cube root of its energy (9x19 ~0.7, 7.62x39 ~1.15, 7.62x54R ~1.35, .338 ~1.7, slug ~1.3)
         // (0.8.11, user) weak rounds count as at least "Weakest round counts as" (1 = a 5.45): pistols burst heads and take limbs again
-        static int gateLogs;
+        static int gateLogs, headLogs;
         // two paint gates (entry, exit): either deep enough cuts; either painted holds it back; no paint at both = hit rules
         static int Merge(int a, int b) => a > 0 || b > 0 ? 1 : a == 0 || b == 0 ? 0 : -1;
 
         internal static float Punch(float energyJ, float strength) => Mathf.Max(Plugin.MinPunch.Value, energyJ > 1f ? Mathf.Clamp(Mathf.Pow(energyJ / 1300f, 1f / 3f), 0.4f, 2.2f) : Mathf.Clamp(strength / 0.9f, 0.5f, 2f));
 
+        // 1.0.70 (user: big-round kills on an arm or leg never took it off; log: "big round on living X LeftArm: cut at once",
+        // the man dies a frame later, no "cut X at ..."): the living cut runs while he still lives, so the limb rules were skipped and
+        // the hit was gone from the list before the death came. Now such a limb hit is owed: if he dies within 1.5 s it gets the
+        // limb rules of a killing shot (big round / killing-shot chances, same seed on every machine).
+        static readonly List<Pending> owed = new List<Pending>();
+        static void Owe(Pending d)
+        {
+            bool limb = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm || d.Part == EBodyPart.LeftLeg || d.Part == EBodyPart.RightLeg;
+            if (!limb || !Plugin.Dismember.Value) return;
+            owed.Add(new Pending { P = d.P, Bone = d.Bone, Part = d.Part, At = d.At, Dir = d.Dir, Strength = d.Strength, Energy = d.Energy, Seed = d.Seed ^ 0x5bd1e995, Until = Time.time + 1.5f, WasAlive = true });
+        }
+        static void OwedTick()
+        {
+            float now = Time.time;
+            for (int i = owed.Count - 1; i >= 0; i--)
+            {
+                var d = owed[i];
+                if (d.P == null || d.Bone == null || now > d.Until) { owed.RemoveAt(i); continue; }
+                if (d.P.HealthController != null && d.P.HealthController.IsAlive) continue;
+                owed.RemoveAt(i);
+                var st = UnityEngine.Random.state;
+                UnityEngine.Random.InitState(d.Seed == 0 ? 1 : d.Seed);
+                try
+                {
+                    bool arm = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm;
+                    float ease = Mathf.Max(0.01f, Plugin.DismemberEase.Value * (arm ? Plugin.ArmEase.Value : Plugin.LegEase.Value));
+                    float lpunch = Punch(d.Energy, d.Strength);
+                    if (GoreApi.Spared(d.P)) continue;   // 1.0.100: a weapon asked to spare the limbs
+                    bool big = lpunch >= Plugin.BigCutPunch.Value && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigCutChance.Value * ease);
+                    bool kill = UnityEngine.Random.value < Mathf.Clamp01(Plugin.KillLimbChance.Value * ease * Mathf.Pow(lpunch, 2f));
+                    if (!big && !kill) { if (cuts < 20) Plugin.Detail($"[Gore] owed limb on {d.P.Profile?.Nickname} {d.Part}: rolls said no (punch {lpunch:0.00})"); continue; }
+                    Vector3 at = d.Bone.TransformPoint(d.At), dir = d.Bone.TransformDirection(d.Dir).normalized;
+                    float f = Mathf.Clamp(lpunch, 1f, 2.5f);
+                    if (Plugin.LimbFling.Value > 0f ? LimbFling.Start(d.P, d.Bone, at, dir, f) : Cutter.Sever(d.P, d.Bone, at, dir, f))
+                    { if (++cuts <= 20) Plugin.Detail($"[Gore] limb off by {(big ? "a big round" : "the killing shot")} (owed from the living cut): {d.P.Profile?.Nickname} {d.Part}, punch {lpunch:0.00}"); }
+                }
+                catch (Exception e) { Plugin.Log.LogError("[Gore] owed limb: " + e); }
+                finally { UnityEngine.Random.state = st; }
+            }
+        }
+
         internal static void Tick()
         {
+            if (owed.Count > 0) OwedTick();
             if (pending.Count == 0) return;
             float now = Time.time;
+            // 1.0.87 (user: stutters firing a multi-projectile mod gun): hits landing together (several projectiles / pellets on bodies) were all cut in one
+            // frame. Now the work per frame is held to "Explosion gore: work per frame (ms)"; what is left goes on the next frames
+            tickWatch.Restart(); int did = 0;
+            double budget = Mathf.Max(1f, Plugin.GoreFrameMs.Value);
             for (int i = pending.Count - 1; i >= 0; i--)
             {
+                if (i >= pending.Count) continue;
+                if (did > 0 && tickWatch.Elapsed.TotalMilliseconds >= budget) { deferred++; break; }
                 var d = pending[i];
                 if (now < d.Due) continue;
                 if (d.P == null || d.Bone == null) { pending.RemoveAt(i); continue; }
@@ -151,8 +201,9 @@ namespace Atsuko.Gore
                         && (d.Energy > 1f ? Punch(d.Energy, d.Strength) : d.Strength / 0.92f) >= Plugin.CutAtOnce.Value)
                     {
                         pending.RemoveAt(i);
-                        if (liveLogs++ < 12) Plugin.Log.LogInfo($"[Gore] big round on living {d.P.Profile?.Nickname} {d.Part}: cut at once");
-                        try { Apply(d); }
+                        if (liveLogs++ < 12) Plugin.Detail($"[Gore] big round on living {d.P.Profile?.Nickname} {d.Part}: cut at once");
+                        did++;
+                        try { Apply(d); Owe(d); }
                         catch (Exception e) { Plugin.Log.LogError("[Gore] living cut: " + e); }
                         continue;
                     }
@@ -165,9 +216,10 @@ namespace Atsuko.Gore
                     }
                     continue;
                 }
-                if (d.WasAlive && lateLogs < 12) { lateLogs++; Plugin.Log.LogInfo($"[Gore] death known {(now - (d.Until - 2.5f)) * 1000f:0} ms after the hit"); }
+                if (d.WasAlive && lateLogs < 12) { lateLogs++; Plugin.Detail($"[Gore] death known {(now - (d.Until - 2.5f)) * 1000f:0} ms after the hit"); }
                 pending.RemoveAt(i);
                 if (d.Auth == 2) { netWaits++; continue; }   // 1.0.33: another player's shot: their machine decides, the packet does it here
+                did++;
                 try { Apply(d); }
                 catch (Exception e) { Plugin.Log.LogError("[Gore] shot gore: " + e); }
             }
@@ -192,16 +244,17 @@ namespace Atsuko.Gore
             {
                 if (!Singleton<GameWorld>.Instantiated) return false;
                 var p = Singleton<GameWorld>.Instance.GetEverExistedPlayerByID(h.Victim);
-                if (p == null) { Plugin.Log.LogInfo($"[Gore] sync: player {h.Victim} not found"); return false; }
+                if (p == null) { Plugin.Detail($"[Gore] sync: player {h.Victim} not found"); return false; }
                 var bone = GoreSync.Find(((Component)p).transform, h.BonePath);
-                if (bone == null) { Plugin.Log.LogInfo($"[Gore] sync: bone {h.BonePath} not found on {p.Profile?.Nickname}"); return false; }
+                if (bone == null) { Plugin.Detail($"[Gore] sync: bone {h.BonePath} not found on {p.Profile?.Nickname}"); return false; }
                 var d = new Pending
                 {
                     P = p, Bone = bone, Col = bone.GetComponent<Collider>(), Part = (EBodyPart)h.Part, Neck = h.Neck, WasAlive = h.WasAlive,
                     At = h.At, Dir = h.Dir, N = h.N, Strength = h.Strength, Energy = h.Energy, Pellets = h.Pellets, Seed = h.Seed, ForcedGate = h.Gate, Auth = 3
                 };
-                if (netApplied++ < 20) Plugin.Log.LogInfo($"[Gore] sync: hit on {p.Profile?.Nickname} {d.Part} from another player, applied here");
+                if (netApplied++ < 20) Plugin.Detail($"[Gore] sync: hit on {p.Profile?.Nickname} {d.Part} from another player, applied here");
                 Apply(d);
+                if (d.P.HealthController != null && d.P.HealthController.IsAlive) Owe(d);
                 return true;
             }
             catch (Exception e) { Plugin.Log.LogError("[Gore] sync apply: " + e); return false; }
@@ -226,7 +279,7 @@ namespace Atsuko.Gore
                 lb.Rb.AddForceAtPosition(dir * imp, s.HitPoint, ForceMode.Impulse);
             }
             try { Blood.GibHit(s.HitPoint, s.HitNormal, dir * 1.5f, 0.05f); } catch { }
-            if (LimbBody.ShotPieces++ < 10) Plugin.Log.LogInfo($"[Gore] cut limb shot: {lb.name}{(was ? " (was frozen, woken)" : "")}, {e:0} J");
+            if (LimbBody.ShotPieces++ < 10) Plugin.Detail($"[Gore] cut limb shot: {lb.name}{(was ? " (was frozen, woken)" : "")}, {e:0} J");
         }
 
         static void ApplyInner(Pending d)
@@ -294,23 +347,32 @@ namespace Atsuko.Gore
                     Pellets = d.Pellets, Seed = d.Seed, Gate = gate, Neck = d.Neck, WasAlive = d.WasAlive, At = d.At, Dir = d.Dir, N = d.N,
                     Strength = d.Strength, Energy = d.Energy
                 });
-            if (ptc && gateLogs < 30) { gateLogs++; Plugin.Log.LogInfo($"[Gore] paint then cut on {d.P.Profile?.Nickname} {d.Part}: punch {punchNow:0.00}{(atOnce ? " (cuts at once)" : "")}, paint depth {Atsuko.BloodFlow.Flesh.LevelAt(d.P, at):0.00}{(exits ? $" / exit {Atsuko.BloodFlow.Flesh.LevelAt(d.P, ep):0.00}" : "")} -> {(gate > 0 ? "CUT" : gate == 0 ? "paint only" : "no paint: hit rules")}"); }
+            if (ptc && gateLogs < 30) { gateLogs++; Plugin.Detail($"[Gore] paint then cut on {d.P.Profile?.Nickname} {d.Part}: punch {punchNow:0.00}{(atOnce ? " (cuts at once)" : "")}, paint depth {Atsuko.BloodFlow.Flesh.LevelAt(d.P, at):0.00}{(exits ? $" / exit {Atsuko.BloodFlow.Flesh.LevelAt(d.P, ep):0.00}" : "")} -> {(gate > 0 ? "CUT" : gate == 0 ? "paint only" : "no paint: hit rules")}"); }
 
             // the neck counts as the head in the game, but it is not the head: no skin cut (nothing inside it to show) and no head
             // pieces chipped; Blood Flow draws a layered neck wound with the spine in it (2026-12-05)
+            // 1.0.100: a weapon asked to keep this head on
+            if ((d.Neck || d.Part == EBodyPart.Head) && GoreApi.HeadSpared(d.P)) { if (headLogs++ < 6) Plugin.Detail($"[Gore] head hit on {d.P.Profile?.Nickname}: kept (the weapon spares heads)"); return; }
             // 1.0.31: a really big round through the neck takes the whole head (the .50 hit the neck: nothing happened)
             if (d.Neck && Plugin.HeadFull.Value && d.Energy > 1f && Punch(d.Energy, d.Strength) >= Plugin.HeadFullFrom.Value)
             {
                 var hd = d.P.PlayerBones?.Head?.Original;
                 if (hd != null && Head.Explode(d.P, b, hd, at, dir, Punch(d.Energy, d.Strength))) { made++; return; }
             }
-            if (d.Neck) { if (++neckSkipped <= 3) Plugin.Log.LogInfo($"[Gore] neck hit on {d.P.Profile?.Nickname}: left to Blood Flow (no cut, no head pieces)"); return; }
+            if (d.Neck) { if (++neckSkipped <= 3) Plugin.Detail($"[Gore] neck hit on {d.P.Profile?.Nickname}: left to Blood Flow (no cut, no head pieces)"); return; }
 
             // 0.9.0: a head Visceral Combat took (its bone is shrunk away): left alone (pieces on it spun round wildly)
-            if (d.Part == EBodyPart.Head && VcLink.VcHead(d.P)) return;
-            bool owed = d.Part == EBodyPart.Head && VcLink.Owed(d.P);
-            if (d.Part == EBodyPart.Head && (d.Strength >= Plugin.HeadOpenMin.Value || owed))
+            if (d.Part == EBodyPart.Head && VcLink.HeadGone(d.P)) return;
+            const bool owed = false;   // 1.0.99: owed bursts were for heads taken from Visceral Combat
+            // 1.0.97 (user: SMGs never burst a head even after a whole magazine; 5.7x28 hits hard but never did): the head gate used the
+            // raw calibre x speed strength (5.7x28 ~0.85, 4.6x30 ~0.68, 5.45 / 5.56 past ~100 m < 0.9), so with "Head opens from" 0.9
+            // those rounds never opened, chipped or burst a head at all. Now the head counts the round's energy (punch, never less than
+            // "Weakest round counts as") like the body and the burst chance already do: what counts is the stronger of the two.
+            float headStr = d.Part == EBodyPart.Head ? Mathf.Max(d.Strength, 0.92f * Punch(d.Energy, d.Strength)) : d.Strength;
+            if (d.Part == EBodyPart.Head && (headStr >= Plugin.HeadOpenMin.Value || owed))
             {
+                if (headStr > d.Strength && headLogs++ < 6) Plugin.Detail($"[Gore] head hit: calibre strength {d.Strength:0.00} -> by energy {headStr:0.00} ({d.Energy:0} J)");
+                d.Strength = headStr;
                 var head = d.P.PlayerBones?.Head?.Original ?? d.Bone;
                 b.HeadAt = head.InverseTransformPoint(at); b.HeadDir = head.InverseTransformDirection(dir); b.HasHeadHit = true; b.HeadStrength = d.Strength;
                 if (Plugin.HeadChunks.Value)
@@ -329,11 +391,17 @@ namespace Atsuko.Gore
                     bool chanceFull = Plugin.HeadFull.Value && kill && UnityEngine.Random.value < Mathf.Clamp01(Plugin.HeadFullChance.Value * punch * punch * punch);
                     if ((bigFull || chanceFull) && Head.Explode(d.P, b, head, at, dir, punch))
                     {
-                        Plugin.Log.LogInfo($"[Gore] head shot {d.Energy:0} J, punch {punch:0.00}{(d.WasAlive ? " (killing)" : " (already dead)")}: WHOLE HEAD ({(bigFull ? "big round" : "burst chance")})");
+                        Plugin.Detail($"[Gore] head shot {d.Energy:0} J, punch {punch:0.00}{(d.WasAlive ? " (killing)" : " (already dead)")}: WHOLE HEAD ({(bigFull ? "big round" : "burst chance")})");
+                        made++; return;
+                    }
+                    // 1.0.76 (user): or a clean hole through the head (rifle-class killing shots; the whole head went first)
+                    if (Plugin.HeadThrough.Value && d.WasAlive && !owed && !b.Through && punch >= 0.8f
+                        && UnityEngine.Random.value < Plugin.HeadThroughChance.Value && Head.Through(d.P, b, head, at, dir, punch))
+                    {
                         made++; return;
                     }
                     Head.Punch = Plugin.HeadBurstByRound.Value ? punch : 1f;
-                    if (d.WasAlive) Plugin.Log.LogInfo($"[Gore] killing head shot: {d.Energy:0} J{(d.Pellets > 1 ? $" ({d.Pellets} pellets)" : "")}, punch {punch:0.00}, burst chance {chance * 100f:0}%, {(kill ? "BURST" : "no burst")}");
+                    if (d.WasAlive) Plugin.Detail($"[Gore] killing head shot: {d.Energy:0} J{(d.Pellets > 1 ? $" ({d.Pellets} pellets)" : "")}, punch {punch:0.00}, burst chance {chance * 100f:0}%, {(kill ? "BURST" : "no burst")}");
                     Head.Chunks(d.P, b, head, at, dir, d.Strength * 0.7f, false, false);
                     if (exits || kill) Head.Chunks(d.P, b, head, exits ? ep : at, dir, d.Strength, true, kill);
                     made++;
@@ -360,7 +428,7 @@ namespace Atsuko.Gore
             }
 
             // 0.9.0: arms and legs come off after enough on one spot (or a really big round), cut where they were hit
-            if (limb && Plugin.Dismember.Value && !livingNow)
+            if (limb && Plugin.Dismember.Value && !livingNow && !GoreApi.Spared(d.P))   // 1.0.100: unless a weapon spared them
             {
                 // 0.9.4: "7. Dismemberment" eases (master x arm / leg) scale the threshold and the chances
                 bool arm = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm;
@@ -373,7 +441,7 @@ namespace Atsuko.Gore
                     // 1.0.67: flung back hard first, torn off a moment later (LimbFling); 0 = cut at once
                     if (Plugin.LimbFling.Value > 0f ? LimbFling.Start(d.P, d.Bone, at, dir, Mathf.Clamp(lpunch, 1f, 2.5f)) : Cutter.Sever(d.P, d.Bone, at, dir, Mathf.Clamp(lpunch, 1f, 2.5f)))
                     {
-                        if (++cuts <= 20) Plugin.Log.LogInfo($"[Gore] limb off by {(lhere >= need ? "shots on one spot" : big ? "a big round" : "the killing shot")}: punch {lpunch:0.00}, spot {lhere:0.0}/{need:0.0} (ease {ease:0.00})");
+                        if (++cuts <= 20) Plugin.Detail($"[Gore] limb off by {(lhere >= need ? "shots on one spot" : big ? "a big round" : "the killing shot")}: punch {lpunch:0.00}, spot {lhere:0.0}/{need:0.0} (ease {ease:0.00})");
                         made++; return;
                     }
                 }

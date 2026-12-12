@@ -6,6 +6,7 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
+    // 1.0.99: only with "Euphoria Style Physics support" on (off by default: our own systems).
     // 1.0.59: Euphoria Style Physics (amos.euphoriastylephysics) works on the corpse's own ragdoll: muscles while it dies,
     // corpses near the player kept physical. When it is installed our own ragdoll physics stay off (it does pushes, blasts,
     // settling). A body we cut in half gets its waist joints rewired, which its muscles would fight, so we take that body over
@@ -26,7 +27,10 @@ namespace Atsuko.Gore
                     state = 0;
                     try
                     {
-                        if (BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(Guid, out var info) && info.Instance != null)
+                        bool there = BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(Guid, out var info) && info.Instance != null;
+                        // 1.0.99 (user): our own ragdoll systems by default; ESP is only worked with when its support is turned on
+                        if (there && !Plugin.EspSupport.Value) Plugin.Log.LogInfo("[Gore] Euphoria Style Physics installed, its support is off: our own ragdoll physics run (turn \"Euphoria Style Physics support\" on to hand bodies to it)");
+                        if (there && Plugin.EspSupport.Value)
                         {
                             state = 1;
                             var t = info.Instance.GetType().Assembly.GetType("EuphoriaStylePhysics.Api.CorpseLeaseV1");
@@ -49,7 +53,7 @@ namespace Atsuko.Gore
                 var c = ((Component)p).GetComponentInChildren<Corpse>(true) ?? ((Component)p).GetComponentInParent<Corpse>();
                 if (c == null) return true;
                 bool ok = (bool)acquire.Invoke(null, new object[] { c, Owner });
-                if (ok) { Ragdolls.Track(c); Plugin.Log.LogInfo("[Gore] cut in half: body taken over from Euphoria Style Physics"); }
+                if (ok) { Ragdolls.Track(c); Plugin.Detail("[Gore] cut in half: body taken over from Euphoria Style Physics"); }
                 return true;
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] Euphoria Style Physics lease: " + e.Message); return true; }

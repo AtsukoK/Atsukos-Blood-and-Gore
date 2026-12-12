@@ -18,6 +18,13 @@ namespace Atsuko.Gore
             list.Add((r, body));
         }
 
+        // 1.0.78: is this one of ours hidden here (CorpseLod must not show it again)
+        internal static bool Has(Renderer r)
+        {
+            for (int i = 0; i < list.Count; i++) if (list[i].r == r) return true;
+            return false;
+        }
+
         internal static void Tick()
         {
             if (list.Count == 0 || Time.time < next) return;

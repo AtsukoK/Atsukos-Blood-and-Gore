@@ -36,9 +36,9 @@ namespace Atsuko.BloodFlow
         static float R(float a, float b) => Random.Range(a, b);
 
         // a cloud at p, the blood going 'dir'; punch 1 = a 5.45 rifle round; exit: out of the far side (bigger, thicker)
-        internal static void Puff(Vector3 p, Vector3 dir, float punch, bool exit)
+        internal static void Puff(Vector3 p, Vector3 dir, float punch, bool exit, bool force = false)
         {
-            if (!Plugin.MistClouds.Value || !Ready() || dir.sqrMagnitude < 1e-6f) return;
+            if ((!Plugin.MistClouds.Value && !force) || !Ready() || dir.sqrMagnitude < 1e-6f) return;   // 1.0.97: force = the open-area plume
             dir.Normalize();
             float k = Plugin.MistSize.Value * Plugin.AllSize.Value * Mathf.Clamp(0.6f + 0.4f * punch, 0.6f, 1.8f) * (exit ? 1f : 0.65f);
             // 0.14.4 (user's HFX clip): a plume out along the blood's way, not puffs all round: a row of stretched clouds from the
