@@ -50,6 +50,10 @@ namespace Atsuko.Gore
             // the limb's skin round each station along it: middle and mean radius
             var skin = Cutter.LimbSkin(p, cut);
             var C = new Vector3[K]; var R = new float[K]; var ok = new bool[K];
+            // 1.1.7 (user: the meat tube still popped out on a cut): the skin's radius per sector round each station (limbs are oval, and
+            // gear on one side made the mean too big): the tube follows the nearest skin in each direction, never the mean
+            var RS = new float[K, Seg]; var secs = new List<float>[Seg];
+            for (int s = 0; s < Seg; s++) secs[s] = new List<float>();
             float sumR = 0f; int nR = 0;
             for (int k = 0; k < K; k++)
             {
@@ -73,7 +77,19 @@ namespace Atsuko.Gore
                     if (Mathf.Abs(al) > 0.018f) continue;
                     Vector3 rad = d - ax * al;
                     if (rad.sqrMagnitude > 0.16f * 0.16f) continue;
-                    rs += (v - ax * Vector3.Dot(v - mid, ax) - mid).magnitude; rn++;
+                    Vector3 rv = v - ax * Vector3.Dot(v - mid, ax) - mid;
+                    rs += rv.magnitude; rn++;
+                    float ang = Mathf.Atan2(Vector3.Dot(rv, e2), Vector3.Dot(rv, e1));
+                    int sec = ((int)Mathf.Round(ang / (Mathf.PI * 2f) * Seg) % Seg + Seg) % Seg;
+                    secs[sec].Add(rv.magnitude);
+                }
+                for (int s = 0; s < Seg; s++)
+                {
+                    var l = secs[s];
+                    if (l.Count == 0) { RS[k, s] = -1f; continue; }
+                    l.Sort();
+                    RS[k, s] = l[Mathf.Min(l.Count - 1, l.Count / 6)];   // a low share: the body's own skin, not the gear over it
+                    l.Clear();
                 }
                 C[k] = mid; R[k] = Mathf.Clamp(rs / Mathf.Max(rn, 1), 0.02f, 0.12f); ok[k] = true; sumR += R[k]; nR++;
             }
@@ -97,15 +113,29 @@ namespace Atsuko.Gore
             var mus = Child("Gore limb muscle");
             var T = mus.transform;
             var ro = new float[K]; var co = new Vector3[K]; var ci = new Vector3[K]; var rin = new float[K];
+            var ros = new float[K, Seg];
             for (int k = 0; k < K; k++)
             {
                 float t = Mathf.Lerp(0.07f, 0.93f, k / (K - 1f));
                 Vector3 onBone = P0 + ax * len * t;
                 ro[k] = Mathf.Min(Mathf.Max(R[k] * 0.86f * Plugin.InsideSize.Value, Vector3.Distance(C[k], onBone) + ri + 0.004f), R[k] * 0.9f);   // 1.0.35: smaller, never past 90 % of the skin
+                // 1.1.7: the two stations at each end narrow (the joint bends after the tube is made: the knee / elbow skin folds in)
+                float endK = k == 0 || k == K - 1 ? 0.78f : k == 1 || k == K - 2 ? 0.9f : 1f;
+                for (int s = 0; s < Seg; s++)
+                {
+                    float sr = ok[k] ? RS[k, s] : -1f;
+                    if (sr <= 0f)   // no skin found that way: the smallest neighbour, else the station's mean
+                    {
+                        float a = ok[k] ? RS[k, (s + Seg - 1) % Seg] : -1f, b2 = ok[k] ? RS[k, (s + 1) % Seg] : -1f;
+                        sr = a > 0f && b2 > 0f ? Mathf.Min(a, b2) : a > 0f ? a : b2 > 0f ? b2 : R[k];
+                    }
+                    sr = Mathf.Min(sr, R[k] * 1.1f);
+                    ros[k, s] = Mathf.Min(ro[k], sr * 0.86f * Plugin.InsideSize.Value) * endK;
+                }
                 co[k] = T.InverseTransformPoint(C[k]); ci[k] = T.InverseTransformPoint(onBone); rin[k] = ri;
             }
             Vector3 lax = T.InverseTransformDirection(ax).normalized, le1 = T.InverseTransformDirection(e1).normalized, le2 = T.InverseTransformDirection(e2).normalized;
-            var outer = Tube(co, ro, lax, le1, le2, false);
+            var outer = Tube(co, ros, lax, le1, le2, false);
             var inner = Tube(ci, rin, lax, le1, le2, true);
             var mesh = Join(outer, inner, "Gore limb muscle");
             mus.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -328,17 +358,27 @@ namespace Atsuko.Gore
         // faces in). Every triangle is turned to face away from (or towards) its station's centre.
         static Mesh Tube(Vector3[] c, float[] r, Vector3 ax, Vector3 e1, Vector3 e2, bool inward)
         {
+            var rr = new float[c.Length, Seg];
+            for (int k = 0; k < c.Length; k++) for (int s = 0; s < Seg; s++) rr[k, s] = r[k];
+            return Tube(c, rr, ax, e1, e2, inward);
+        }
+
+        // 1.1.7: a radius per station and sector (sector s points along e1 cos a + e2 sin a, a = s / Seg of a turn)
+        static Mesh Tube(Vector3[] c, float[,] r, Vector3 ax, Vector3 e1, Vector3 e2, bool inward)
+        {
             var v = new List<Vector3>(); var uv = new List<Vector2>(); var tri = new List<int>(); var ref_ = new List<Vector3>();
             int n = c.Length;
             for (int k = 0; k < n; k++)
                 for (int s = 0; s < Seg; s++)
                 {
                     float a = s * Mathf.PI * 2f / Seg;
-                    v.Add(c[k] + (e1 * Mathf.Cos(a) + e2 * Mathf.Sin(a)) * r[k]);
+                    v.Add(c[k] + (e1 * Mathf.Cos(a) + e2 * Mathf.Sin(a)) * r[k, s]);
                     uv.Add(new Vector2(0.85f, (float)s / Seg));
                 }
-            int capA = v.Count; v.Add(c[0] - ax * r[0] * 0.6f); uv.Add(new Vector2(0.85f, 0f));
-            int capB = v.Count; v.Add(c[n - 1] + ax * r[n - 1] * 0.6f); uv.Add(new Vector2(0.85f, 0f));
+            float r0m = float.MaxValue, r1m = float.MaxValue;
+            for (int s = 0; s < Seg; s++) { r0m = Mathf.Min(r0m, r[0, s]); r1m = Mathf.Min(r1m, r[n - 1, s]); }
+            int capA = v.Count; v.Add(c[0] - ax * r0m * 0.6f); uv.Add(new Vector2(0.85f, 0f));
+            int capB = v.Count; v.Add(c[n - 1] + ax * r1m * 0.6f); uv.Add(new Vector2(0.85f, 0f));
             void Add(int i0, int i1, int i2, Vector3 inside)
             {
                 Vector3 nn = Vector3.Cross(v[i1] - v[i0], v[i2] - v[i0]);
