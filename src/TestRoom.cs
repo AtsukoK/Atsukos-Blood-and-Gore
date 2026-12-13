@@ -86,9 +86,38 @@ namespace Atsuko.BloodFlow
             Build();
         }
 
+        static bool bpGrown;
+        static void Broadphase(bool grow)
+        {
+            try
+            {
+                var lps = UnityEngine.Object.FindObjectOfType<LevelPhysicsSettings>();
+                if (grow)
+                {
+                    Bounds b; int sub;
+                    if (lps != null) { b = lps.GetGlobalBounds(); sub = lps._mbpSubdivisions; }
+                    else { b = new Bounds(Vector3.zero, new Vector3(2000f, 400f, 2000f)); sub = 4; }
+                    if (lps != null && AppEnvironment.Config != null && AppEnvironment.Config.Physics != null && AppEnvironment.Config.Physics.OverrideMBPSettings)
+                    { b = AppEnvironment.Config.Physics.OverrideMBPBounds; sub = AppEnvironment.Config.Physics.OverrideMBPSubdivisions; }
+                    var before = b;
+                    b.Encapsulate(new Bounds(O + new Vector3(0f, 1.8f, 1.05f), new Vector3(40f, 30f, 50f)));
+                    Physics.RebuildBroadphaseRegions(b, Mathf.Clamp(sub, 1, 16));
+                    bpGrown = true;
+                    Plugin.Log.LogInfo($"[Blood & Gore] test room: physics world bounds {before} grown to {b} (level settings {(lps != null ? "found" : "not found")}), so bodies land on the room");
+                }
+                else if (bpGrown)
+                {
+                    bpGrown = false;
+                    if (lps != null) lps.ApplySettings();
+                }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test room physics bounds: " + e.Message); }
+        }
+
         internal static void Reset()
         {
             Live = false;
+            Broadphase(false);
             if (root != null) UnityEngine.Object.Destroy(root);
             root = null; Cam = null; cb = null; standIn = null; movVis = movWalk = null; wallKey = "";
             if (Rt != null) { Rt.Release(); UnityEngine.Object.Destroy(Rt); Rt = null; }
@@ -156,24 +185,10 @@ namespace Atsuko.BloodFlow
             Light("light low", new Vector3(1.8f, 0.8f, 1.2f), 0.8f);
             Light("light shooter", new Vector3(0f, 3.3f, -4.6f), 1.4f);
             Light("light far", new Vector3(0f, 3.3f, 7.5f), 1.0f);
-            // 1.2.14: a second floor as a KINEMATIC rigidbody (not a static collider) on the bullet layer and on Terrain: dead dummies
-            // went through the static floor with nothing in the way (overlap true, pair not ignored, layers allowed)
-            try
-            {
-                var kf = new GameObject("ragdoll floor (kinematic)");
-                kf.transform.SetParent(root.transform, false);
-                kf.transform.localPosition = new Vector3(0f, -3f, 1.05f);
-                var krb = kf.AddComponent<Rigidbody>(); krb.isKinematic = true; krb.useGravity = false;
-                foreach (var ln in new[] { "HighPolyCollider", "Terrain" })
-                {
-                    int l = LayerMask.NameToLayer(ln); if (l < 0) continue;
-                    var c = new GameObject("ragdoll floor " + ln);
-                    c.transform.SetParent(kf.transform, false);
-                    c.transform.localScale = new Vector3(13.2f, 6f, 23.1f);
-                    c.AddComponent<BoxCollider>(); c.layer = l;
-                }
-            }
-            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test room kinematic floor: " + e.Message); }
+            // 1.2.15: THE floor fix: EFT uses the multi-box-prune broadphase with world bounds per level (LevelPhysicsSettings); the
+            // room 1500 m under the hideout was outside them, and moving bodies outside the bounds get no contacts at all (raycasts,
+            // the player's walk and decals still worked). The bounds are grown to take the room in, and put back when it goes.
+            Broadphase(true);
             Physics.SyncTransforms();
             Box = new Bounds(O + new Vector3(0f, 1.8f, 1.05f), new Vector3(9f, 6f, 20f));
 
