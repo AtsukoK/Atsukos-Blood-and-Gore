@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.1")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.2")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -45,6 +45,9 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> RangeAutoClean;
         internal static ConfigEntry<bool> RangeLinesDummy;   // 1.2.1
         internal static ConfigEntry<string> RangeLineColours;
+        internal static ConfigEntry<float> RangeWallDist;   // 1.2.2
+        internal static ConfigEntry<string> RangeWallBehind;
+        internal static ConfigEntry<KeyboardShortcut> RangeWallCloserKey, RangeWallFurtherKey;
         internal static ConfigEntry<bool> RoundVariety,SplashPools, OffViewTrickles, BehindWalls;
         internal static ConfigEntry<float> CorpseShadowFar, SmallGearFar, SmallGearSize;
         internal static ConfigEntry<bool> HideOccluded;
@@ -185,7 +188,11 @@ namespace Atsuko.BloodFlow
             RangeStripDummy = Config.Bind(Layout.S(W, "Test range dummy wears only clothes"), "Test range dummy wears only clothes", true, "1.2.0: the dummy has no armour, helmet, rig or backpack, so every hit reaches the body. Off: it keeps the gear it came with. Next dummy.");
             RangeLinesDummy = Config.Bind(Layout.S(W, "Test range lines dummy"), "Test range lines dummy", true, "1.2.1: a second dummy stands on the right of the range. Every drop thrown from it draws a coloured line along its real flight (from where it left the body to where it landed, the same flight the mod works out), with a small cross where it landed. A key on the screen says which colour is what. The dummy on the left stays plain (only the blood). Off: one dummy in the middle.");
             RangeLineColours = Config.Bind(Layout.S(W, "Test range line colours"), "Test range line colours", "What it leaves", new ConfigDescription("1.2.1: the lines of the lines dummy coloured by what the drop leaves where it lands (spatter, small drop, heavy drop, big splat, spatter with runs, gush) or by where it came from (entry squirt, exit spray, exit burst, under the hit, all-round drops, head blowout, ...). Live.", new AcceptableValueList<string>("What it leaves", "Where it came from")));
-            RangeWorldMarks = Config.Bind(Layout.S(W, "Test range marks in the world"), "Test range marks in the world", false, "1.2.0: the coloured landing marks and flight paths of the hit designer are also drawn in the room itself (you see them while walking), not only in the window picture. Live.");
+RangeWallDist = Config.Bind(Layout.S(W, "Test range wall behind the dummies (m)"), "Test range wall behind the dummies (m)", 1.5f, new ConfigDescription("1.2.2: a movable wall this far behind the dummies (to see how the blood behind a hit lands at different distances). 0 = no movable wall: the far wall of the range is 6.6 m behind them. Moving it wipes the blood in the room. Live; also with the wall keys in the range.", new AcceptableValueRange<float>(0f, 6f)));
+            RangeWallBehind = Config.Bind(Layout.S(W, "Test range wall behind which dummy"), "Test range wall behind which dummy", "Both dummies", new ConfigDescription("1.2.2: the movable wall goes across the whole range, or only behind one dummy (the other then has the far wall 6.6 m behind, to compare both at once). Live.", new AcceptableValueList<string>("Both dummies", "Left dummy only", "Right dummy only")));
+            RangeWallCloserKey = Config.Bind(Layout.S(W, "Test range wall closer key"), "Test range wall closer key", new KeyboardShortcut(KeyCode.PageDown), "1.2.2: in the test range, the movable wall 25 cm closer to the dummies (down to none). None = off.");
+            RangeWallFurtherKey = Config.Bind(Layout.S(W, "Test range wall further key"), "Test range wall further key", new KeyboardShortcut(KeyCode.PageUp), "1.2.2: in the test range, the movable wall 25 cm further from the dummies (up to 6 m). None = off.");
+                        RangeWorldMarks = Config.Bind(Layout.S(W, "Test range marks in the world"), "Test range marks in the world", false, "1.2.0: the coloured landing marks and flight paths of the hit designer are also drawn in the room itself (you see them while walking), not only in the window picture. Live.");
             KillDirOnly = Config.Bind(Layout.S(W, "Directional floor splats only from the killing blow"), "Directional floor splats only from the killing blow", false, "1.1.23 (tester: the floor round a hit is full of streaky splats; they were meant for kills and head blowouts): on = only blood from the shot that kills (and head blowouts) lands directional on the floor; every other hit leaves round splats and round drops there. Walls keep theirs. In Fika as a client the kill can be known up to a second late, so the floor blood of a hit may appear a little later. Works together with 'Directional splats on the floor'. Live.");
             RoundVariety = Config.Bind(Layout.S(W, "Varied turn and size for floor splats"), "Varied turn and size for floor splats", true, "0.14.41: round drop splats get any turn, floor impacts (heavy splats with spines) are turned up to 35 degrees off the way they flew, and both get a wider spread of sizes, so the floor round a body looks less repetitive. Off = old look.");
             FleshAmbient = Config.Bind(Layout.S(W, "Flesh wound ambient light"), "Flesh wound ambient light", 1f, new ConfigDescription("0.14.41: how much of the scene ambient light (light probes) a flesh wound on a body gets. The wound now covers the light under it, so the face or cloth below no longer shows through. 0 = a plain grey ambient instead of the scene light.", new AcceptableValueRange<float>(0f, 3f)));

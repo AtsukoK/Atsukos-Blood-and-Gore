@@ -559,6 +559,22 @@ namespace Atsuko.BloodFlow
             { GUILayout.BeginHorizontal(); GUILayout.Label("Round", GUILayout.Width(48)); roundIx = GUILayout.Toolbar(roundIx, roundNames, GUILayout.Height(24)); GUILayout.EndHorizontal(); }
             GUILayout.BeginHorizontal();
             freshDummy = GUILayout.Toggle(freshDummy, "Fresh dummy for every test");
+            GUILayout.EndHorizontal();
+            // 1.2.2: the movable wall
+            GUILayout.BeginHorizontal();
+            float wd = Plugin.RangeWallDist.Value;
+            GUILayout.Label(wd > 0.05f ? $"Wall behind {wd:0.00} m" : "Wall behind: off", GUILayout.Width(132));
+            float nwd = Mathf.Round(GUILayout.HorizontalSlider(wd, 0f, 6f, GUILayout.Width(170), GUILayout.Height(20)) * 4f) / 4f;
+            if (Mathf.Abs(nwd - wd) > 0.01f) Set(Plugin.RangeWallDist, nwd);
+            if (Dummy.Count > 1)
+            {
+                string[] wn = { "Both dummies", "Left dummy only", "Right dummy only" };
+                int wi = Mathf.Max(0, Array.IndexOf(wn, Plugin.RangeWallBehind.Value));
+                int nwi = GUILayout.Toolbar(wi, new[] { "Both", "Left", "Right" }, GUILayout.Height(22));
+                if (nwi != wi) Set(Plugin.RangeWallBehind, wn[nwi]);
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
             if (Dummy.Count > 1)
             {
                 GUILayout.Label("Test hits go to", GUILayout.Width(92));

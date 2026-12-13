@@ -59,7 +59,7 @@ namespace Atsuko.BloodFlow
             Vector3 f = Stand - new Vector3(0f, 0.05f, 0f) + Focus;
             Vector3 pos = f - rot * Vector3.forward * Dist;
             // stay inside the room
-            pos.x = Mathf.Clamp(pos.x, O.x - 3.35f, O.x + 3.35f); pos.z = Mathf.Clamp(pos.z, O.z - 7.1f, O.z + 5.35f); pos.y = Mathf.Clamp(pos.y, O.y + 0.1f, O.y + 3.35f);
+            pos.x = Mathf.Clamp(pos.x, O.x - 3.35f, O.x + 3.35f); pos.z = Mathf.Clamp(pos.z, O.z - 7.1f, O.z + 9.35f); pos.y = Mathf.Clamp(pos.y, O.y + 0.1f, O.y + 3.35f);
             Cam.transform.position = pos;
             Cam.transform.rotation = Quaternion.LookRotation(f - pos, Vector3.up);
         }
@@ -74,7 +74,7 @@ namespace Atsuko.BloodFlow
         {
             Live = false;
             if (root != null) UnityEngine.Object.Destroy(root);
-            root = null; Cam = null; cb = null; standIn = null;
+            root = null; Cam = null; cb = null; standIn = null; movVis = movWalk = null; wallKey = "";
             if (Rt != null) { Rt.Release(); UnityEngine.Object.Destroy(Rt); Rt = null; }
             Clear();
         }
@@ -88,12 +88,16 @@ namespace Atsuko.BloodFlow
             var floorMat = MakeMat(new Color(0.55f, 0.55f, 0.53f));
             var wallMat = MakeMat(new Color(0.68f, 0.67f, 0.64f));
             // 1.2.0: a walkable range (the player arrives at z -4.6, the dummy stands at z 3): 7 m wide, 13 m long, 3.6 m high
-            Box3("floor", new Vector3(0f, -0.1f, -0.9f), new Vector3(7.4f, 0.2f, 13.4f), floorMat, ballistic, walk);
-            Box3("ceiling", new Vector3(0f, 3.7f, -0.9f), new Vector3(7.4f, 0.2f, 13.4f), wallMat, ballistic, walk);
-            Box3("back wall", new Vector3(0f, 1.8f, 5.6f), new Vector3(7.4f, 3.8f, 0.2f), wallMat, ballistic, walk);
+            // 1.2.2: 4 m longer behind the dummies (far wall 6.6 m behind them) for the movable wall
+            Box3("floor", new Vector3(0f, -0.1f, 1.05f), new Vector3(7.4f, 0.2f, 17.3f), floorMat, ballistic, walk);
+            Box3("ceiling", new Vector3(0f, 3.7f, 1.05f), new Vector3(7.4f, 0.2f, 17.3f), wallMat, ballistic, walk);
+            Box3("back wall", new Vector3(0f, 1.8f, 9.6f), new Vector3(7.4f, 3.8f, 0.2f), wallMat, ballistic, walk);
             Box3("front wall", new Vector3(0f, 1.8f, -7.5f), new Vector3(7.4f, 3.8f, 0.2f), wallMat, ballistic, walk);
-            Box3("left wall", new Vector3(-3.6f, 1.8f, -0.9f), new Vector3(0.2f, 3.8f, 13.4f), wallMat, ballistic, walk);
-            Box3("right wall", new Vector3(3.6f, 1.8f, -0.9f), new Vector3(0.2f, 3.8f, 13.4f), wallMat, ballistic, walk);
+            Box3("left wall", new Vector3(-3.6f, 1.8f, 1.05f), new Vector3(0.2f, 3.8f, 17.3f), wallMat, ballistic, walk);
+            Box3("right wall", new Vector3(3.6f, 1.8f, 1.05f), new Vector3(0.2f, 3.8f, 17.3f), wallMat, ballistic, walk);
+            // the movable wall behind the dummies (TestRoom.PlaceWall: distance and which dummy from the settings)
+            movVis = Box3("movable wall", Vector3.zero, Vector3.one, MakeMat(new Color(0.62f, 0.64f, 0.66f)), ballistic, walk, out movWalk);
+            wallKey = "";
             // a stand-in where the dummy stands (no collider; hidden while a real dummy is there)
             var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
             body.name = "stand-in";
@@ -107,7 +111,8 @@ namespace Atsuko.BloodFlow
             Light("light back", new Vector3(1.5f, 3.3f, 4.2f), 1.6f);
             Light("light low", new Vector3(1.8f, 0.8f, 1.2f), 0.8f);
             Light("light shooter", new Vector3(0f, 3.3f, -4.6f), 1.4f);
-            Box = new Bounds(O + new Vector3(0f, 1.8f, -0.9f), new Vector3(9f, 6f, 16f));
+            Light("light far", new Vector3(0f, 3.3f, 7.5f), 1.0f);
+            Box = new Bounds(O + new Vector3(0f, 1.8f, 1.05f), new Vector3(9f, 6f, 20f));
 
             Rt = new RenderTexture(1280, 800, 24, RenderTextureFormat.ARGB32) { name = "B&G test room", antiAliasing = 1 };
             Rt.Create();
@@ -152,8 +157,10 @@ namespace Atsuko.BloodFlow
         }
 
         // a drawn box on the bullet layer + the same box on the walking layer (bodies stand and fall on it)
-        static void Box3(string name, Vector3 at, Vector3 size, Material m, int layer, int walkLayer)
+        static void Box3(string name, Vector3 at, Vector3 size, Material m, int layer, int walkLayer) => Box3(name, at, size, m, layer, walkLayer, out _);
+        static GameObject Box3(string name, Vector3 at, Vector3 size, Material m, int layer, int walkLayer, out GameObject walkGo)
         {
+            walkGo = null;
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
             go.name = name;
             go.transform.SetParent(root.transform, false);
@@ -167,7 +174,39 @@ namespace Atsuko.BloodFlow
                 w.transform.localPosition = at; w.transform.localScale = size;
                 w.AddComponent<BoxCollider>();
                 w.layer = walkLayer;
+                walkGo = w;
             }
+            return go;
+        }
+
+        // ---------------- 1.2.2: the movable wall ----------------
+        static GameObject movVis, movWalk;
+        static string wallKey = "";
+        internal static float WallDist => Plugin.RangeWallDist != null ? Plugin.RangeWallDist.Value : 0f;
+
+        // put the wall where the settings say; moved = the blood in the room is wiped (marks on it would hang in the air)
+        static void PlaceWall()
+        {
+            if (movVis == null) return;
+            float d = WallDist;
+            string which = Plugin.RangeWallBehind != null ? Plugin.RangeWallBehind.Value : "Both dummies";
+            int n = Dummy.Count;
+            string key = $"{d:0.00}|{which}|{n}";
+            if (key == wallKey) return;
+            bool first = wallKey.Length == 0;
+            wallKey = key;
+            bool on = d > 0.05f;
+            movVis.SetActive(on); if (movWalk != null) movWalk.SetActive(on);
+            if (on)
+            {
+                float cx = 0f, w = 7.2f;
+                if (n > 1 && which == "Left dummy only") { cx = -1.3f; w = 2.4f; }
+                else if (n > 1 && which == "Right dummy only") { cx = 1.3f; w = 2.4f; }
+                var at = new Vector3(cx, 1.8f, 3f + d + 0.1f); var size = new Vector3(w, 3.6f, 0.2f);
+                movVis.transform.localPosition = at; movVis.transform.localScale = size;
+                if (movWalk != null) { movWalk.transform.localPosition = at; movWalk.transform.localScale = size; }
+            }
+            if (!first && Range.Active) { ClearBlood(); Range.Tell(on ? $"Wall {d:0.0} m behind {(n > 1 && which != "Both dummies" ? which.Replace(" only", "").ToLower() : "the dummies")}" : "No movable wall (the far wall is 6.6 m behind)"); }
         }
 
         static void Light(string name, Vector3 at, float intensity)
@@ -190,6 +229,7 @@ namespace Atsuko.BloodFlow
         internal static void Tick()
         {
             if (root == null) return;
+            PlaceWall();
             if (standIn != null)
             {
                 standIn.gameObject.SetActive(Dummy.Ps[0] == null);
