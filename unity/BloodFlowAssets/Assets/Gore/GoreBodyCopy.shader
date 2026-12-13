@@ -32,6 +32,15 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
     float4 _HoleB[16];   // .w: stretch (1 = round, up to ~1.8 = an oval along _HoleC.xyz)
     float4 _HoleC[16];   // 1.1.12: xyz the hole's own sideways axis (world, turns with its bone), w its seed
     float _HoleCount;
+    // 1.1.14 limb / neck / head cuts (BodyCopy.cs): the body's bone segments (_SegA xyz start, w thickness; _SegB xyz end, w the bits of
+    // the cuts it belongs to); cuts (_CutP xyz point, w limb radius; _CutX xyz along the limb, w seed; _CutE xyz a side axis, w 1 = all of
+    // it, a head); _CutMode 1 = the body (leave the limb side out), 2 = a falling piece (draw only the limb side)
+    float4 _SegA[32];
+    float4 _SegB[32];
+    float4 _CutP[6];
+    float4 _CutX[6];
+    float4 _CutE[6];
+    float _SegCount, _CutCount, _CutMode;
 
     float bcHash(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453); }
     float bcNoise(float3 p)
@@ -65,6 +74,33 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
             r *= 0.7 + 0.4 * lobes + 0.2 * torn;   // 0.7-1.3, about 1 on average (the painted torn ring sits at 1)
             clip(d - r);
         }
+    }
+    void bodyCuts(float3 wp)
+    {
+        if (_CutCount < 0.5) return;
+        // which part of the body this pixel belongs to: the nearest segment, measured in its own thickness
+        float best = 1e9, mask = 0;
+        for (int k = 0; k < 32; k++)
+        {
+            if (k >= (int)_SegCount) break;
+            float3 a = _SegA[k].xyz, ab = _SegB[k].xyz - a;
+            float t = saturate(dot(wp - a, ab) / max(dot(ab, ab), 1e-8));
+            float d = length(wp - (a + ab * t)) / max(_SegA[k].w, 1e-3);
+            if (d < best) { best = d; mask = _SegB[k].w; }
+        }
+        bool beyond = false;
+        for (int j = 0; j < 6; j++)
+        {
+            if (j >= (int)_CutCount) break;
+            if (fmod(floor(mask / exp2((float)j) + 0.001), 2.0) < 0.5) continue;   // not on this cut's limb
+            if (_CutE[j].w > 0.5) { beyond = true; continue; }                       // a head: all of it
+            float3 d = wp - _CutP[j].xyz, ax = _CutX[j].xyz, e1 = _CutE[j].xyz, e2 = cross(ax, e1);
+            float az = atan2(dot(d, e2), dot(d, e1)), sd = _CutX[j].w;
+            float rag = _CutP[j].w * (0.25 * sin(2 * az + sd) + 0.15 * sin(3 * az + 1.7 * sd) + 0.1 * sin(5 * az + 2.3 * sd) + 0.06 * sin(9 * az + 3.1 * sd));
+            if (dot(d, ax) > rag) beyond = true;
+        }
+        if (_CutMode < 1.5) { if (beyond) clip(-1); }
+        else if (!beyond) clip(-1);
     }
     ENDCG
 
@@ -129,6 +165,7 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
             {
                 float3 wp = float3(i.t0.w, i.t1.w, i.t2.w);
                 bodyHoles(wp);
+                bodyCuts(wp);
                 float3 V = normalize(_WorldSpaceCameraPos - wp);
                 float3 vts = normalize(i.viewTS);
 
@@ -199,6 +236,7 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
             float4 sf(sv2f i) : SV_Target
             {
                 bodyHoles(i.wp);
+                bodyCuts(i.wp);
                 SHADOW_CASTER_FRAGMENT(i)
             }
             ENDCG

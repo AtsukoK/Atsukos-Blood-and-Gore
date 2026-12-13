@@ -139,24 +139,29 @@ namespace Atsuko.Gore
         // the last blow's skin: which triangles each head skin lost (for the flaps)
         static SkinnedMeshRenderer blowSkin; static Mesh blowMesh; static List<int[]> blowBefore;
         static readonly List<Vector3> blowFit = new List<Vector3>(), blowEdge = new List<Vector3>();
+        static HashSet<long> blowGone;   // 1.1.14: the triangles a shader hole hides (the mesh keeps them all), for the flaps
 
         // the head's skins lose the ragged ball (centre: the skin along n through 'aim', radius r); returns the skin point there
         internal static bool BlowSkin(Player p, GoreBody b, Transform head, Vector3 aim, Vector3 n, float r, out Vector3 sp, out int cut)
         {
-            sp = aim; cut = 0; blowSkin = null; blowMesh = null; blowBefore = null; blowFit.Clear(); blowEdge.Clear();
+            sp = aim; cut = 0; blowSkin = null; blowMesh = null; blowBefore = null; blowGone = null; blowFit.Clear(); blowEdge.Clear();
             // the triangles before (to find what went), for the head's own skins only (not gear)
             var before = new Dictionary<SkinnedMeshRenderer, (Mesh m, List<int[]> t, int count)>();
+            // 1.1.14: skins the shader will hole keep their mesh: no copy, the hole is told by the hole count
+            var shaderSkins = new Dictionary<SkinnedMeshRenderer, int>();
             foreach (var s in Skins(p, false))
             {
                 if (s.bounds.SqrDistance(aim) > 0.3f * 0.3f) continue;
+                if (BodyCopy.HolesOn && BodyCopy.WouldSwap(s) && s.sharedMesh != null && s.sharedMesh.isReadable) { shaderSkins[s] = BodyCopy.HolesOf(s); continue; }
                 var m = Own(b, s);
                 if (m == null) continue;
                 var tl = new List<int[]>(); int c = 0;
                 for (int k = 0; k < m.subMeshCount; k++) { var t = m.GetTriangles(k); tl.Add(t); c += t.Length / 3; }
                 before[s] = (m, tl, c);
             }
-            if (before.Count == 0) return false;
+            if (before.Count == 0 && shaderSkins.Count == 0) return false;
             sp = Hole(p, aim, n, head, r, false, 0.014f, 0.1f, true, false);
+            if (shaderSkins.Count > 0) ShaderBlow(aim, n, r, shaderSkins, ref sp, ref cut);
             int most = 0;
             foreach (var kv in before)
             {
@@ -176,9 +181,75 @@ namespace Atsuko.Gore
                         foreach (int vi in t) if (vi < bw.Length && (bw[vi] - sp).sqrMagnitude < reach2) blowEdge.Add(bw[vi]);
                     }
                 }
-                if (gone > most) { most = gone; blowSkin = kv.Key; blowMesh = kv.Value.m; blowBefore = kv.Value.t; }
+                if (gone > most) { most = gone; blowSkin = kv.Key; blowMesh = kv.Value.m; blowBefore = kv.Value.t; blowGone = null; }
             }
             return cut > 0;
+        }
+
+        // 1.1.14: the blow on skins drawn by the own body shader: the mesh stays whole, the hole is a capsule from the aim point in along
+        // -n (BodyCopy.TryHole). What it hides is worked out here the same way, so the bowl (fit + torn edge) and the flaps get what the
+        // mesh cut gave them before. sp: the outermost skin point on the shot line (the mesh cut found it by its surface search).
+        static void ShaderBlow(Vector3 aim, Vector3 n, float r, Dictionary<SkinnedMeshRenderer, int> skins, ref Vector3 sp, ref int cut)
+        {
+            int most = 0; float spOut = float.MinValue; bool spSet = false;
+            Vector3 a = aim, bEnd = aim - n * Mathf.Max(0.03f, r * 0.8f);
+            float hr = r * 0.95f, reach2 = (2.6f * r) * (2.6f * r), line2 = Mathf.Max(r * 0.6f, 0.012f); line2 *= line2;
+            foreach (var kv in skins)
+            {
+                var s = kv.Key;
+                if (BodyCopy.HolesOf(s) <= kv.Value) continue;   // this one got no hole (not reached, or not swapped)
+                var bw = Baked(s);
+                var m = s.sharedMesh;
+                if (bw == null || m == null || bw.Length != m.vertexCount) continue;
+                // which vertices lie inside the hole
+                var inside = new bool[bw.Length];
+                for (int i = 0; i < bw.Length; i++)
+                {
+                    Vector3 v = bw[i];
+                    float t = Mathf.Clamp01(Vector3.Dot(v - a, bEnd - a) / Mathf.Max(1e-6f, (bEnd - a).sqrMagnitude));
+                    inside[i] = (v - (a + (bEnd - a) * t)).sqrMagnitude < hr * hr;
+                    if ((v - aim).sqrMagnitude < reach2 * 4f)
+                    {
+                        Vector3 d = v - aim; float al = Vector3.Dot(d, n);
+                        if ((d - n * al).sqrMagnitude < line2 && al > spOut) { spOut = al; sp = v; spSet = true; }
+                    }
+                }
+                var tl = new List<int[]>(); var goneSet = new HashSet<long>(); int gone = 0;
+                for (int k = 0; k < m.subMeshCount; k++)
+                {
+                    var t = m.GetTriangles(k); tl.Add(t);
+                    for (int i = 0; i + 2 < t.Length; i += 3)
+                    {
+                        int i0 = t[i], i1 = t[i + 1], i2 = t[i + 2];
+                        if (i0 >= bw.Length || i1 >= bw.Length || i2 >= bw.Length) continue;
+                        if (inside[i0] && inside[i1] && inside[i2] || (inside[i0] || inside[i1] || inside[i2]) && InHole((bw[i0] + bw[i1] + bw[i2]) / 3f, a, bEnd, hr))
+                        { goneSet.Add(Key(i0, i1, i2)); gone++; }
+                    }
+                }
+                if (gone == 0) continue;
+                cut += gone;
+                // the torn edge: what is still drawn near the opening
+                for (int i = 0; i < bw.Length; i++)
+                {
+                    if ((bw[i] - aim).sqrMagnitude >= reach2 * 4f) continue;
+                    blowFit.Add(bw[i]);
+                    if (!inside[i]) blowEdge.Add(bw[i]);
+                }
+                if (gone > most) { most = gone; blowSkin = s; blowMesh = m; blowBefore = tl; blowGone = goneSet; }
+            }
+            // fit / edge were gathered round the aim point, the bowl wants them round the skin point: keep the old reach there
+            if (spSet && blowFit.Count > 0)
+            {
+                float rr = (2.6f * r) * (2.6f * r); var sv = sp;
+                blowFit.RemoveAll(w => (w - sv).sqrMagnitude >= rr);
+                blowEdge.RemoveAll(w => (w - sv).sqrMagnitude >= rr);
+            }
+        }
+
+        static bool InHole(Vector3 v, Vector3 a, Vector3 b, float hr)
+        {
+            float t = Mathf.Clamp01(Vector3.Dot(v - a, b - a) / Mathf.Max(1e-6f, (b - a).sqrMagnitude));
+            return (v - (a + (b - a) * t)).sqrMagnitude < hr * hr;
         }
 
         // the torn bowl in the opening, drawn with the solid head's layers (core: world -> the layer field's space)
@@ -306,12 +377,15 @@ namespace Atsuko.Gore
             for (int k = 0; k < m.subMeshCount && k < blowBefore.Count; k++)
             {
                 var after = new HashSet<long>();
-                var at = m.GetTriangles(k);
-                for (int i = 0; i + 2 < at.Length; i += 3) after.Add(Key(at[i], at[i + 1], at[i + 2]));
+                if (blowGone == null)
+                {
+                    var at = m.GetTriangles(k);
+                    for (int i = 0; i + 2 < at.Length; i += 3) after.Add(Key(at[i], at[i + 1], at[i + 2]));
+                }
                 var bf = blowBefore[k];
                 for (int i = 0; i + 2 < bf.Length; i += 3)
                 {
-                    if (after.Contains(Key(bf[i], bf[i + 1], bf[i + 2]))) continue;
+                    if (blowGone != null ? !blowGone.Contains(Key(bf[i], bf[i + 1], bf[i + 2])) : after.Contains(Key(bf[i], bf[i + 1], bf[i + 2]))) continue;
                     if (bf[i] >= bv.Length || bf[i + 1] >= bv.Length || bf[i + 2] >= bv.Length) continue;
                     Vector3 mid = (bv[bf[i]] + bv[bf[i + 1]] + bv[bf[i + 2]]) / 3f;
                     float d = (mid - sp).magnitude;
@@ -322,6 +396,7 @@ namespace Atsuko.Gore
             var mats = s.sharedMaterials;
             var mpb = new MaterialPropertyBlock();
             s.GetPropertyBlock(mpb);
+            BodyCopy.Clean(mpb);   // 1.1.14: the flap is drawn whole (the body's holes would clip it)
             for (int tries = 0; tries < count * 5 && made < count && cand.Count > 6; tries++)
             {
                 var seedT = cand[UnityEngine.Random.Range(0, cand.Count)];
@@ -439,7 +514,7 @@ namespace Atsuko.Gore
                     if (baked) OwnedMesh.Own(c, mesh);   // 1.0.79: the baked copy is ours, freed with it (a plain gear mesh is the game's)
                     var mr = c.AddComponent<MeshRenderer>();
                     mr.sharedMaterials = r.sharedMaterials;
-                    r.GetPropertyBlock(mpb); if (!mpb.isEmpty) mr.SetPropertyBlock(mpb);
+                    r.GetPropertyBlock(mpb); BodyCopy.Clean(mpb); if (!mpb.isEmpty) mr.SetPropertyBlock(mpb);
                     var mb = mesh.bounds;
                     for (int k = 0; k < 8; k++)
                     {

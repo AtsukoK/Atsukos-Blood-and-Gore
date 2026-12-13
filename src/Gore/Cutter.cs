@@ -207,6 +207,7 @@ namespace Atsuko.Gore
                     if (s == null || s.sharedMesh == null || !Shown(s) || LaterLod(s)) continue;
                     if (b != null && b.Copies.ContainsKey(s)) continue;
                     if ((Flags(s) & 4) != 0) continue;
+                    if (BodyCopy.HolesOn && BodyCopy.WouldSwap(s)) continue;   // 1.1.14: holed and cut by the shader, no copy needed
                     want = s; break;
                 }
                 if (want == null) continue;
@@ -801,8 +802,51 @@ namespace Atsuko.Gore
             // their renderers enabled, so they counted as shown) were baked, copied and even given their own piece mesh on the falling
             // limb in the hit frame. Now they are cut in the next frames, one per step, along the same ragged line held on the cut bone.
             var hiddenLater = new List<SkinnedMeshRenderer>();
+            // 1.1.14: renderers drawn by the own body copy are cut by the shader: no mesh copy, no rewrite, no piece mesh worked out (the
+            // piece is a bake of the renderer that draws only the limb side); hidden levels just get the same cut
+            var shaderWork = new List<(SkinnedMeshRenderer s, Mesh bake, Vector3[] wv, bool[] sub, bool[] far, float[] on)>();
+            var shaderQuiet = new List<SkinnedMeshRenderer>();
+            var rootT = ((Component)p).transform;
             foreach (var s in skinsAll)
             {
+                if (BodyCopy.CanCut(s))
+                {
+                    var sbones = s.bones;
+                    if (sbones == null) continue;
+                    var sIn = new bool[sbones.Length]; bool sAny = false;
+                    for (int i = 0; i < sbones.Length; i++) if (sbones[i] != null && below.Contains(sbones[i])) { sIn[i] = true; sAny = true; }
+                    if (!sAny) continue;
+                    if (!Shown(s) || LaterLod(s)) { shaderQuiet.Add(s); continue; }
+                    var sm = s.sharedMesh; var sbw = sm.boneWeights;
+                    if (sbw == null || sbw.Length != sm.vertexCount) continue;
+                    bool[] sFarB = null;
+                    if (farSet != null) { sFarB = new bool[sbones.Length]; for (int i = 0; i < sbones.Length; i++) if (sbones[i] != null && farSet.Contains(sbones[i])) sFarB[i] = true; }
+                    var sOn = new float[sbw.Length]; var sSub = new bool[sbw.Length]; var sFar = sFarB != null ? new bool[sbw.Length] : null; int sN = 0;
+                    for (int i = 0; i < sbw.Length; i++)
+                    {
+                        var w = sbw[i];
+                        float on = (sIn[w.boneIndex0] ? w.weight0 : 0) + (sIn[w.boneIndex1] ? w.weight1 : 0) + (sIn[w.boneIndex2] ? w.weight2 : 0) + (sIn[w.boneIndex3] ? w.weight3 : 0);
+                        sOn[i] = on;
+                        if (on > 0.5f) { sSub[i] = true; sN++; }
+                        if (sFar != null) sFar[i] = ((sFarB[w.boneIndex0] ? w.weight0 : 0) + (sFarB[w.boneIndex1] ? w.weight1 : 0) + (sFarB[w.boneIndex2] ? w.weight2 : 0) + (sFarB[w.boneIndex3] ? w.weight3 : 0)) > 0.5f;
+                    }
+                    if (sN == 0) continue;
+                    var bk = new Mesh { name = s.name + " (gore shader piece)" };
+                    s.BakeMesh(bk, true);
+                    var lvv = bk.vertices;
+                    if (lvv.Length != sbw.Length) { UnityEngine.Object.Destroy(bk); continue; }
+                    Vector3 tp = s.transform.position; Quaternion tr = s.transform.rotation;
+                    var swv = new Vector3[lvv.Length];
+                    for (int i = 0; i < lvv.Length; i++)
+                    {
+                        swv[i] = tp + tr * lvv[i];
+                        if (!sSub[i]) continue;
+                        Vector3 d = swv[i] - C; float al = Vector3.Dot(d, ax);
+                        if (al > -0.025f && al < 0.025f) { rs += (d - ax * al).magnitude; rn++; }
+                    }
+                    shaderWork.Add((s, bk, swv, sSub, sFar, sOn));
+                    continue;
+                }
                 if (!Shown(s) || LaterLod(s)) { hiddenLater.Add(s); continue; }
                 var m = Own(b, s);
                 if (m == null) continue;
@@ -907,6 +951,45 @@ namespace Atsuko.Gore
                 int gone = GoreMesh.Drop(w.m, limb, false);
                 report.Add($"{w.s.name} {gone}{(w.shown ? "" : " (hidden lod)")}");
             }
+            // 1.1.14: the shader-cut renderers (the ragged line is BodyCopy.Rag, the same as in the shader, so the stump cap meets the edge)
+            foreach (var w in shaderWork)
+            {
+                int nl = 0;
+                for (int i = 0; i < w.wv.Length; i++)
+                {
+                    if (!w.sub[i]) continue;
+                    Vector3 d = w.wv[i] - C;
+                    float al = Vector3.Dot(d, ax), rg = head ? -9f : BodyCopy.Rag(d, ax, e1, r0, seed);
+                    bool lim = head || (w.far != null && w.far[i]) || al > rg;
+                    if (lim)
+                    {
+                        nl++;
+                        if (!discard) { var lp = inv.MultiplyPoint3x4(w.wv[i]); if (!hasBounds) { bounds = new Bounds(lp, Vector3.zero); hasBounds = true; } else bounds.Encapsulate(lp); }
+                    }
+                    // the torn edge ring for the stump cap: a head by its blend of weights at the neck, a limb by the line
+                    if (head) { if (w.on[i] < 0.8f) stumpEdge.Add(w.wv[i]); }
+                    else if (w.far == null || !w.far[i]) { float dd = al - rg; if (dd > -0.015f && dd < 0.015f) (dd > 0f ? pieceEdge : stumpEdge).Add(w.wv[i]); }
+                }
+                if (nl == 0) { UnityEngine.Object.Destroy(w.bake); continue; }
+                if (discard) hasBounds = true;
+                BodyCopy.AddCut(w.s, rootT, cut, below, C, ax, e1, r0, seed, head);
+                if (!discard)
+                {
+                    var child = new GameObject(w.s.name + " (gore shader piece)");
+                    child.transform.SetPositionAndRotation(w.s.transform.position, w.s.transform.rotation);
+                    child.transform.SetParent(piece.transform, true);
+                    child.AddComponent<MeshFilter>().sharedMesh = w.bake;
+                    OwnedMesh.Own(child, w.bake);
+                    var pr = child.AddComponent<MeshRenderer>();
+                    pr.sharedMaterials = w.s.sharedMaterials;
+                    pr.shadowCastingMode = w.s.shadowCastingMode;
+                    BodyCopy.AddPiece(pr, w.s, rootT, below, C, ax, e1, r0, seed);
+                }
+                else UnityEngine.Object.Destroy(w.bake);
+                report.Add($"{w.s.name} shader cut");
+            }
+            foreach (var qs in shaderQuiet) BodyCopy.AddCut(qs, rootT, cut, below, C, ax, e1, r0, seed, head);
+            if (shaderQuiet.Count > 0) report.Add($"{shaderQuiet.Count} hidden lod(s) shader cut");
             if (!hasBounds) { UnityEngine.Object.Destroy(piece); Plugin.Detail($"[Gore] cut at {cut.name}: no skin there [{string.Join(", ", report)}]"); return false; }
             b.Cut.Add(cut);
             msPiece = swSever.Elapsed.TotalMilliseconds - msSkins;
