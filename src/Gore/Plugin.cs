@@ -41,6 +41,7 @@ namespace Atsuko.Gore
         internal static ConfigEntry<bool> GearThrough;
         internal static ConfigEntry<bool> GearLater, GearThread, SkinThread;
         internal static ConfigEntry<float> PrepareRange;
+        internal static ConfigEntry<bool> ReadAhead;   // perf branch
         internal static ConfigEntry<bool> KeepCutData;
         internal static ConfigEntry<float> GearReach;
         internal static ConfigEntry<bool> FromShots, Dismember, SolidHead, HoleRim, InsidePaint, InsidesWhole, MoreGuts, RibMeat, CleanCuts, HeadFull, SyncGore, HelmetShootOff, HalfOn, HalfRagdoll, UpperOn, DeadBlasts, LimbInsides, LimbGashes, BlastOpens, BlastGibs, HeadPop, CutThrough;
@@ -172,6 +173,7 @@ namespace Atsuko.Gore
             GearThread = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Cut gear on a background thread"), "Cut gear on a background thread", true, "1.0.92 (log: refining + cutting were 77% of all cutting time): the gear holes made in the next frames are worked out on another CPU core and written when done (1-2 frames later), so heavy vests and rigs no longer stall the game. Needs Cut gear in the next frames. Off = as in 1.0.91.");
             SkinThread = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Cut skin on a background thread"), "Cut skin on a background thread", true, "1.0.93 (log: skin and clothes holes up to 76 ms, mostly the edge refining): the holes in skin and clothes are worked out on another CPU core and written 1-2 frames after the hit; blood and hit reactions stay at once, the flesh under the hole shows when the hole does. Off = as in 1.0.92.");
             PrepareRange = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Prepare bodies nearer than (m)"), "Prepare bodies nearer than (m)", 40f, new ConfigDescription("1.0.91 (log: the first hit on a body was 40-57 ms, later ones 6-8 ms): the meshes of bots this near are copied ahead, one per frame while nothing else gore is waiting, so the first hit does not have to. A body that goes 20 m further away uncut gets the game's meshes back. 0 = off (copied on the first hit, as before).", new AcceptableValueRange<float>(0f, 100f)));
+            ReadAhead = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Read body meshes ahead"), "Read body meshes ahead", true, "Perf: a body mesh copied ahead also has its data read ahead (one a step), so its first wound writes faster on the main thread (log: first writes up to 7 ms, later ones 1.4-2.8). The new vertices of a background cut are blended on the background thread too. Off = only the copy is made ahead, as before.");
             KeepCutData = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Keep cut mesh data"), "Keep cut mesh data", true, "1.0.91: after a cut, the mesh's vertex data is kept (the last 32 meshes), so the next hit on it does not read the whole mesh back out of the game. Off = read every time, as before.");
             KeepCutData.SettingChanged += (a, b) => GoreMesh.KeepData = KeepCutData.Value;
             GoreMesh.KeepData = KeepCutData.Value;

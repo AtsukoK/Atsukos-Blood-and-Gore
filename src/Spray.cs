@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using Unity.Collections;
+using Unity.Jobs;
 using UnityEngine;
 
 namespace Atsuko.BloodFlow
@@ -1288,13 +1290,25 @@ namespace Atsuko.BloodFlow
 
         static void FlyOne(Flight f)
         {
+            // perf branch: queued for this frame's ray batch (worker threads); read back in LateUpdate, same frame
+            if (!flyResolving && !flyPending && !flyBroken && Plugin.BatchFlights.Value && flyCmdList.Count < FlyCmdMax) { QueueFly(f); return; }
+            FlyFrom(f, f.P, f.V, 0f, 0);
+        }
+
+        static void FlySteps(out float dt, out int steps)
+        {
             bool light = Plugin.LightMode.Value;
-            float dt = light ? 0.08f : 0.05f;     // 0.14.16 light: coarser steps, the same 1.5 s
-            int steps = light ? 19 : 30;
-            Vector3 g = Physics.gravity, p = f.P, v = f.V;
-            float t = 0f;
+            dt = light ? 0.08f : 0.05f;     // 0.14.16 light: coarser steps, the same 1.5 s
+            steps = light ? 19 : 30;        // 0.14.7: 30 steps = 1.5 s (was 18: fountain drops from head height took ~1 s and some never landed)
+        }
+
+        // the flight traced from step k0 on (p, v, t at the start of that step); one ray a step, on the main thread
+        static void FlyFrom(Flight f, Vector3 p, Vector3 v, float t, int k0)
+        {
+            FlySteps(out float dt, out int steps);
+            Vector3 g = Physics.gravity;
             int layers = mask | bodyMask;
-            for (int k = 0; k < steps; k++)     // 0.14.7: 30 steps = 1.5 s (was 18: fountain drops from head height took ~1 s and some never landed)
+            for (int k = k0; k < steps; k++)
             {
                 Vector3 np = p + v * dt + 0.5f * dt * dt * g;
                 Vector3 seg = np - p;
@@ -1303,16 +1317,130 @@ namespace Atsuko.BloodFlow
                 if (len > 1e-4f && Physics.Raycast(p, seg / len, out var h, len, layers, QueryTriggerInteraction.Ignore))
                 {
                     if (f.Ign != null && h.collider.transform.IsChildOf(f.Ign)) { p = h.point + seg / len * 0.02f; v += g * dt; t += dt; continue; }
-                    float at = f.T0 + t + dt * h.distance / len;
-                    landings.Add(new Landing { Head = f.Head, Keep = f.Keep, At = at, P = h.point, N = h.normal, Dir = v.normalized, Size = f.Size, Kind = f.Kind, Hit = h.collider, Travel = (h.point - f.Origin).magnitude, Speed = v.magnitude, Main = f.Main, Big = f.Big, Drips = f.Drips, G = f.G, Burst = f.Burst, From = f.Origin });
-                    Show(f, at);
-                    if (TestRoom.Recording && TestRoom.In(f.Origin)) TestRoom.Flew(f.P, f.V, at - f.T0, f.Origin, f.Kind == KStream ? "Gush" : SrcOf(f.Burst), MarkOf(f), true);   // 1.2.1
+                    Landed(f, h, v, t, dt, len);
                     return;
                 }
                 p = np; v += g * dt; t += dt;
             }
+            Flown(f, t);
+        }
+
+        static void Landed(in Flight f, RaycastHit h, Vector3 v, float t, float dt, float len)
+        {
+            float at = f.T0 + t + dt * h.distance / len;
+            landings.Add(new Landing { Head = f.Head, Keep = f.Keep, At = at, P = h.point, N = h.normal, Dir = v.normalized, Size = f.Size, Kind = f.Kind, Hit = h.collider, Travel = (h.point - f.Origin).magnitude, Speed = v.magnitude, Main = f.Main, Big = f.Big, Drips = f.Drips, G = f.G, Burst = f.Burst, From = f.Origin });
+            Show(f, at);
+            if (TestRoom.Recording && TestRoom.In(f.Origin)) TestRoom.Flew(f.P, f.V, at - f.T0, f.Origin, f.Kind == KStream ? "Gush" : SrcOf(f.Burst), MarkOf(f), true);   // 1.2.1
+        }
+
+        static void Flown(in Flight f, float t)
+        {
             Show(f, f.T0 + t);
             if (TestRoom.Recording && TestRoom.In(f.Origin)) TestRoom.Flew(f.P, f.V, t, f.Origin, f.Kind == KStream ? "Gush" : SrcOf(f.Burst), MarkOf(f), false);
+        }
+
+        // perf branch (log: spray + landings up to 3.9 ms a frame, up to 30 rays a drop, all on the main thread): every step of every
+        // flight due this frame goes into one RaycastCommand batch (the path without a hit is known ahead: plain falling), sent at the
+        // end of Spray.Tick and read in LateUpdate. The first hit of each flight lands it, exactly as the step-by-step trace did; a
+        // hit on the drop's own body (Ign) carries on step by step from there, as before.
+        struct FlyAsk { public Flight F; public int Start, Steps; public float Dt; }
+        static readonly List<FlyAsk> flyAsks = new List<FlyAsk>();
+        static readonly List<RaycastCommand> flyCmdList = new List<RaycastCommand>();
+        static NativeArray<RaycastCommand> flyCmds;
+        static NativeArray<RaycastHit> flyHits;
+        static JobHandle flyHandle;
+        static bool flyPending, flyBroken, flyResolving;
+        const int FlyCmdMax = 12000;
+        internal static int FlightsBatched, BatchRays, BatchesSent;
+
+        static void QueueFly(Flight f)
+        {
+            FlySteps(out float dt, out int steps);
+            Vector3 g = Physics.gravity, p = f.P, v = f.V;
+            var qp = new QueryParameters(mask | bodyMask, false, QueryTriggerInteraction.Ignore, Physics.queriesHitBackfaces);
+            int start = flyCmdList.Count;
+            for (int k = 0; k < steps; k++)
+            {
+                Vector3 np = p + v * dt + 0.5f * dt * dt * g;
+                Vector3 seg = np - p;
+                float len = seg.magnitude;
+                flyCmdList.Add(len > 1e-4f ? new RaycastCommand(p, seg / len, qp, len) : new RaycastCommand(p, Vector3.down, qp, 0f));
+                p = np; v += g * dt;
+            }
+            flyAsks.Add(new FlyAsk { F = f, Start = start, Steps = steps, Dt = dt });
+            FlightsBatched++;
+        }
+
+        // end of Tick: the batch goes to the worker threads
+        static void FlySend()
+        {
+            if (flyPending || flyAsks.Count == 0) return;
+            try
+            {
+                int n = flyCmdList.Count;
+                flyCmds = new NativeArray<RaycastCommand>(n, Allocator.TempJob);
+                flyHits = new NativeArray<RaycastHit>(n, Allocator.TempJob);
+                for (int i = 0; i < n; i++) flyCmds[i] = flyCmdList[i];
+                flyHandle = RaycastCommand.ScheduleBatch(flyCmds, flyHits, 32, 1, default);
+                JobHandle.ScheduleBatchedJobs();
+                flyPending = true;
+                BatchRays += n; BatchesSent++;
+            }
+            catch (System.Exception e)
+            {
+                flyBroken = true;
+                Plugin.Log.LogWarning("[BloodFlow] drop ray batch not usable, back to single rays: " + e.Message);
+                if (flyCmds.IsCreated) flyCmds.Dispose();
+                if (flyHits.IsCreated) flyHits.Dispose();
+                var left = new List<FlyAsk>(flyAsks); flyAsks.Clear(); flyCmdList.Clear();
+                flyResolving = true;
+                try { foreach (var a in left) FlyFrom(a.F, a.F.P, a.F.V, 0f, 0); } finally { flyResolving = false; }
+            }
+        }
+
+        // LateUpdate (and the start of the next Tick, if LateUpdate was missed): the batch read, flights landed
+        internal static void Late()
+        {
+            if (!flyPending) return;
+            flyPending = false;
+            flyResolving = true;
+            try
+            {
+                flyHandle.Complete();
+                Vector3 g = Physics.gravity;
+                foreach (var a in flyAsks)
+                {
+                    try
+                    {
+                        var f = a.F; float dt = a.Dt;
+                        Vector3 p = f.P, v = f.V; float t = 0f; bool done = false;
+                        for (int k = 0; k < a.Steps; k++)
+                        {
+                            Vector3 np = p + v * dt + 0.5f * dt * dt * g;
+                            Vector3 seg = np - p;
+                            float len = seg.magnitude;
+                            Raycasts++;
+                            var h = flyHits[a.Start + k];
+                            if (len > 1e-4f && h.colliderInstanceID != 0 && h.collider != null)
+                            {
+                                if (f.Ign != null && h.collider.transform.IsChildOf(f.Ign)) FlyFrom(f, h.point + seg / len * 0.02f, v + g * dt, t + dt, k + 1);
+                                else Landed(f, h, v, t, dt, len);
+                                done = true; break;
+                            }
+                            p = np; v += g * dt; t += dt;
+                        }
+                        if (!done) Flown(f, t);
+                    }
+                    catch (System.Exception e) { Blood.Fault("drop ray batch", e); }
+                }
+            }
+            finally
+            {
+                if (flyCmds.IsCreated) flyCmds.Dispose();
+                if (flyHits.IsCreated) flyHits.Dispose();
+                flyAsks.Clear(); flyCmdList.Clear();
+                flyResolving = false;
+            }
         }
 
         // 1.2.1 test range lines: what a flight leaves where it lands
@@ -1966,6 +2094,7 @@ namespace Atsuko.BloodFlow
 
         internal static void Tick(Vector3 cam)
         {
+            if (flyPending) Late();   // perf branch: last frame's batch was not read (no LateUpdate): read it now
             camNow = cam;
             bool light = Plugin.LightMode.Value;
             float now = Time.time, max2 = Plugin.MaxDistance.Value * Plugin.MaxDistance.Value;
@@ -2017,8 +2146,9 @@ namespace Atsuko.BloodFlow
                 nextPools = now + 0.07f;
                 for (int i = pools.Count - 1; i >= 0; i--) if (!UpdatePool(pools[i], now)) pools.RemoveAt(i);
             }
+            FlySend();   // perf branch
         }
 
-        internal static string Summary() => $"sprays {Bursts}, edge drips {DripsStarted} ({EdgesFound} edges, side runs at {EdgeRuns}, edge curtains {Curtains}, {drippers.Count} dripping), stains {Stains}, spatters {Spatters}, drops {Drops}, runs {RunsMade} ({ShortRunsMade} short, {runs.Count} running), leftover stains {World.LeftoversMade}, smears {Smears}, pool arms {Fingers} (stopped uphill {ArmsStoppedUphill}), slopes measured {SlopesMeasured} (corrected {SlopesCorrected}), pools growing {pools.Count}, raycasts {Raycasts}, head fountains {Fountains}, head sprays {HeadSprays}, splash satellites {Satellites}, big floor splats {BigSplats} (under hits {UnderDrops}, open floor behind {OpenSplats}, head straight drops {BigDrops}, hit a wall first {WallBlobs}), lower wall sprays {LowerSprays}, head hit floor {HeadFloors}, strands {StrandsMade}, splash pools {SplashPoolsMade} (drops taken in {Absorbed}), spread to next frame {Spread}, held for the killing blow {KillWaits}";
+        internal static string Summary() => $"sprays {Bursts}, edge drips {DripsStarted} ({EdgesFound} edges, side runs at {EdgeRuns}, edge curtains {Curtains}, {drippers.Count} dripping), stains {Stains}, spatters {Spatters}, drops {Drops}, runs {RunsMade} ({ShortRunsMade} short, {runs.Count} running), leftover stains {World.LeftoversMade}, smears {Smears}, pool arms {Fingers} (stopped uphill {ArmsStoppedUphill}), slopes measured {SlopesMeasured} (corrected {SlopesCorrected}), pools growing {pools.Count}, raycasts {Raycasts}, head fountains {Fountains}, head sprays {HeadSprays}, splash satellites {Satellites}, big floor splats {BigSplats} (under hits {UnderDrops}, open floor behind {OpenSplats}, head straight drops {BigDrops}, hit a wall first {WallBlobs}), lower wall sprays {LowerSprays}, head hit floor {HeadFloors}, strands {StrandsMade}, splash pools {SplashPoolsMade} (drops taken in {Absorbed}), spread to next frame {Spread}, drops traced in batches {FlightsBatched} ({BatchesSent} batches, {BatchRays} rays){(flyBroken ? " BATCH OFF (error)" : "")}, held for the killing blow {KillWaits}";
     }
 }

@@ -169,6 +169,17 @@ namespace Atsuko.Gore
             float range = Plugin.PrepareRange.Value;
             if (range <= 0f || VcLink.Busy || Time.time < nextPrep) return;
             nextPrep = Time.time + 0.1f;
+            // perf branch: a mesh copied ahead gets its channels read ahead too, one a step (its first hole then writes from the kept
+            // copy: log of 1.1.20 had first writes up to 6.9 ms on the main thread, kept ones 1.4-2.8)
+            while (preloadQ.Count > 0)
+            {
+                var (pb, pm) = preloadQ.Dequeue();
+                if (pm == null || pb == null || pb.sharedMesh != pm) continue;
+                var pw = System.Diagnostics.Stopwatch.StartNew();
+                bool did;
+                try { did = GoreMesh.Preload(pm); } catch (Exception ex) { Plugin.Log.LogWarning("[Gore] read ahead: " + ex.Message); did = false; }
+                if (did) { Preloaded++; double pms = pw.Elapsed.TotalMilliseconds; if (pms >= 3.0 && prepLogged++ < 80) Plugin.Detail($"[Gore] read {pb.name} ahead: {pms:0.0} ms ({pm.vertexCount} vertices)"); return; }
+            }
             var gw = Comfort.Common.Singleton<GameWorld>.Instance;
             var eye = Eye();
             if (gw == null || eye == null || gw.AllAlivePlayersList == null) return;
@@ -215,11 +226,15 @@ namespace Atsuko.Gore
             }
             if (best == null) return;
             var w = System.Diagnostics.Stopwatch.StartNew();
-            try { Own(Get(best), bs, true); } catch (Exception ex) { Plugin.Log.LogWarning("[Gore] prepare: " + ex.Message); return; }
+            Mesh own;
+            try { own = Own(Get(best), bs, true); } catch (Exception ex) { Plugin.Log.LogWarning("[Gore] prepare: " + ex.Message); return; }
+            if (own != null && Plugin.ReadAhead.Value) preloadQ.Enqueue((bs, own));
             double ms = w.Elapsed.TotalMilliseconds;
             if (ms >= 3.0 && prepLogged++ < 80) Plugin.Detail($"[Gore] prepared {bs.name} on {best.Profile?.Nickname} ahead: {ms:0.0} ms ({bs.sharedMesh.vertexCount} vertices)");
         }
         static int prepLogged, splitLogged, slowLogged;
+        static readonly Queue<(SkinnedMeshRenderer, Mesh)> preloadQ = new Queue<(SkinnedMeshRenderer, Mesh)>();
+        internal static int Preloaded;
 
         // 1.0.16 (user idea): the body seen from inside (through a hole) was see-through: the body's mesh is drawn again with only
         // its back faces, as flesh. Shares the cut mesh (so it has the same holes), follows the body's own shown / hidden state.
@@ -519,8 +534,8 @@ namespace Atsuko.Gore
                             bool gc = GC.CollectionCount(0) != gc0;
                             string split = $"(main {mainA + mainB:0.0} ms: bake {c1 - c0:0.0}, find {c2 - c1:0.0}, copy {c3 - c2:0.0}, start {j.MsBegin:0.0}, " +
                                 $"write {j.MsWrite:0.0}{(GoreMesh.CacheHits > hits0 ? " kept" : "")}, rebind {mainB - j.MsWrite:0.0}{(gc ? ", memory cleanup ran" : "")}; " +
-                                $"background refine {j.MsRefine:0.0}, clip {j.MsClip:0.0}; {ThreadCuts.FramesOf(j)} frame(s) later; {vc0} v)";
-                            ThreadCuts.Note(!shown ? 2 : gear ? 0 : 1, mainA + mainB, j.MsRefine + j.MsClip, $"{s.name} {split}");
+                                $"background refine {j.MsRefine:0.0}, clip {j.MsClip:0.0}, blend {j.MsPrep:0.0}; {ThreadCuts.FramesOf(j)} frame(s) later; {vc0} v)";
+                            ThreadCuts.Note(!shown ? 2 : gear ? 0 : 1, mainA + mainB, j.MsRefine + j.MsClip + j.MsPrep, $"{s.name} {split}");
                             // 1.0.93: every cut slow on the main thread is logged (no 300 cap for those); quick ones only the first 300
                             bool slow = mainA + mainB >= 6.0;
                             if ((slow && slowLogged++ < 3000) || (!slow && mainA + mainB + j.MsRefine + j.MsClip >= 3.0 && splitLogged++ < 300))
@@ -764,6 +779,7 @@ namespace Atsuko.Gore
             // face, no physics); a head cut also skips baking the hidden lods (every vertex weighted to the head goes, no positions needed)
             if (Plugin.Flesh == null) { Plugin.Log.LogWarning("[Gore] no flesh shader: no cuts"); return false; }
             var swSever = System.Diagnostics.Stopwatch.StartNew(); double msSkins = 0, msPiece = 0;
+            int gcSever = GC.CollectionCount(0);   // perf branch: was a memory cleanup inside the cut's time?
             var cut = forceCut ?? CutBone(hit);   // 1.0.39: forceCut = the spine (cut in half)
             if (cut == null) { Plugin.Detail($"[Gore] cut: '{hit.name}' is not on a limb or the head"); return false; }
             // 1.1.1: never on someone still alive (safety net for every caller)
@@ -1095,7 +1111,7 @@ namespace Atsuko.Gore
             if (p.IsAI) foreach (var c in cut.GetComponentsInChildren<Collider>(true))
                 if (c.enabled && (head || !IsPartOf(c.transform, cut) || Vector3.Dot(c.bounds.center - C, ax) > 0f)) { c.enabled = false; off++; }
             double msAll = swSever.Elapsed.TotalMilliseconds;
-            Plugin.Detail($"[Gore] cut {p.Profile?.Nickname} at {cut.name} {tpos * 100f:0}% along (hit {hit.name}), limb radius {rad:0.000}, edges {stumpEdge.Count}/{pieceEdge.Count}, colliders off {off}, moved to the piece {moved}, triangles out per skin [{string.Join(", ", report)}], {hiddenLater.Count} hidden lod(s) later, took {msAll:0.0} ms (skins {msSkins:0.0}, piece {msPiece:0.0}, rest {msAll - msSkins - msPiece:0.0})");
+            Plugin.Detail($"[Gore] cut {p.Profile?.Nickname} at {cut.name} {tpos * 100f:0}% along (hit {hit.name}), limb radius {rad:0.000}, edges {stumpEdge.Count}/{pieceEdge.Count}, colliders off {off}, moved to the piece {moved}, triangles out per skin [{string.Join(", ", report)}], {hiddenLater.Count} hidden lod(s) later, took {msAll:0.0} ms (skins {msSkins:0.0}, piece {msPiece:0.0}, rest {msAll - msSkins - msPiece:0.0}{(GC.CollectionCount(0) != gcSever ? ", memory cleanup ran" : "")})");
             return true;
         }
 

@@ -67,7 +67,7 @@ namespace Atsuko.Gore
         // 1.0.91: every vertex channel of a cut mesh, kept after its write, so the next cut on it appends to these instead of reading
         // the whole mesh back out of Unity. Dropped when the vertex count no longer matches (something else changed the mesh) or by Forget.
         public static bool KeepData = true;
-        sealed class Chan
+        internal sealed class Chan
         {
             public int N;
             public List<Vector3> pos, nrm; public List<Vector4> tan; public List<Color> col;
@@ -165,6 +165,8 @@ namespace Atsuko.Gore
             public System.Func<Vector3, float> Band, Sd; public float MaxEdge, Reach; public Vector3 Near; public bool NoRefine;
             public int Changed, Frame; public double MsBegin, MsRefine, MsClip, MsWrite;
             public System.Exception Error;
+            // perf branch: the mesh's kept channels taken at Begin (null = none kept); the new vertices are blended on the thread (Pr)
+            internal Chan C; internal Prep Pr; public double MsPrep; public bool Kept => C != null;
             volatile bool done; public bool Done => done; internal void MarkDone() { done = true; }
         }
 
@@ -200,6 +202,9 @@ namespace Atsuko.Gore
             var j = new CutJob { Mesh = mesh, N0 = n0, Tris = new List<int>[subs], IndexCounts = new int[subs], P = new List<Vector3>(wv),
                 NewFrom = new List<(int a, int b, float t)>(), Band = band, MaxEdge = maxEdge, Sd = sd, Reach = reach, Near = near, NoRefine = NoRefine };
             for (int s = 0; s < subs; s++) { j.Tris[s] = new List<int>(mesh.GetTriangles(s)); j.IndexCounts[s] = j.Tris[s].Count; }
+            // perf branch: the kept channels go with the job (out of the cache while it runs: a cut on the main thread meanwhile reads
+            // the mesh afresh, and this job then sees the mesh changed and is dropped)
+            if (KeepData && chans.TryGetValue(mesh, out var kc) && kc.N == n0) { j.C = kc; chans.Remove(mesh); chanOrder.Remove(mesh); }
             j.MsBegin = Clock.Elapsed.TotalMilliseconds - t0;
             return j;
         }
@@ -214,6 +219,12 @@ namespace Atsuko.Gore
                 j.MsRefine = w.Elapsed.TotalMilliseconds;
                 j.Changed = ClipCore(j.P, j.Tris, j.NewFrom, j.Sd, j.Reach, j.Near);
                 j.MsClip = w.Elapsed.TotalMilliseconds - j.MsRefine;
+                // perf branch: new vertices blended here too (plain lists), so End only hands the result to Unity
+                if (j.C != null && j.Changed > 0 && j.NewFrom.Count > 0)
+                {
+                    j.Pr = Blend(j.C, j.N0, j.NewFrom);
+                    j.MsPrep = w.Elapsed.TotalMilliseconds - j.MsRefine - j.MsClip;
+                }
             }
             catch (System.Exception e) { j.Error = e; j.Changed = 0; }
             finally { j.MarkDone(); }
@@ -222,14 +233,18 @@ namespace Atsuko.Gore
         // main thread. Returns the triangles cut, 0 = nothing cut, -1 = the mesh changed meanwhile (nothing written: cut it again)
         public static int End(CutJob j)
         {
-            if (j.Error != null || j.Changed == 0) return 0;
             var mesh = j.Mesh;
+            // perf branch: kept channels not blended into (nothing cut, or no new vertices) go back to the cache when the mesh is unchanged
+            bool same = mesh != null && mesh.vertexCount == j.N0 && mesh.subMeshCount == j.IndexCounts.Length;
+            if (same) for (int s = 0; s < j.IndexCounts.Length; s++) if (mesh.GetIndexCount(s) != (uint)j.IndexCounts[s]) { same = false; break; }
+            void GiveBack() { if (j.C != null && j.Pr == null && j.Error == null && same && j.C.N == j.N0 && !chans.ContainsKey(mesh)) Keep(mesh, j.C); j.C = null; }
+            if (j.Error != null || j.Changed == 0) { GiveBack(); return 0; }
             if (mesh == null) return 0;
-            if (mesh.vertexCount != j.N0 || mesh.subMeshCount != j.IndexCounts.Length) return -1;
-            for (int s = 0; s < j.IndexCounts.Length; s++) if (mesh.GetIndexCount(s) != (uint)j.IndexCounts[s]) return -1;
+            if (!same) { j.C = null; return -1; }
             double t0 = Clock.Elapsed.TotalMilliseconds;
-            if (j.NewFrom.Count == 0) { for (int s = 0; s < j.Tris.Length; s++) mesh.SetTriangles(j.Tris[s], s, false); }
-            else Write(mesh, j.N0, j.NewFrom, j.Tris);
+            if (j.NewFrom.Count == 0) { for (int s = 0; s < j.Tris.Length; s++) mesh.SetTriangles(j.Tris[s], s, false); GiveBack(); }
+            else if (j.Pr != null) { chans.Remove(mesh); chanOrder.Remove(mesh); CacheHits++; Upload(mesh, j.C, j.Pr, j.Tris); j.C = null; j.Pr = null; }
+            else { j.C = null; Write(mesh, j.N0, j.NewFrom, j.Tris); }
             j.MsWrite = Clock.Elapsed.TotalMilliseconds - t0;
             return j.Changed;
         }
@@ -318,11 +333,25 @@ namespace Atsuko.Gore
             if (KeepData && chans.TryGetValue(mesh, out var kept) && kept.N == n0) { c = kept; CacheHits++; }
             chans.Remove(mesh); chanOrder.Remove(mesh);   // taken out while being changed: a throw below leaves nothing half-done kept
             if (c == null) c = Read(mesh, n0, nn);
+            Upload(mesh, c, Blend(c, n0, newFrom), outTris);
+        }
+
+        // perf branch: what Write hands to Unity, made from plain lists only (any thread). The kept lists grow by the new vertices.
+        internal sealed class Prep
+        {
+            public int Nn;
+            public List<Vector2>[] Uv2 = new List<Vector2>[8]; public List<Vector3>[] Uv3 = new List<Vector3>[8];
+            public byte[] Cnt; public BoneWeight1[] Ws;
+            public List<(float w, Vector3[] dv, Vector3[] dn, Vector3[] dt)>[] BsOut;
+        }
+
+        static Prep Blend(Chan c, int n0, List<(int a, int b, float t)> newFrom)
+        {
+            int nn = n0 + newFrom.Count;
             var pos = c.pos; var nrm = c.nrm; var tan = c.tan; var col = c.col; var uvs = c.uvs; var dims = c.dims;
             bool hasN = c.hasN, hasT = c.hasT, hasC = c.hasC, hasW = c.hasW; int maxB = c.maxB;
             var cntL = c.cnt; var allL = c.all; var stL = c.st;
-            var layout = c.layout; var bind = c.bind;
-            int bsc = c.bsNames.Length; var bsNames = c.bsNames; var bsFrames = c.bsFrames;
+            int bsc = c.bsNames.Length; var bsFrames = c.bsFrames;
             foreach (var e in newFrom)
             {
                 int a = e.a, b = e.b; float t = e.t;
@@ -333,6 +362,7 @@ namespace Atsuko.Gore
                 for (int ch = 0; ch < 8; ch++) if (uvs[ch] != null) uvs[ch].Add(Vector4.Lerp(uvs[ch][a], uvs[ch][b], t));
                 if (hasW) BlendInto(allL, stL, cntL, a, b, t, maxB);
             }
+            var pr = new Prep { Nn = nn };
             var bsOut = new List<(float w, Vector3[] dv, Vector3[] dn, Vector3[] dt)>[bsc];
             for (int k = 0; k < bsc; k++)
             {
@@ -351,32 +381,45 @@ namespace Atsuko.Gore
                     bsOut[k].Add((fr.w, dv, dn, dt));
                 }
             }
-
-            var bounds = mesh.bounds;
-            mesh.Clear(false);
-            if (nn > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-            mesh.SetVertices(pos);
-            if (hasN) mesh.SetNormals(nrm);
-            if (hasT) mesh.SetTangents(tan);
-            if (hasC) mesh.SetColors(col);
+            pr.BsOut = bsOut;
             for (int ch = 0; ch < 8; ch++)
             {
                 if (uvs[ch] == null) continue;
-                if (dims[ch] <= 2) { var l2 = new List<Vector2>(nn); foreach (var u in uvs[ch]) l2.Add(u); mesh.SetUVs(ch, l2); }
-                else if (dims[ch] == 3) { var l3 = new List<Vector3>(nn); foreach (var u in uvs[ch]) l3.Add(u); mesh.SetUVs(ch, l3); }
+                if (dims[ch] <= 2) { var l2 = new List<Vector2>(nn); foreach (var u in uvs[ch]) l2.Add(u); pr.Uv2[ch] = l2; }
+                else if (dims[ch] == 3) { var l3 = new List<Vector3>(nn); foreach (var u in uvs[ch]) l3.Add(u); pr.Uv3[ch] = l3; }
+            }
+            if (hasW) { pr.Cnt = cntL.ToArray(); pr.Ws = allL.ToArray(); }
+            return pr;
+        }
+
+        // main thread: the blended channels into the mesh, then kept for its next cut
+        static void Upload(Mesh mesh, Chan c, Prep pr, List<int>[] outTris)
+        {
+            int subs = outTris.Length, nn = pr.Nn;
+            var uvs = c.uvs; var dims = c.dims; var bsNames = c.bsNames; var bsOut = pr.BsOut; int bsc = bsNames.Length;
+            var bounds = mesh.bounds;
+            mesh.Clear(false);
+            if (nn > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.SetVertices(c.pos);
+            if (c.hasN) mesh.SetNormals(c.nrm);
+            if (c.hasT) mesh.SetTangents(c.tan);
+            if (c.hasC) mesh.SetColors(c.col);
+            for (int ch = 0; ch < 8; ch++)
+            {
+                if (uvs[ch] == null) continue;
+                if (dims[ch] <= 2) mesh.SetUVs(ch, pr.Uv2[ch]);
+                else if (dims[ch] == 3) mesh.SetUVs(ch, pr.Uv3[ch]);
                 else mesh.SetUVs(ch, uvs[ch]);
             }
-            if (hasW)
+            if (c.hasW)
             {
-                var cnt = new Unity.Collections.NativeArray<byte>(nn, Unity.Collections.Allocator.Temp);
-                var ws = new Unity.Collections.NativeArray<BoneWeight1>(allL.Count, Unity.Collections.Allocator.Temp);
-                for (int i = 0; i < nn; i++) cnt[i] = cntL[i];
-                for (int i = 0; i < allL.Count; i++) ws[i] = allL[i];
+                var cnt = new Unity.Collections.NativeArray<byte>(pr.Cnt, Unity.Collections.Allocator.Temp);
+                var ws = new Unity.Collections.NativeArray<BoneWeight1>(pr.Ws, Unity.Collections.Allocator.Temp);
                 mesh.SetBoneWeights(cnt, ws);
                 cnt.Dispose(); ws.Dispose();
             }
-            if (bind != null && bind.Length > 0) mesh.bindposes = bind;
-            KeepLayout(mesh, layout);
+            if (c.bind != null && c.bind.Length > 0) mesh.bindposes = c.bind;
+            KeepLayout(mesh, c.layout);
             for (int k = 0; k < bsc; k++) foreach (var fr in bsOut[k]) mesh.AddBlendShapeFrame(bsNames[k], fr.w, fr.dv, fr.dn, fr.dt);
             mesh.subMeshCount = subs;
             for (int s = 0; s < subs; s++) mesh.SetTriangles(outTris[s], s, false);
@@ -385,11 +428,22 @@ namespace Atsuko.Gore
             if (KeepData) Keep(mesh, c);
         }
 
+        // perf branch: a copied mesh's channels read ahead (copy-ahead step, before any hit), so its first cut appends to them
+        // instead of reading the whole mesh back in the hit frames. Leaves room in the cache for meshes being cut.
+        public static bool Preload(Mesh m)
+        {
+            if (!KeepData || m == null || !m.isReadable || chans.ContainsKey(m) || chans.Count >= ChanMax - 8) return false;
+            int n = m.vertexCount;
+            Keep(m, Read(m, n, n + n / 8));
+            return true;
+        }
+
         // the bone weights of a new vertex between a and b: both ends' weights mixed, the heaviest 'max' kept (the mesh's own most
         // bones per vertex), heaviest first, summing to 1
-        static readonly List<BoneWeight1> mix = new List<BoneWeight1>(16);
+        [System.ThreadStatic] static List<BoneWeight1> mixT;   // perf branch: one per thread (blends run on worker threads now)
         static void BlendInto(List<BoneWeight1> all, List<int> start, List<byte> count, int a, int b, float t, int max)
         {
+            var mix = mixT ?? (mixT = new List<BoneWeight1>(16));
             mix.Clear();
             void Put(BoneWeight1 x, float k)
             {

@@ -96,7 +96,8 @@ namespace Atsuko.BloodFlow
                 "Hide behind walls: hide after (s)", "Hide behind walls: peek reach (m)", "Bodies behind walls count as out of view",
                 "Dead bodies out of view keep trickling", "Off-screen angle (degrees)", "Stains kept", "Leftover stains kept", "Leftover stains: share of small drops", "Body blood resolution",
                 "Explosion gore: work per frame (ms)", "Cut gear in the next frames", "Cut gear on a background thread",
-                "Cut skin on a background thread", "Prepare bodies nearer than (m)", "Keep cut mesh data");
+                "Cut skin on a background thread", "Prepare bodies nearer than (m)", "Read body meshes ahead", "Keep cut mesh data",
+                "Spray: trace drops on worker threads");
             Put("20. Tests and debug", "Test: splatter where you look", "Test: shape chart where you look", "Test: runs where you look",
                 "Test: pool where you look", "Debug: magenta boxes", "Log a summary every 30 seconds", "Test: hole where you look",
                 "Test: cut limb where you look", "Test delay (s)", "Hole size (m)", "Hole depth (share of its size)", "Laser aim (off hand)",

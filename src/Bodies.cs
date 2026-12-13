@@ -43,6 +43,7 @@ namespace Atsuko.BloodFlow
     {
         public IPlayer P;
         public Transform Root;
+        public Renderer[] DrawnR; public float DrawnAt;   // perf branch: Bodies.Drawn renderer list
         public float CalPool = 1f; public string Cal;   // 1.2.18: pool size x of the calibre of its last hit (CalMods)
         // 1.1.8: a creature that is not a player (Atsuko's UT Monsters): its renderers and colliders are given, its death is told
         public bool Foreign, ForeignDead;
@@ -235,8 +236,14 @@ namespace Atsuko.BloodFlow
                 var b = kv.Value;
                 if (b.Gone || b.Root == null) continue;
                 bool any = false;
-                foreach (var r in b.Root.GetComponentsInChildren<Renderer>(false))
+                // perf branch: the renderer list kept per body (was a search of every body's whole hierarchy every 5 s, outside the
+                // mod's own timer); found again every 15 s, or when one went. Cut pieces / copies added meanwhile show at the next search.
+                float tn = Time.time;
+                if (b.DrawnR == null || tn - b.DrawnAt > 15f) { b.DrawnR = b.Root.GetComponentsInChildren<Renderer>(true); b.DrawnAt = tn; }
+                foreach (var r in b.DrawnR)
                 {
+                    if (r == null) { b.DrawnAt = -100f; continue; }
+                    if (!r.gameObject.activeInHierarchy) continue;
                     if (r == null || !r.enabled || !r.isVisible) continue;
                     any = true;
                     if (r.name.Contains("(gore") || r.name.StartsWith("Gore")) ours++; else game++;
