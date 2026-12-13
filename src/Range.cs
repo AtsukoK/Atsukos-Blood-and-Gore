@@ -44,6 +44,7 @@ namespace Atsuko.BloodFlow
         // ---------------- every frame ----------------
         internal static void Tick()
         {
+            if (Active) HitchCheck();
             if (Wanted && Time.unscaledTime - wantedAt > 180f) Wanted = false;   // the hideout never came up
             if (!InHideout)
             {
@@ -220,7 +221,18 @@ namespace Atsuko.BloodFlow
             Dummy.EnsureAll();
         }
 
-        internal static void Hit() { LastHit = Time.unscaledTime; }
+        internal static void Hit() { LastHit = Time.unscaledTime; Did("a hit on a dummy"); }
+
+        // 1.2.16: the user had freezes in the range: every frame over 50 ms is written down with what happened just before it
+        static string lastWhat = "nothing yet"; static float lastWhatAt; static int hitches;
+        internal static void Did(string what) { lastWhat = what; lastWhatAt = Time.unscaledTime; }
+        static void HitchCheck()
+        {
+            float dt = Time.unscaledDeltaTime;
+            if (dt < 0.05f || hitches >= 40) return;
+            hitches++;
+            Plugin.Log.LogInfo($"[Blood & Gore] test range hitch: {dt * 1000f:0} ms frame; last thing: {lastWhat} {Time.unscaledTime - lastWhatAt:0.00} s before; designer open {Designer.Open}{(hitches == 40 ? " (no more hitch lines this session)" : "")}");
+        }
 
         // 1.2.4: the dummies turned in 15 degree steps (wraps round)
         internal static void Turn(float by)

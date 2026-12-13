@@ -50,7 +50,7 @@ namespace Atsuko.BloodFlow
         internal static bool Recording => root != null && (Live || Range.Active);
 
         internal static bool In(Vector3 p) => root != null && Box.Contains(p);
-        internal static Vector3 Eye(Vector3 p, Vector3 mainCam) => Cam != null && Cam.enabled && In(p) ? Cam.transform.position : mainCam;
+        internal static Vector3 Eye(Vector3 p, Vector3 mainCam) => Cam != null && Live && In(p) ? Cam.transform.position : mainCam;
 
         // ---------------- camera (orbit round the dummy) ----------------
         internal static float Yaw = -25f, Pitch = 18f, Dist = 4.2f;
@@ -322,7 +322,14 @@ namespace Atsuko.BloodFlow
                 standIn.gameObject.SetActive(Dummy.Ps[0] == null);
                 standIn.position = StandOf(0) + new Vector3(0f, 0.85f, 0f);
             }
+            // 1.2.16: the picture at most 30 times a second (it drew the whole room again every frame)
             if (Live && Cam != null)
+            {
+                bool draw = Time.unscaledTime >= nextPicture;
+                Cam.enabled = draw;
+                if (draw) nextPicture = Time.unscaledTime + 1f / 30f;
+            }
+            if (Live && Cam != null && Cam.enabled)
             {
                 cb.Clear();
                 cb.GetTemporaryRT(normalsId, -1, -1);
@@ -438,6 +445,7 @@ namespace Atsuko.BloodFlow
         // 1.2.5 flight path editor: arcs drawn this frame (FlightPaths fills it every frame), in the room and the picture
         internal static readonly List<(List<Vector3> pts, Color col)> Preview = new List<(List<Vector3>, Color)>();
         static bool dirty = true;
+        static float nextBuild, nextPicture;
         static int ringsHash;
 
         static int pathN, worldN;
@@ -460,7 +468,8 @@ namespace Atsuko.BloodFlow
             bool worldAll = Range.Active && Plugin.RangeWorldMarks.Value;
             string mode = Plugin.RangeLineColours != null ? Plugin.RangeLineColours.Value : "";
             if (mode != lastMode || worldAll != lastWorldAll) { lastMode = mode; lastWorldAll = worldAll; dirty = true; }
-            if (dirty) { BuildDots(); BuildPaths(worldAll); dirty = false; }
+            // 1.2.16: at most 4 rebuilds a second (each landing flagged a rebuild of up to 4000 flights x 24 segments)
+            if (dirty && Time.unscaledTime >= nextBuild) { BuildDots(); BuildPaths(worldAll); dirty = false; nextBuild = Time.unscaledTime + 0.25f; }
             int h = Rings.Count; foreach (var r in Rings) h = h * 31 + r.r.GetHashCode() + r.c.GetHashCode();
             if (HasShot) h = h * 31 + ShotA.GetHashCode() * 7 + ShotB.GetHashCode();
             if (h != ringsHash) { BuildRings(); ringsHash = h; }

@@ -312,6 +312,17 @@ namespace Atsuko.BloodFlow
             var u = undo[undo.Count - 1]; undo.RemoveAt(undo.Count - 1);
             try { u.e.BoxedValue = u.old; info = $"Undone: {u.e.Definition.Key}"; } catch { }
         }
+        // 1.2.16: changed counts worked out twice a second, not in every GUI pass
+        static readonly Dictionary<List<ConfigEntryBase>, (float at, int n)> changedCache = new Dictionary<List<ConfigEntryBase>, (float, int)>();
+        static int ChangedIn(List<ConfigEntryBase> list)
+        {
+            if (list == null) return 0;
+            float now = Time.unscaledTime;
+            if (changedCache.TryGetValue(list, out var c) && now - c.at < 0.5f) return c.n;
+            int n = 0; foreach (var e in list) if (Changed(e)) n++;
+            changedCache[list] = (now, n);
+            return n;
+        }
         static bool Changed(ConfigEntryBase e)
         {
             var v = e.BoxedValue; var d = e.DefaultValue;
@@ -413,7 +424,7 @@ namespace Atsuko.BloodFlow
             GUILayout.Space(10);
             GUILayout.Label("Everything", sHead);
             if (GUILayout.Button($"All settings ({allEntries.Count})", showAll ? sEvOn : sEv, GUILayout.MinHeight(34))) { showAll = true; showChanged = false; search = ""; }
-            int nc = allEntries.Count(Changed);
+            int nc = ChangedIn(allEntries);
             if (GUILayout.Button($"Changed from default ({nc})", showChanged ? sEvOn : sEv, GUILayout.MinHeight(34))) { showChanged = true; showAll = false; search = ""; }
             GUILayout.Space(10);
             GUILayout.Label("F12 still works and shows the same settings. Most changes count at once; a few say they need a new raid.", sHelp);
@@ -464,7 +475,7 @@ namespace Atsuko.BloodFlow
                 {
                     if (!stages.TryGetValue(sid, out var st) || st.E.Count == 0) continue;
                     k++;
-                    int ch = st.E.Count(Changed);
+                    int ch = ChangedIn(st.E);
                     bool open = openStages.Contains(sid);
                     string label = (showAll ? "" : k + ".  ") + st.Title + $"   <size=11>({st.E.Count} settings{(ch > 0 ? $", {ch} changed" : "")})</size>" + (open ? "" : "   ›");
                     if (GUILayout.Button(label, sStage, GUILayout.MinHeight(32))) { if (open) openStages.Remove(sid); else openStages.Add(sid); }

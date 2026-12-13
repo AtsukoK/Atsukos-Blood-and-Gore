@@ -36,11 +36,6 @@ namespace Atsuko.BloodFlow
         static readonly Rigidbody[][] deadRbs = new Rigidbody[2][];
         static readonly bool[] deadLogged = new bool[2];
         static readonly int[] caught = new int[2];
-        // 1.2.11: where the dead dummy's root object was at death; it is held there (something kept moving the root down and every
-        // ragdoll part, children of it, was carried through the floor with it: the log showed free fall, never a resting body)
-        static readonly Vector3[] deathRoot = new Vector3[2];
-        static readonly float[] rootDrift = new float[2], deathAt = new float[2];
-        static readonly bool[] driftLogged = new bool[2];
         internal static int Target;                                       // which one the designer's test hits go to
         internal static bool KillNext;                                    // the next damage on the target kills (a killing blow test)
         static float killUntil; static int killSlot = -1;
@@ -95,58 +90,6 @@ namespace Atsuko.BloodFlow
             {
                 try { rbs = deadRbs[i] = p.GetComponentsInChildren<Rigidbody>(true); } catch { rbs = deadRbs[i] = new Rigidbody[0]; }
             }
-            // 1.2.9: no tunnelling: continuous collision checks on the dummy's ragdoll and no part faster than 9 m/s (a killing hit
-            // threw parts fast enough to pass the floor between two physics steps)
-            foreach (var rb in rbs)
-            {
-                if (rb == null) continue;
-                if (!deadLogged[i]) { try { rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative; } catch { } }
-                if (!rb.isKinematic && rb.velocity.sqrMagnitude > 81f) rb.velocity = rb.velocity.normalized * 9f;
-            }
-            try
-            {
-                var rt = ((Component)p).transform;
-                if (!deadLogged[i]) { deathRoot[i] = rt.position; rootDrift[i] = 0f; deathAt[i] = Time.time; driftLogged[i] = false; }
-                else
-                {
-                    var d = rt.position - deathRoot[i];
-                    if (d.sqrMagnitude > 1e-6f)
-                    {
-                        rootDrift[i] += d.magnitude;
-                        rt.position = deathRoot[i];
-                    }
-                    if (!driftLogged[i] && Time.time - deathAt[i] > 2f)
-                    {
-                        driftLogged[i] = true;
-                        string kin = "";
-                        foreach (var rb in rbs) if (rb != null && rb.isKinematic) kin += rb.name + " ";
-                        Rigidbody low = null;
-                        foreach (var rb in rbs) if (rb != null && !rb.isKinematic && (low == null || rb.worldCenterOfMass.y < low.worldCenterOfMass.y)) low = rb;
-                        string lowNote = "none";
-                        if (low != null)
-                        {
-                            int own = 0; string kinds = "";
-                            foreach (var c in low.GetComponentsInChildren<Collider>(true)) if (c != null && c.attachedRigidbody == low) { own++; kinds += $"{c.GetType().Name}{(c.enabled ? "" : "(off)")}{(c.isTrigger ? "(trigger)" : "")}@{LayerMask.LayerToName(c.gameObject.layer)} "; }
-                            try
-                            {
-                                Collider lc = null; foreach (var c in low.GetComponentsInChildren<Collider>(true)) if (c != null && c.attachedRigidbody == low) { lc = c; break; }
-                                var room = TestRoom.Root; Collider fl = null;
-                                if (room != null) foreach (var c in room.GetComponentsInChildren<Collider>(false)) if (c != null && c.name == "floor") { fl = c; break; }
-                                if (lc != null && fl != null)
-                                {
-                                    bool pen = Physics.ComputePenetration(lc, lc.transform.position, lc.transform.rotation, fl, fl.transform.position, fl.transform.rotation, out _, out float depth);
-                                    kinds += $"| vs floor: overlap {pen} {depth:0.00} m, pair ignored {Physics.GetIgnoreCollision(lc, fl)}, floor enabled {fl.enabled} layer {LayerMask.LayerToName(fl.gameObject.layer)} incl {Names(fl.includeLayers.value)} excl {Names(fl.excludeLayers.value)}, part incl {Names(lc.includeLayers.value)} body incl {Names(low.includeLayers.value)} ";
-                                }
-                            }
-                            catch (Exception e) { kinds += "| floor test failed " + e.Message; }
-                            lowNote = $"{low.name} at {low.worldCenterOfMass.y - TestRoom.O.y:0.00} m, speed {low.velocity.magnitude:0.0}, mode {low.collisionDetectionMode}, own colliders {own}: {kinds}";
-                        }
-                        Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} 2 s after death: root was moved {rootDrift[i]:0.00} m in all (held in place), kinematic parts: {(kin == "" ? "none" : kin)}; lowest part {lowNote}; test cubes (dropped from 1.5 m): {CubeNote()}");
-                    }
-                }
-            }
-            catch { }
-            if (!deadLogged[i]) DeathPhysics(i, p, rbs);
             if (!deadLogged[i])
             {
                 deadLogged[i] = true;
@@ -155,7 +98,7 @@ namespace Atsuko.BloodFlow
                 try { foreach (var c in p.GetComponentsInChildren<Collider>(false)) { if (c == null || !c.enabled || c.isTrigger) continue; cols++; layers.Add(LayerMask.LayerToName(c.gameObject.layer)); } } catch { }
                 Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} died: {rbs.Length} rigidbodies ({kin} kinematic), {cols} solid colliders on {string.Join(", ", layers)}; body at y {p.Position.y - floorY:0.00} m over the floor");
             }
-            // 1.2.8: only a real fall-through (25 cm under), at most 3 lifts, the body keeps moving (1.2.6 lifted on a few cm of normal
+            // 1.2.8 safety net (the real floor fix is the physics bounds, TestRoom.Broadphase, 1.2.15): only a real fall-through (25 cm under), at most 3 lifts, the body keeps moving (1.2.6 lifted on a few cm of normal
             // contact and stopped it every time: the bodies bounced and froze in the air)
             if (caught[i] >= 3) return;
             float min = float.MaxValue;
@@ -189,7 +132,7 @@ namespace Atsuko.BloodFlow
 
         static async void Go(int i)
         {
-            spawningA[i] = true; spawnStartedA[i] = Time.unscaledTime;
+            spawningA[i] = true; spawnStartedA[i] = Time.unscaledTime; Range.Did($"{Name(i)} being made");
             try
             {
                 var gw = Singleton<GameWorld>.Instance;
@@ -221,7 +164,7 @@ namespace Atsuko.BloodFlow
                 if (!Range.Active || i >= Count) { RemoveAt(i); return; }
                 try { lp.Teleport(at, true); lp.Rotation = new Vector2(180f, 0f); } catch { }
                 ShowBody(lp);
-                readyAt[i] = Time.unscaledTime + 0.7f; deadRbs[i] = null; deadLogged[i] = false; caught[i] = 0; driftLogged[i] = false;
+                readyAt[i] = Time.unscaledTime + 0.7f; Range.Did($"{Name(i)} made"); deadRbs[i] = null; deadLogged[i] = false; caught[i] = 0;
                 States[i] = "ready";
                 Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} up ({(baseIsMine ? "copy of your profile" : "scav from the server")}, {prof.Info?.Nickname})");
             }
@@ -286,6 +229,7 @@ namespace Atsuko.BloodFlow
         {
             var p = Ps[i];
             Ps[i] = null; DirtyA[i] = false; States[i] = "none";
+            Range.Did($"{Name(i)} removed");
             if (p == null) return;
             try { Bodies.Forget(p); } catch { }
             var gw = Singleton<GameWorld>.Instantiated ? Singleton<GameWorld>.Instance : null;
@@ -314,91 +258,6 @@ namespace Atsuko.BloodFlow
         {
             for (int i = 0; i < 2; i++) { Ps[i] = null; spawningA[i] = false; DirtyA[i] = false; States[i] = "none"; }
             KillNext = false; baseProfile = null; fetchTask = null; Target = 0;
-        }
-
-        // 1.2.12: the dead ragdoll falls with no collision at all (1.2.11: root never moved). At death: write down everything that can
-        // stop a ragdoll touching the room and undo it: rigidbodies with collisions off, colliders told to ignore the room colliders,
-        // the dummy in another physics scene than the room (then the room's floor and walls are copied into the dummy's scene).
-        static GameObject sceneFloor;
-        // 1.2.14: two plain test cubes dropped at each death (Deadbody / Default layer): do ANY bodies land on this floor?
-        static readonly List<Rigidbody> cubes = new List<Rigidbody>();
-        static void DropCubes()
-        {
-            foreach (var c in cubes) if (c != null) UnityEngine.Object.Destroy(c.gameObject);
-            cubes.Clear();
-            int k = 0;
-            foreach (var ln in new[] { "Deadbody", "Default" })
-            {
-                int l = LayerMask.NameToLayer(ln); if (l < 0) continue;
-                var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                g.name = "Blood & Gore test cube " + ln;
-                g.transform.localScale = Vector3.one * 0.3f;
-                g.transform.position = TestRoom.O + new Vector3(k == 0 ? -2.6f : 2.6f, 1.5f, -2f);
-                g.layer = l;
-                var rb = g.AddComponent<Rigidbody>(); rb.mass = 5f;
-                cubes.Add(rb); k++;
-            }
-        }
-        static string CubeNote()
-        {
-            string s = "";
-            foreach (var c in cubes) if (c != null) s += $"{c.name.Replace("Blood & Gore test cube ", "")} cube at {c.position.y - TestRoom.O.y:0.00} m; ";
-            return s == "" ? "no cubes" : s;
-        }
-        static string Names(int mask) { var s = ""; for (int l = 0; l < 32; l++) if ((mask & (1 << l)) != 0) s += LayerMask.LayerToName(l) + ","; return s; }
-        static void DeathPhysics(int i, Player p, Rigidbody[] rbs)
-        {
-            try
-            {
-                var room = TestRoom.Root;
-                var go = ((Component)p).gameObject;
-                int noDetect = 0, ignoredPairs = 0, trig = 0, meshNC = 0;
-                foreach (var rb in rbs) if (rb != null && !rb.detectCollisions) { noDetect++; rb.detectCollisions = true; }
-                // 1.2.13: Unity 2022 per-body / per-collider layer overrides (can be set in the game's prefabs, not visible in its code)
-                int rbEx = 0, colEx = 0; string exNote = "";
-                foreach (var rb in rbs)
-                {
-                    if (rb == null) continue;
-                    if (rb.excludeLayers.value != 0) { rbEx++; if (exNote.Length < 200) exNote += $"{rb.name} body excl {Names(rb.excludeLayers.value)}; "; rb.excludeLayers = 0; }
-                }
-                var mine = p.GetComponentsInChildren<Collider>(false);
-                var roomCols = room != null ? room.GetComponentsInChildren<Collider>(false) : new Collider[0];
-                foreach (var c in mine)
-                {
-                    if (c == null || !c.enabled) continue;
-                    if (c.isTrigger) { trig++; continue; }
-                    if (c.excludeLayers.value != 0) { colEx++; if (exNote.Length < 400) exNote += $"{c.name} collider excl {Names(c.excludeLayers.value)}; "; c.excludeLayers = 0; }
-                    if (c is MeshCollider mc && !mc.convex && c.attachedRigidbody != null && !c.attachedRigidbody.isKinematic) meshNC++;
-                    foreach (var rc in roomCols)
-                        if (rc != null && Physics.GetIgnoreCollision(c, rc)) { ignoredPairs++; Physics.IgnoreCollision(c, rc, false); }
-                }
-                bool samePhys = room == null || go.scene.GetPhysicsScene() == room.scene.GetPhysicsScene();
-                int dead = LayerMask.NameToLayer("Deadbody"), hp = LayerMask.NameToLayer("HighPolyCollider");
-                string where = $"dummy scene '{go.scene.name}', room scene '{(room != null ? room.scene.name : "-")}', same physics {samePhys}";
-                if (!samePhys && room != null && (sceneFloor == null || sceneFloor.scene != go.scene))
-                {
-                    sceneFloor = new GameObject("Blood & Gore ragdoll floor");
-                    UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(sceneFloor, go.scene);
-                    foreach (var rc in roomCols)
-                    {
-                        if (!(rc is BoxCollider) || rc.gameObject.layer != hp) continue;
-                        var x = new GameObject(rc.name + " (ragdoll copy)");
-                        x.transform.SetParent(sceneFloor.transform, false);
-                        x.transform.SetPositionAndRotation(rc.transform.position, rc.transform.rotation);
-                        x.transform.localScale = rc.transform.lossyScale;
-                        x.AddComponent<BoxCollider>();
-                        x.layer = hp;
-                    }
-                    where += " -> room copied into the dummy's scene";
-                }
-                int deadMask = 1 << dead;
-                foreach (var rc in roomCols) if (rc != null) { rc.includeLayers = rc.includeLayers.value | deadMask; rc.excludeLayers = rc.excludeLayers.value & ~deadMask; }
-                Physics.SyncTransforms();
-                DropCubes();
-                Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} layer overrides: bodies with exclusions {rbEx}, colliders with exclusions {colEx} (all cleared) {exNote}");
-                Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} death physics: {where}; rigidbodies with collisions off {noDetect} (turned on); collider pairs told to ignore the room {ignoredPairs} (undone); trigger colliders {trig}; moving non-convex mesh colliders {meshNC}; Deadbody vs HighPolyCollider ignored now {Physics.GetIgnoreLayerCollision(dead, hp)}; physics auto {Physics.autoSimulation}, step {Time.fixedDeltaTime:0.000}");
-            }
-            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range death physics: " + e); }
         }
 
         // ---------------- 1.2.8: a dummy's death must not cut its killing hit short ----------------
