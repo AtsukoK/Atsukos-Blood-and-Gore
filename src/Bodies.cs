@@ -43,6 +43,10 @@ namespace Atsuko.BloodFlow
     {
         public IPlayer P;
         public Transform Root;
+        // 1.1.8: a creature that is not a player (Atsuko's UT Monsters): its renderers and colliders are given, its death is told
+        public bool Foreign, ForeignDead;
+        public Renderer[] FR;
+        public Collider[] FC;
         public readonly List<Wound> W = new List<Wound>();
         public readonly List<FarHit> FarHits = new List<FarHit>();   // 1.1.4 Simulated distant blood: hits past Distance, made real when near
         public readonly List<(Transform Bone, Vector3 LP, float R)> NoFlesh = new List<(Transform, Vector3, float)>();   // 1.0.8: Gore's real torso openings (no painted wound over the real ribs / organs)
@@ -89,6 +93,12 @@ namespace Atsuko.BloodFlow
 
         public List<Renderer> Renderers()
         {
+            if (Foreign)
+            {
+                rs.Clear();
+                if (FR != null) foreach (var r in FR) if (r != null) rs.Add(r);
+                return rs;
+            }
             if (Time.time - rsAt < 4f) return rs;
             rsAt = Time.time;
             rs.Clear();
@@ -107,6 +117,15 @@ namespace Atsuko.BloodFlow
         // the body's own shapes: its hit capsules while alive, its ragdoll pieces once dead
         public Collider[] Colliders()
         {
+            if (Foreign)
+            {
+                if (Time.time - colsAt < 1f) return Cols;
+                colsAt = Time.time;
+                var fl = new List<Collider>(FC != null ? FC.Length : 0);
+                if (FC != null) foreach (var c in FC) if (c != null && c.enabled) fl.Add(c);
+                Cols = fl.ToArray();
+                return Cols;
+            }
             if (Time.time - colsAt < 3f) return Cols;
             colsAt = Time.time;
             var list = new List<Collider>(32);
@@ -128,7 +147,7 @@ namespace Atsuko.BloodFlow
     internal static class Bodies
     {
         internal static int HitLayer = -1, DeadLayer = -1;
-        static readonly Dictionary<IPlayer, Body> all = new Dictionary<IPlayer, Body>();
+        static readonly Dictionary<object, Body> all = new Dictionary<object, Body>();   // 1.1.8: players, or a creature's root (Foreign)
         static float nextFarFlush;
         internal static int FarHitsKept, FarHitsMade;
 
@@ -157,7 +176,7 @@ namespace Atsuko.BloodFlow
             }
             b.FarHits.Clear();
         }
-        static readonly List<IPlayer> gone = new List<IPlayer>();
+        static readonly List<object> gone = new List<object>();
         static int activeTrickles;
         internal static int WoundsMade, ExitsMade, TrickleSteps, DripsMade, PoolsMade;
         static float selfNextDrip, selfNextCheck;
@@ -179,6 +198,17 @@ namespace Atsuko.BloodFlow
             if (root == null) return null;
             b = new Body { P = p, Root = root };
             all[p] = b;
+            return b;
+        }
+
+        // 1.1.8: a creature that is not a player (UT Monsters): its own renderers (painted when their shader is a "_Decal" one) and colliders
+        internal static Body GetForeign(Transform root, Renderer[] rs, Collider[] cs)
+        {
+            if (root == null) return null;
+            if (all.TryGetValue(root, out var b)) return b.Gone ? null : b;
+            if (HitLayer < 0) { HitLayer = LayerMask.NameToLayer("HitCollider"); DeadLayer = LayerMask.NameToLayer("Deadbody"); }
+            b = new Body { P = null, Root = root, Foreign = true, FR = rs, FC = cs };
+            all[root] = b;
             return b;
         }
 
@@ -447,8 +477,8 @@ namespace Atsuko.BloodFlow
             if (now >= b.NextCheck)
             {
                 b.NextCheck = now + 0.5f;
-                var hc = b.P.HealthController;
-                bool alive = hc == null || hc.IsAlive;
+                var hc = b.P?.HealthController;
+                bool alive = b.Foreign ? !b.ForeignDead : (hc == null || hc.IsAlive);
                 if (!alive && !b.Dead)
                 {
                     b.Dead = true; b.DeadAt = now;
@@ -596,7 +626,7 @@ namespace Atsuko.BloodFlow
             if (v.y < b.HeadMinVy) { b.HeadMinVy = v.y; b.HeadFallV = v; }
             if (b.HeadMinVy > -0.9f || v.y < -0.3f) return;     // not fallen yet, or still falling
             bool dead = b.Dead;
-            if (!dead) { var hc = b.P.HealthController; dead = hc != null && !hc.IsAlive; }
+            if (!dead) { var hc = b.P?.HealthController; dead = hc != null && !hc.IsAlive; }
             if (!dead) { b.HeadMinVy = 0f; return; }            // a living one ducking
             if (!Spray.Ground(pos + Vector3.up * 0.05f, 0.4f, b.Root, out var g)) { b.HeadMinVy = 0f; return; }   // stopped on something else
             b.HeadDone = true;

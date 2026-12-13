@@ -384,6 +384,71 @@ namespace Atsuko.BloodFlow
             }
         }
 
+        // 1.1.8: a hit on a creature that is not a player (Atsuko's UT Monsters, through GoreApi.CreatureHit): the same blood as a bare
+        // body hit (wound, paint into its "_Decal" skin, flesh, artery / squirt, entry and exit spray). The creature gives the wound
+        // anchors (transforms that follow its skin) and the exit point; punch = the round's strength (1 = a 5.45 rifle round).
+        internal static void OnCreature(Body body, Transform anchor, Vector3 hp, Vector3 hn, Vector3 dir, float punch, bool head, Transform exitAnchor, Vector3 ep, Vector3 en)
+        {
+            if (fx == null || body == null || anchor == null) return;
+            if (!Near(hp)) return;
+            hits++;
+            dir = dir.sqrMagnitude > 1e-6f ? dir.normalized : -hn;
+            if (hn.sqrMagnitude < 0.01f) hn = -dir;
+            punch = Mathf.Max(Mathf.Clamp(punch, 0.4f, 2.2f), Plugin.MinPunch.Value);
+            float strength = 0.92f * punch, energy = Mathf.Clamp01(0.8f * punch), sz = Plugin.SizeByPower.Value ? 0.715f * punch : 1f;
+            var part = head ? EBodyPart.Head : EBodyPart.Chest;
+            if (Plugin.Wounds.Value)
+            {
+                var wound = Bodies.AddWound(body, anchor, hp, hn, false, strength);
+                if (UnityEngine.Random.value < Artery.Chance(head ? EBodyPartColliderType.NeckFront : EBodyPartColliderType.RibcageUp) * Plugin.ArterialChance.Value) Artery.Open(body, wound);
+                else if (UnityEngine.Random.value < Plugin.SquirtChance.Value * (!body.Dead ? 1f : Time.time - body.DeadAt < 4f ? 0.6f : 0f)) Artery.Squirt(body, wound);
+                BodyPaint.Add(new BodyPaint.Stamp { B = body, P = hp, N = hn, Size = 0.045f * punch * Plugin.WoundSize.Value * (Bodies.Wet ? 0.55f : 1f), H = 0.15f, Tex = BodyPaint.Pick(Tex.Entry) }, true);
+            }
+            try { if (World.Ready) Flesh.Hit(body, null, anchor, hp, hn, strength, part, false, false); } catch (Exception ex) { Fault("creature flesh", ex); }
+            try { Spray.Squirt(hp, hn, dir, energy, sz, body.Root); } catch (Exception ex) { Fault("creature entry squirt", ex); }
+            try { Squib.Burst(hp, -dir * 0.88f + hn.normalized * 0.12f, punch * 0.6f, false); } catch (Exception ex) { Fault("creature entry burst", ex); }
+            try { Spray.AllRound(hp, hn, energy, sz, body.Root); } catch (Exception ex) { Fault("creature drops", ex); }
+            try { Spray.Under(hp, dir, energy, sz, body.Root); } catch (Exception ex) { Fault("creature splat under", ex); }
+            try { if (body.Dead && body.PoolMade) Bodies.HitPool(body, hp, strength); } catch (Exception ex) { Fault("creature hit pool", ex); }
+            float pExit = Plugin.ExitAlways.Value ? 1f : Mathf.InverseLerp(0.6f, 1.1f, punch);
+            if (head) pExit = Mathf.Max(pExit, 0.5f);
+            if (UnityEngine.Random.value >= pExit) return;
+            bool onBody = exitAnchor != null;
+            if (!onBody) { ep = hp + dir * 0.12f; en = dir; }
+            if (Plugin.Wounds.Value && onBody)
+            {
+                float big = Mathf.InverseLerp(0.8f, 1.7f, punch);
+                Bodies.AddWound(body, exitAnchor, ep, en, true, strength * Mathf.Lerp(1.15f, 1.8f, big));
+                try { if (World.Ready) Flesh.Hit(body, null, exitAnchor, ep, en, strength * Mathf.Lerp(1.1f, 1.7f, big), part, true, false); } catch (Exception ex) { Fault("creature flesh", ex); }
+                BodyPaint.Add(new BodyPaint.Stamp { B = body, P = ep, N = en, Size = 0.07f * Mathf.Clamp(0.5f + 0.5f * punch, 0.6f, 1.6f) * Plugin.WoundSize.Value * (Bodies.Wet ? 0.55f : 1f), H = 0.15f, Tex = BodyPaint.Pick(Tex.Exit) }, true);
+            }
+            if ((Plugin.Spray.Value || Plugin.Behind.Value) && World.Ready) Spray.Burst(ep, dir, Mathf.Max(energy, 0.45f), sz, body.Root);
+            if (World.Ready && Plugin.OpenPlumeExits.Value > 0f) { try { Spray.OpenPlume(ep, dir, punch, body.Root, false); } catch (Exception ex) { Fault("creature plume", ex); } }
+            try { Spray.GameBehind(ep + dir * 0.05f, dir, energy); } catch (Exception ex) { Fault("creature wall blood", ex); }
+            try { Spray.OwnExitSpray(ep, dir, energy, sz, null, body.Root); } catch (Exception ex) { Fault("creature exit spray", ex); }
+            try { Squib.Burst(ep, dir, punch, true); } catch (Exception ex) { Fault("creature exit burst", ex); }
+        }
+
+        // 1.1.8: blood thrown from a point with no body (a creature's gibs flying off): a burst, spray and drops round it
+        internal static void WorldBurst(Vector3 at, Vector3 dir, float punch)
+        {
+            if (fx == null || !World.Ready || !Near(at)) return;
+            dir = dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.up;
+            punch = Mathf.Clamp(punch, 0.4f, 2.2f);
+            float energy = Mathf.Clamp01(0.8f * punch), sz = 0.715f * punch;
+            try { Spray.Burst(at, dir, Mathf.Max(energy, 0.5f), sz, null); } catch (Exception ex) { Fault("world burst", ex); }
+            try { Squib.Burst(at, dir, punch, true); } catch (Exception ex) { Fault("world burst squib", ex); }
+            try { Spray.AllRound(at, -dir, energy, sz, null); } catch (Exception ex) { Fault("world burst drops", ex); }
+        }
+
+        // 1.1.8: a pool on the floor under a point (a creature's corpse or gibs)
+        internal static void WorldPool(Vector3 at, Vector3 n, float size)
+        {
+            if (fx == null || !World.Ready || !Near(at)) return;
+            if (!Spray.Ground(at + Vector3.up * 0.3f, 2f, null, out var g)) return;
+            Spray.Pool(g.point, g.normal, Mathf.Clamp(size, 0.1f, 1.2f) * Plugin.PoolSize.Value, true, null);
+        }
+
         // the bullet's mass (g) from the shot's ammo template; 0 if it cannot be read
         static bool massBroken; static int massLogs;
         static float BulletMass(Shot s)

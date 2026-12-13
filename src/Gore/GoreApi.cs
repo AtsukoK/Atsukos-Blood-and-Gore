@@ -86,6 +86,48 @@ namespace Atsuko.Gore
             return n;
         }
 
+        // 1.1.8: creatures that are not players (Atsuko's UT Monsters): they bleed like bare bodies. CreatureBody once per creature
+        // (its root, its renderers: painted when their shader is a "_Decal" one; its colliders, for pools and trickles over it);
+        // CreatureHit for every hit (anchors = transforms that follow the skin where the round went in / out; exitAnchor null = no
+        // exit point on the body); CreatureDied when it dies; CreatureColliders when its colliders change (ragdoll). The body is
+        // forgotten when its root is destroyed. Found by name (reflection), so the creature mod runs without Blood & Gore.
+        public static object CreatureBody(Transform root, Renderer[] renderers, Collider[] colliders)
+        {
+            try { return GoreSync.Headless ? null : Atsuko.BloodFlow.Bodies.GetForeign(root, renderers, colliders); }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] creature body: " + e.Message); return null; }
+        }
+
+        public static void CreatureHit(object body, Transform anchor, Vector3 at, Vector3 normal, Vector3 dir, float punch, bool head, Transform exitAnchor, Vector3 exitAt, Vector3 exitNormal)
+        {
+            try { if (body is Atsuko.BloodFlow.Body b && !b.Gone) Atsuko.BloodFlow.Blood.OnCreature(b, anchor, at, normal, dir, punch, head, exitAnchor, exitAt, exitNormal); }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] creature hit: " + e.Message); }
+        }
+
+        public static void CreatureDied(object body)
+        {
+            try { if (body is Atsuko.BloodFlow.Body b) { b.ForeignDead = true; b.NextCheck = 0f; b.ForgetColliders(); } }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] creature died: " + e.Message); }
+        }
+
+        public static void CreatureColliders(object body, Collider[] colliders)
+        {
+            try { if (body is Atsuko.BloodFlow.Body b) { b.FC = colliders; b.ForgetColliders(); } }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] creature colliders: " + e.Message); }
+        }
+
+        // 1.1.8: blood thrown from a point (gibs flying off), and a pool under a point
+        public static void BloodBurst(Vector3 at, Vector3 dir, float punch)
+        {
+            try { if (!GoreSync.Headless) Atsuko.BloodFlow.Blood.WorldBurst(at, dir, punch); }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] blood burst: " + e.Message); }
+        }
+
+        public static void BloodPool(Vector3 at, Vector3 normal, float size)
+        {
+            try { if (!GoreSync.Headless) Atsuko.BloodFlow.Blood.WorldPool(at, normal, size); }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] blood pool: " + e.Message); }
+        }
+
         public static bool CutInHalf(Player p, Vector3 at)
         {
             try { return VcLink.HalfNow(p, at); }

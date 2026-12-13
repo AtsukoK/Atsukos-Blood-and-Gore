@@ -95,7 +95,7 @@ namespace Atsuko.BloodFlow
             rescansThisFrame = 0;
             foreach (var b in bodies)
             {
-                if (b.Root == null) continue;
+                if (b.Root == null || b.Foreign) continue;   // 1.1.8: creatures (UT Monsters) look after themselves
                 workSet.Add(b.Root);
                 work.Add((b.Root, b.Dead && !b.Gone, true));
             }
