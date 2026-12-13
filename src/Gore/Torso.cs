@@ -194,7 +194,7 @@ namespace Atsuko.Gore
                 Gibs.Spawn(Gibs.Kind.Meat, at + UnityEngine.Random.insideUnitSphere * 0.03f, (dir * 0.7f + Vector3.up * 0.3f).normalized * UnityEngine.Random.Range(1.5f, 4f) * power + UnityEngine.Random.insideUnitSphere, UnityEngine.Random.Range(0.4f, 0.8f));
             int bowls = Cutter.ClearBowls(b, skin, r);   // 1.0.29: plain hole bowls under / by the opening go
             if (bowls > 0) Plugin.Detail($"[Gore] opening took {bowls} plain hole bowl(s) away");
-            Blood.ClearFlesh(p, hitBone, at, r * 1.15f);   // 1.0.8: Blood Flow's painted wound no longer covers the real ribs / organs
+            Blood.ClearFlesh(p, hitBone, at, r * 1.15f, Vector3.Dot(dir, outN) < 0f ? dir : -outN);   // 1.0.8: Blood Flow's painted wound no longer covers the real ribs / organs
             Blood.CutEdge(p, hitBone, skin, outN, r, size > 1.05f ? 1.3f : 1f);   // 1.0.27: painted torn edge, soaked cloth, blood runs
             double tAll = sw.Elapsed.TotalMilliseconds;
             if (tAll >= 8.0 && slowLogs++ < 60) Plugin.Detail($"[Gore] opening timing on {p.Profile?.Nickname}: {tAll:0.0} ms = insides built {tBuild:0.0}, skin / gear cut {tHole:0.0}, insides cut {tCuts:0.0}, rest {tAll - tBuild - tHole - tCuts:0.0}");
@@ -280,7 +280,7 @@ namespace Atsuko.Gore
                 {
                     Vector3 bw = t.Bone.TransformPoint(t.BackL), bn = t.Bone.TransformDirection(t.BackN).normalized;
                     Cutter.Hole(p, bw, bn, t.Bone, t.R * 0.9f, true, 0.03f, 0.1f, true, false);   // 1.0.25: no rim
-                    Blood.ClearFlesh(p, t.Bone, bw, t.R * 1.1f);
+                    Blood.ClearFlesh(p, t.Bone, bw, t.R * 1.1f, -bn);
                     Cutter.ClearBowls(b, bw, t.R * 0.9f);
                     Blood.CutEdge(p, t.Bone, bw, bn, t.R * 0.9f);
                     bool first = t.BackR <= 0f; t.BackR = t.R;
@@ -329,7 +329,7 @@ namespace Atsuko.Gore
                 Gibs.Spawn(Gibs.Kind.Guts, c0 + UnityEngine.Random.insideUnitSphere * 0.03f, outw * UnityEngine.Random.Range(1.2f, 3f) * power + Vector3.up * UnityEngine.Random.Range(0.2f, 1f) + UnityEngine.Random.insideUnitSphere, UnityEngine.Random.Range(0.22f, 0.38f));
             if (UnityEngine.Random.value < 0.5f)
                 Gibs.Spawn(Gibs.Kind.Meat, c0, outw * UnityEngine.Random.Range(1.2f, 3f) * power + UnityEngine.Random.insideUnitSphere, UnityEngine.Random.Range(0.3f, 0.55f));
-            Blood.ClearFlesh(p, t.Bone, c0, Mathf.Max(t.R, r) * 1.15f);
+            Blood.ClearFlesh(p, t.Bone, c0, Mathf.Max(t.R, r) * 1.15f, InW(t));
             Cutter.ClearBowls(b, c0, Mathf.Max(t.R, r));
             Plugin.Detail($"[Gore] torso pit on {p.Profile?.Nickname}: r {t.R:0.000} / {t.Max:0.000} m, depth {t.Depth:0.00} / {t.Thick:0.00} m, shards {shards}, gut bits {guts}, real pieces out {out1}");
             return true;
@@ -369,7 +369,7 @@ namespace Atsuko.Gore
                 }
                 ApplyCuts(o);
                 Gibs.Spawn(Gibs.Kind.Meat, lc + Random.insideUnitSphere * 0.02f, (-inw * 0.7f + Vector3.up * 0.3f) * Random.Range(1f, 2.5f) * power + Random.insideUnitSphere * 0.5f, Random.Range(0.25f, 0.4f));
-                Blood.ClearFlesh(p, t.Bone, lc, near.SkinR * 1.1f);
+                Blood.ClearFlesh(p, t.Bone, lc, near.SkinR * 1.1f, inw);
                 Cutter.ClearBowls(b, lc, near.SkinR);
                 Plugin.Detail($"[Gore] torso lobe grown on {p.Profile?.Nickname}: r {before:0.000} -> {near.R:0.000}, depth {near.Depth:0.00}");
                 return 1;
@@ -386,7 +386,7 @@ namespace Atsuko.Gore
                 var lobe = new Lobe { Centre = t.Bone.InverseTransformPoint(got), R = lr, SkinR = skinR, Depth = Mathf.Max(t.Depth * 0.7f, 0.05f), Lip = Cutter.LastHole };
                 t.Lobes.Add(lobe);
                 Blood.CutEdge(p, t.Bone, got, -inw, skinR);
-                Blood.ClearFlesh(p, t.Bone, got, skinR * 1.1f);
+                Blood.ClearFlesh(p, t.Bone, got, skinR * 1.1f, inw);
                 Cutter.ClearBowls(b, got, skinR);
                 ApplyCuts(o);
                 for (int i = 0; i < 2; i++)

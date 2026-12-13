@@ -252,7 +252,7 @@ namespace Atsuko.Gore
             ins.Gashes.Add(g);
             ApplyCuts(ins);
             Cutter.ClearBowls(b, c, r * 1.9f);
-            Blood.ClearFlesh(p, L, c, r * 1.3f);
+            Blood.ClearFlesh(p, L, c, r * 1.3f, inw);
             Blood.CutEdge(p, L, c, n, r, 0.8f);
             if (tear) for (int s = -1; s <= 1; s += 2) Blood.CutEdge(p, L, c + la * s * r * 0.7f, n, r * 0.8f, 0f);
             int chunks = Random.Range(1, 3);

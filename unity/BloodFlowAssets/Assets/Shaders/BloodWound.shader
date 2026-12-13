@@ -73,6 +73,7 @@ Shader "Atsuko/BloodFlow/Wound"
             {
                 if (_BloodFlowDebug > 0.5 && _BloodFlowDebug < 1.5) { fo d; d.g0 = half4(1, 0, 1, 1); d.g1 = 0; d.g2 = half4(0.5, 0.5, 0.5, 0); d.g3 = 1; return d; }
                 Surf sf = surface(i);
+                bfOpenings(sf.w);   // 1.1.12
                 if (_BloodFlowDebug > 2.5 && _BloodFlowDebug < 3.5) { fo d; d.g0 = half4(0, frac(sf.l.z * 20), sf.facing, 1); d.g1 = 0; d.g2 = half4(0.5, 0.5, 0.5, 0); d.g3 = 1; return d; }
                 float hitAt = i.data.x, R = i.data.y, seed = abs(i.data.z), bleedEnd = i.data.w;
                 bool exitW = i.data.z < 0;

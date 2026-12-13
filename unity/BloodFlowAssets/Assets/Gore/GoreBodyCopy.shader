@@ -29,7 +29,8 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
     CGINCLUDE
     #include "UnityCG.cginc"
     float4 _HoleA[16];
-    float4 _HoleB[16];
+    float4 _HoleB[16];   // .w: stretch (1 = round, up to ~1.8 = an oval along _HoleC.xyz)
+    float4 _HoleC[16];   // 1.1.12: xyz the hole's own sideways axis (world, turns with its bone), w its seed
     float _HoleCount;
 
     float bcHash(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -39,17 +40,29 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
         return lerp(lerp(lerp(bcHash(i), bcHash(i + float3(1, 0, 0)), f.x), lerp(bcHash(i + float3(0, 1, 0)), bcHash(i + float3(1, 1, 0)), f.x), f.y),
                     lerp(lerp(bcHash(i + float3(0, 0, 1)), bcHash(i + float3(1, 0, 1)), f.x), lerp(bcHash(i + float3(0, 1, 1)), bcHash(i + float3(1, 1, 1)), f.x), f.y), f.z);
     }
-    // nothing drawn inside a hole; a ragged rim from noise measured from the hole's start (moves with the hole, not the world)
+    // nothing drawn inside a hole. 1.1.12 (user: vary the shapes): each hole is measured in its own frame (along the shot w, its
+    // sideways axis u, v across), so its shape turns with the body; an oval (stretch along u, same area), big lobes + a fine torn edge
     void bodyHoles(float3 wp)
     {
         for (int i = 0; i < 16; i++)
         {
             if (i >= (int)_HoleCount) break;
             float3 a = _HoleA[i].xyz, ab = _HoleB[i].xyz - a;
-            float t = saturate(dot(wp - a, ab) / max(dot(ab, ab), 1e-8));
-            float d = length(wp - (a + ab * t));
-            float r = _HoleA[i].w;
-            r *= 0.8 + 0.4 * bcNoise((wp - a) / max(r * 0.35, 1e-4) + i * 3.7);
+            float L2 = max(dot(ab, ab), 1e-8);
+            float3 w = ab * rsqrt(L2);
+            float3 u = _HoleC[i].xyz; u = normalize(u - w * dot(u, w) + 1e-5);
+            float3 v = cross(w, u);
+            float t = saturate(dot(wp - a, ab) / L2);
+            float3 o = wp - (a + ab * t);
+            float s = max(_HoleB[i].w, 1);
+            float r = _HoleA[i].w * rsqrt(s);
+            float x = dot(o, u), y = dot(o, v);
+            float d = length(float3(x / s, y, dot(o, w)));
+            float3 q = float3(x, y, dot(wp - a, w));
+            float seed = _HoleC[i].w;
+            float lobes = bcNoise(q / max(r * 0.9, 1e-4) + seed);          // a few big bites out of the edge
+            float torn = bcNoise(q / max(r * 0.25, 1e-4) + seed * 1.7 + 11); // the fine torn rim
+            r *= 0.7 + 0.4 * lobes + 0.2 * torn;   // 0.7-1.3, about 1 on average (the painted torn ring sits at 1)
             clip(d - r);
         }
     }

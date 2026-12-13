@@ -15,21 +15,22 @@ namespace Atsuko.Gore
         const string GameShader = "p0/Reflective/Bumped Specular SMap_Decal";
         const int MaxHoles = 16;
 
-        struct Hole { public Transform Bone; public Vector3 A, B; public float R; }
+        struct Hole { public Transform Bone; public Vector3 A, B, U; public float R, Stretch, Seed; }   // 1.1.12: U (bone space), stretch, seed
 
         static readonly Dictionary<Material, Material> copies = new Dictionary<Material, Material>();
         static readonly HashSet<Material> ours = new HashSet<Material>();
         static readonly Dictionary<Renderer, Material[]> original = new Dictionary<Renderer, Material[]>();
         static readonly Dictionary<Renderer, List<Hole>> holes = new Dictionary<Renderer, List<Hole>>();
-        static readonly Vector4[] A = new Vector4[MaxHoles], B = new Vector4[MaxHoles];
+        static readonly Vector4[] A = new Vector4[MaxHoles], B = new Vector4[MaxHoles], C = new Vector4[MaxHoles];
         static MaterialPropertyBlock mpb;
         static float nextScan;
         static readonly int _DecalsTex = Shader.PropertyToID("_DecalsTex"), _DecalPower = Shader.PropertyToID("_DecalPower"),
-            _HoleA = Shader.PropertyToID("_HoleA"), _HoleB = Shader.PropertyToID("_HoleB"), _HoleCount = Shader.PropertyToID("_HoleCount");
+            _HoleA = Shader.PropertyToID("_HoleA"), _HoleB = Shader.PropertyToID("_HoleB"), _HoleC = Shader.PropertyToID("_HoleC"), _HoleCount = Shader.PropertyToID("_HoleCount");
         internal static int Swapped => original.Count;
         internal static int HoleCount;
 
-        static bool Wanted => Plugin.BodyShader != null && Plugin.BodyCopyTest != null && Plugin.BodyCopyTest.Value;
+        // 1.1.12: the shader holes switch alone is enough (the look check only for comparing the look: holes off, look check on/off)
+        static bool Wanted => Plugin.BodyShader != null && (Plugin.BodyCopyTest != null && Plugin.BodyCopyTest.Value || Plugin.ShaderHoles != null && Plugin.ShaderHoles.Value);
 
         internal static void Tick()
         {
@@ -114,6 +115,9 @@ namespace Atsuko.Gore
         internal static bool TryHole(SkinnedMeshRenderer s, Vector3 at, Vector3 n, float r, float outside)
         {
             if (!Wanted || Plugin.ShaderHoles == null || !Plugin.ShaderHoles.Value || s == null || !IsSwapped(s)) return false;
+            // 1.1.12: a mesh the hole does not reach (the head on a chest hit came in by its box) gets nothing (and no mesh cut either)
+            float reachR = r * 1.25f + 0.02f;
+            if (s.bounds.SqrDistance(at) > reachR * reachR && s.bounds.SqrDistance(at - n * 0.03f) > reachR * reachR) return true;
             Transform bone = null; float best = float.MaxValue;
             var bones = s.bones;
             if (bones != null) foreach (var t in bones) { if (t == null) continue; float d = (t.position - at).sqrMagnitude; if (d < best) { best = d; bone = t; } }
@@ -128,7 +132,11 @@ namespace Atsuko.Gore
                 var h = list[k]; h.R = Mathf.Min(h.R * 1.15f, 0.12f); list[k] = h;
                 return true;
             }
-            list.Add(new Hole { Bone = bone, A = bone.InverseTransformPoint(a), B = bone.InverseTransformPoint(b), R = r });
+            // 1.1.12: a random oval turn and length, and its own edge pattern
+            Vector3 side = Vector3.Cross(n, Random.onUnitSphere);
+            if (side.sqrMagnitude < 1e-4f) side = Vector3.Cross(n, Vector3.up);
+            list.Add(new Hole { Bone = bone, A = bone.InverseTransformPoint(a), B = bone.InverseTransformPoint(b), R = r,
+                                U = bone.InverseTransformDirection(side.normalized), Stretch = Random.Range(1f, 1.8f), Seed = Random.Range(0f, 100f) });
             HoleCount++;
             return true;
         }
@@ -148,11 +156,13 @@ namespace Atsuko.Gore
                 {
                     if (h.Bone == null || n >= MaxHoles) continue;
                     Vector3 a = h.Bone.TransformPoint(h.A), b = h.Bone.TransformPoint(h.B);
-                    A[n] = new Vector4(a.x, a.y, a.z, h.R); B[n] = new Vector4(b.x, b.y, b.z, 0f); n++;
+                    Vector3 u = h.Bone.TransformDirection(h.U);
+                    A[n] = new Vector4(a.x, a.y, a.z, h.R); B[n] = new Vector4(b.x, b.y, b.z, h.Stretch); C[n] = new Vector4(u.x, u.y, u.z, h.Seed); n++;
                 }
                 r.GetPropertyBlock(Mpb);
                 Mpb.SetVectorArray(_HoleA, A);
                 Mpb.SetVectorArray(_HoleB, B);
+                Mpb.SetVectorArray(_HoleC, C);
                 Mpb.SetFloat(_HoleCount, n);
                 r.SetPropertyBlock(Mpb);
             }

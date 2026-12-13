@@ -85,7 +85,24 @@ struct Surf
     float3 n;      // the surface's own normal (from the G-buffer)
     float2 uv;
     float facing;  // 1 = the surface faces the way the decal does
+    float3 w;      // world position (1.1.12)
 };
+
+// 1.1.12: Gore's openings into the body (tubes, world space; Bodies.PushOpenings): flesh / wound paint is left out inside them so
+// the ribs and organs seen through an opening stay clean, while the paint round the opening stays
+float4 _BFOpenA[32];
+float4 _BFOpenB[32];
+float _BFOpenCount;
+void bfOpenings(float3 wp)
+{
+    for (int i = 0; i < 32; i++)
+    {
+        if (i >= (int)_BFOpenCount) break;
+        float3 a = _BFOpenA[i].xyz, ab = _BFOpenB[i].xyz - a;
+        float t = saturate(dot(wp - a, ab) / max(dot(ab, ab), 1e-8));
+        clip(length(wp - (a + ab * t)) - _BFOpenA[i].w);
+    }
+}
 
 Surf surface(v2f i)
 {
@@ -94,6 +111,7 @@ Surf surface(v2f i)
     float3 fwd = -UNITY_MATRIX_V[2].xyz;
     float eyeDepth = LinearEyeDepth(SAMPLE_DEPTH_TEXTURE(_CameraDepthTexture, s.uv));
     float3 wpos = _WorldSpaceCameraPos + i.ray * (eyeDepth / dot(i.ray, fwd));
+    s.w = wpos;
     float3 d = wpos - float3(i.r.w, i.u.w, i.f.w);
     s.l = float3(dot(d, i.r.xyz), dot(d, i.u.xyz), dot(d, i.f.xyz));
     clip(i.size - abs(s.l));

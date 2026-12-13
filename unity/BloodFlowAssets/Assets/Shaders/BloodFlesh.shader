@@ -109,6 +109,7 @@ Shader "Atsuko/BloodFlow/Flesh"
             fo frag(v2f i)
             {
                 Surf sf = surface(i);
+                bfOpenings(sf.w);   // 1.1.12
                 float seed = i.data.z, kind = i.data.y, lastHit = i.data.w;
                 float2 p = sf.l.xz;
                 // parallax: the eye looks down into the sunk layers (one step)

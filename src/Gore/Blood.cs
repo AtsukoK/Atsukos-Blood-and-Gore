@@ -42,8 +42,8 @@ namespace Atsuko.Gore
         { try { BF.Spray.Fountain(at, power, ignore); } catch (Exception e) { Warn("fountain", e); } }
 
         // a bigger fountain biased the way the shot went + a fast wide spray out of the head
-        internal static void ClearFlesh(Player p, Transform bone, Vector3 at, float r)
-        { try { int n = BF.Bodies.ClearFlesh(p, bone, at, r); if (n > 0) Plugin.Detail($"[Gore] opening: {n} painted wound(s) cleared from it"); } catch (Exception e) { Warn("clear flesh", e); } }
+        internal static void ClearFlesh(Player p, Transform bone, Vector3 at, float r, Vector3 inward = default)
+        { try { int n = BF.Bodies.ClearFlesh(p, bone, at, r, inward); if (n > 0) Plugin.Detail($"[Gore] opening: {n} painted wound(s) cleared from it"); } catch (Exception e) { Warn("clear flesh", e); } }
         // 1.0.27: the painted torn edge, soaked cloth and blood runs round a cut-mode opening (Blood Flow CutEdge.cs)
         internal static void CutEdge(Player p, Transform bone, Vector3 at, Vector3 outN, float r, float runs = 1f)
         {

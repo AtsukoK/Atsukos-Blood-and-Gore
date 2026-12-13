@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.1.11")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.1.12")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -34,7 +34,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> BoxDepth, LeftoverSmall;
         internal static ConfigEntry<int> LeftoverCap;
         internal static ConfigEntry<bool> ShortRuns;
-        internal static ConfigEntry<bool> OffScreenSlow, CurvedRuns, ShaderRuns, TestRuns, TestPool, WetWounds, DebugBoxes;
+        internal static ConfigEntry<bool> OffScreenSlow, CurvedRuns, ShaderRuns, TestRuns, TestPool, WetWounds, DebugBoxes, KeepWoundsRoundOpenings;
         internal static ConfigEntry<bool> SmoothStreams, WoundsByEnergy, Gushes, Ooze, HeadWounds, BlastWounds, VisibleDrops, Mist, EdgeDrips, FleshWounds, HitPools, Enabled, Wounds, Trickles, Pools, Spray, Runs, Drips, DripsSelf, FloorImpacts, OwnShapes, Report, ExitAlways, Behind, PoolsFollow, Arterial, TestNow, TestShapes, GameWall, StreakTurn, HfxPictures, HfxDecalsOff, Squibs, OwnStamps, MediumSplats, FlipStamps, MistClouds, SpreadingSplats, Splashes, EdgeRuns, DarkenGameBlood, ReplaceGameBlood, LightMode, SizeByPower, HeadPourNeck, BloodDries, OpenPlumeMist, OpenBigSplat, FeetRose, HeadWallSplat, HeadKeepSize, CollarSoak, HeadSideSplats;
         internal static ConfigEntry<float> PaintFrameMs, SprayFrameMs, OffScreenAngle, BlastWallBlood, GushTime, OozeTime, BlastAmount, DropSize, SquirtChance, WoundSize, PoolSize, PoolTime, SprayAmount, SprayReach, RunLength, BleedTime, MaxDistance, SpatterSize, Brightness, FlowSpeed, ArterialPower, ArterialChance, AroundAmount, FleshAmount, SquibSize, MistSize, MistBrightness, SplashSize, HeadFountain, HeadSpray, UnderSplat, LowerWall, DripChance, FloorSplatSize, OpenFloorSplats, HeadFloorSplat, HeadBigSplats, BlastSplats, WallRunSpeed, LightFar, MinPunch, AllSize, SpatterShrink, SpatterFarSize, SpatterFarAt, BigSplatReach, DropFarSize, OpenPlume, OpenPlumeExits, OpenFan, AngledSize, SpurtSpeed, SpurtTime, FleshAmbient, NeckSoakAmount, HeadWallReach;
         internal static ConfigEntry<bool> RoundVariety, SplashPools, OffViewTrickles, BehindWalls;
@@ -104,6 +104,7 @@ namespace Atsuko.BloodFlow
             Report = Config.Bind(Layout.S(G, "Log a summary every 30 seconds"), "Log a summary every 30 seconds", true, "One line in the BepInEx log when anything happened: wounds, trickles, pools, stains, time used.");
 
             Wounds = Config.Bind(Layout.S(B, "Wounds on bodies"), "Wounds on bodies", true, "Entry and exit wounds painted on the body and clothes, which keep bleeding.");
+            KeepWoundsRoundOpenings = Config.Bind(Layout.S(B, "Keep painted wounds round openings"), "Keep painted wounds round openings", true, "1.1.12: when the body is torn open, the painted flesh wounds round it stay (only the part inside the opening is left out, so the ribs and organs show clean). Off = they are cleared as before 1.1.12.");
             WetWounds = Config.Bind(Layout.S(B, "Wet wounds (own shader)"), "Wet wounds (own shader)", true, "On: each wound is drawn by this mod's own shader on top of the body: a dark torn hole (an exit is bigger and ragged), blood soaking out into the cloth while it bleeds, and glossy trickles running down that dry later. Off: the old painted stains only. Next raid.");
             FleshWounds = Config.Bind(Layout.S(B, "Layered flesh wounds"), "Layered flesh wounds", true, "Dead Island 2 style: hits open the body in layers drawn on it (soaked cloth, torn skin, muscle, then ribs / gut / bone), wider and deeper with every hit in the same place. Nothing is cut out, so nothing is see-through. Next raid.");
             FleshAmount = Config.Bind(Layout.S(B, "Layered flesh wounds: how fast they open"), "Layered flesh wounds: how fast they open", 1f, new ConfigDescription("Higher = each hit opens the flesh wider and deeper.", new AcceptableValueRange<float>(0.4f, 2.5f)));

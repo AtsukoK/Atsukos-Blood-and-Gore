@@ -49,7 +49,7 @@ namespace Atsuko.BloodFlow
         public Collider[] FC;
         public readonly List<Wound> W = new List<Wound>();
         public readonly List<FarHit> FarHits = new List<FarHit>();   // 1.1.4 Simulated distant blood: hits past Distance, made real when near
-        public readonly List<(Transform Bone, Vector3 LP, float R)> NoFlesh = new List<(Transform, Vector3, float)>();   // 1.0.8: Gore's real torso openings (no painted wound over the real ribs / organs)
+        public readonly List<(Transform Bone, Vector3 LP, float R, Vector3 LD)> NoFlesh = new List<(Transform, Vector3, float, Vector3)>();   // 1.1.12: + inward direction (bone space; zero = a ball)   // 1.0.8: Gore's real torso openings (no painted wound over the real ribs / organs)
         readonly List<Renderer> rs = new List<Renderer>();
         float rsAt = -99f;
         public Collider[] Cols = new Collider[0];
@@ -296,14 +296,17 @@ namespace Atsuko.BloodFlow
         // hidden bone from now on, so it floated in the air); on the cut bone itself only what lies beyond the cut (along ax from C)
         // 1.0.8 (Gore cut mode): a real opening in the body at pos (radius r, on bone): the painted flesh wounds / wound marks there go (they
         // projected onto the real ribs and organs inside and hid them) and no new ones are painted inside it
-        internal static int ClearFlesh(IPlayer p, Transform bone, Vector3 pos, float r)
+        internal static int ClearFlesh(IPlayer p, Transform bone, Vector3 pos, float r, Vector3 inward = default)
         {
             var b = p != null ? Get(p) : null;
             if (b == null || bone == null) return 0;
             int n = 0;
             for (int i = b.NoFlesh.Count - 1; i >= 0; i--)
                 if (b.NoFlesh[i].Bone == bone && (b.NoFlesh[i].Bone.TransformPoint(b.NoFlesh[i].LP) - pos).sqrMagnitude < 0.0004f) b.NoFlesh.RemoveAt(i);   // the same opening grown
-            b.NoFlesh.Add((bone, bone.InverseTransformPoint(pos), r));
+            b.NoFlesh.Add((bone, bone.InverseTransformPoint(pos), r, inward.sqrMagnitude > 1e-6f ? bone.InverseTransformDirection(inward.normalized) : Vector3.zero));
+            // 1.1.12 (user: a big gut patch went back to plain clothes the moment a hole cut into it): the painted wounds stay; their
+            // shaders leave out only what lies inside the opening (PushOpenings -> _BFOpen*), so the ribs / organs inside stay clean
+            if (Plugin.KeepWoundsRoundOpenings.Value) return 0;
             for (int i = b.F.Count - 1; i >= 0; i--)
             {
                 var f = b.F[i];
@@ -319,6 +322,41 @@ namespace Atsuko.BloodFlow
                 b.W.RemoveAt(i); n++;
             }
             return n;
+        }
+
+        // 1.1.12: the openings near the camera for the flesh / wound decal shaders (BloodCommon.cginc bfOpenings): a tube from 4 cm
+        // outside the skin to 40 cm in along the opening's inward direction (a ball when it has none), radius 0.8 of the opening's
+        // (its rim keeps the paint: flesh on the torn wall looks right). Up to 32, nearest first.
+        const int OpenSlots = 32;
+        static readonly Vector4[] openA = new Vector4[OpenSlots], openB = new Vector4[OpenSlots];
+        static readonly List<(float d, Vector4 a, Vector4 b)> openTmp = new List<(float, Vector4, Vector4)>();
+        static readonly int _BFOpenA = Shader.PropertyToID("_BFOpenA"), _BFOpenB = Shader.PropertyToID("_BFOpenB"), _BFOpenCount = Shader.PropertyToID("_BFOpenCount");
+        static int lastOpenCount = -1;
+        internal static void PushOpenings()
+        {
+            openTmp.Clear();
+            if (Plugin.KeepWoundsRoundOpenings.Value)
+            {
+                var cam = Camera.main;
+                Vector3 cp = cam != null ? cam.transform.position : Vector3.zero;
+                foreach (var b in all.Values)
+                    foreach (var o in b.NoFlesh)
+                    {
+                        if (o.Bone == null) continue;
+                        Vector3 c = o.Bone.TransformPoint(o.LP);
+                        Vector3 a = c, e = c;
+                        if (o.LD != Vector3.zero) { Vector3 d = o.Bone.TransformDirection(o.LD); a = c - d * 0.04f; e = c + d * 0.4f; }
+                        openTmp.Add(((c - cp).sqrMagnitude, new Vector4(a.x, a.y, a.z, o.R * 0.8f), new Vector4(e.x, e.y, e.z, 0f)));
+                    }
+                if (openTmp.Count > OpenSlots) openTmp.Sort((x, y) => x.d.CompareTo(y.d));
+            }
+            int n = Mathf.Min(openTmp.Count, OpenSlots);
+            if (n == 0 && lastOpenCount == 0) return;
+            for (int i = 0; i < n; i++) { openA[i] = openTmp[i].a; openB[i] = openTmp[i].b; }
+            Shader.SetGlobalVectorArray(_BFOpenA, openA);
+            Shader.SetGlobalVectorArray(_BFOpenB, openB);
+            Shader.SetGlobalFloat(_BFOpenCount, n);
+            lastOpenCount = n;
         }
 
         // 1.0.29: margin past the opening's edge (red wound marks right by the rim looked like impact holes on the cut, user)
