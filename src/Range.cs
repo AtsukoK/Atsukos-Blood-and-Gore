@@ -251,7 +251,7 @@ namespace Atsuko.BloodFlow
                 small = new GUIStyle(box) { fontSize = 15, alignment = TextAnchor.MiddleCenter };
             }
             string K(BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> k) => k == null || k.Value.MainKey == KeyCode.None ? "-" : k.Value.ToString();
-            string D(int i) => Dummy.Ps[i] == null ? Dummy.States[i] : !Dummy.AliveAt(i) ? "down" : KillArmed ? "<color=#ff6b6b>next hit kills</color>" : "does not die";
+            string D(int i) => Dummy.Ps[i] == null ? Dummy.States[i] : !Dummy.AliveAt(i) ? "down" : Dummy.Mortal(i) ? "<color=#ffb347>dies from hits</color>" : KillArmed ? "<color=#ff6b6b>next hit kills</color>" : "does not die";
             string ds = Dummy.Count > 1 ? $"left (plain): {D(0)}   right (lines): {D(1)}" : $"dummy: {D(0)}";
             int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
             string clean = Plugin.RangeAutoClean.Value > 0f && LastHit > 0f ? $"  ·  cleans itself in {Mathf.Max(0f, Plugin.RangeAutoClean.Value - (Time.unscaledTime - LastHit)):0}s" : "";

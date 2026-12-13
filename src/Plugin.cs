@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.6")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.7")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -52,6 +52,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<KeyboardShortcut> RangeTurnLeftKey, RangeTurnRightKey;
         internal static ConfigEntry<string> FlightPathsCfg;   // 1.2.5 flight path editor
         internal static ConfigEntry<KeyboardShortcut> PathDrawKey;
+        internal static ConfigEntry<bool> RangeLeftMortal, RangeRightMortal;   // 1.2.7
         internal static ConfigEntry<bool> RoundVariety,SplashPools, OffViewTrickles, BehindWalls;
         internal static ConfigEntry<float> CorpseShadowFar, SmallGearFar, SmallGearSize;
         internal static ConfigEntry<bool> HideOccluded;
@@ -204,6 +205,8 @@ RangeWallDist = Config.Bind(Layout.S(W, "Test range wall behind the dummies (m)"
             ShotDist = Config.Bind(Layout.S(W, "Test shot distance (m)"), "Test shot distance (m)", 2.6f, new ConfigDescription("1.2.4: how far from the dummy the test rounds start (they start closer when a wall is in the way).", new AcceptableValueRange<float>(0.5f, 8f)));
 FlightPathsCfg = Config.Bind(Layout.S(W, "Flight paths (made in the flight path editor)"), "Flight paths (made in the flight path editor)", "", "1.2.5: your own launch paths for the kinds of spray, drawn in the test range (hit designer window, Flight paths). Written by the editor; empty = the built-in flights everywhere. Saved with the profiles.");
             PathDrawKey = Config.Bind(Layout.S(W, "Test range path drawing key"), "Test range path drawing key", new KeyboardShortcut(KeyCode.F6), "1.2.5: in the test range, starts / stops drawing flight paths: aim where the drops should land, click to add a path (wheel = speed, shift + wheel = scatter, Backspace = last one off). The kind of spray is picked in the hit designer window (Flight paths). None = off.");
+RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"), "Test range left dummy dies from hits", false, "1.2.7: on = the left (plain) dummy takes the real damage of every hit and dies like a scav would (head shot, enough body hits). Off = it does not die unless 'next hit kills' or a killing blow test. A dead one is replaced on clean up. Live.".Replace("'", ""));
+            RangeRightMortal = Config.Bind(Layout.S(W, "Test range right dummy dies from hits"), "Test range right dummy dies from hits", false, "1.2.7: the same for the right (lines) dummy. Live.");
             RangeWorldMarks = Config.Bind(Layout.S(W, "Test range marks in the world"), "Test range marks in the world", false, "1.2.0: the coloured landing marks and flight paths of the hit designer are also drawn in the room itself (you see them while walking), not only in the window picture. Live.");
             KillDirOnly = Config.Bind(Layout.S(W, "Directional floor splats only from the killing blow"), "Directional floor splats only from the killing blow", false, "1.1.23 (tester: the floor round a hit is full of streaky splats; they were meant for kills and head blowouts): on = only blood from the shot that kills (and head blowouts) lands directional on the floor; every other hit leaves round splats and round drops there. Walls keep theirs. In Fika as a client the kill can be known up to a second late, so the floor blood of a hit may appear a little later. Works together with 'Directional splats on the floor'. Live.");
             RoundVariety = Config.Bind(Layout.S(W, "Varied turn and size for floor splats"), "Varied turn and size for floor splats", true, "0.14.41: round drop splats get any turn, floor impacts (heavy splats with spines) are turned up to 35 degrees off the way they flew, and both get a wider spread of sizes, so the floor round a body looks less repetitive. Off = old look.");

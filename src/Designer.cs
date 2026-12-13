@@ -644,6 +644,13 @@ namespace Atsuko.BloodFlow
             if (Mathf.Abs(nt2 - Plugin.RangeDummyTurn.Value) > 0.1f) Set(Plugin.RangeDummyTurn, nt2);
             if (GUILayout.Button("Face me", GUILayout.Height(20))) Set(Plugin.RangeDummyTurn, 0f);
             GUILayout.EndHorizontal();
+            // 1.2.7: which dummies die from hits
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Dies from hits:", GUILayout.Width(132));
+            bool lm = GUILayout.Toggle(Plugin.RangeLeftMortal.Value, Dummy.Count > 1 ? "left (plain)" : "the dummy");
+            if (lm != Plugin.RangeLeftMortal.Value) Set(Plugin.RangeLeftMortal, lm);
+            if (Dummy.Count > 1) { bool rm = GUILayout.Toggle(Plugin.RangeRightMortal.Value, "right (lines)"); if (rm != Plugin.RangeRightMortal.Value) Set(Plugin.RangeRightMortal, rm); }
+            GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
             freshDummy = GUILayout.Toggle(freshDummy, "Fresh dummy for every test");
             GUILayout.EndHorizontal();

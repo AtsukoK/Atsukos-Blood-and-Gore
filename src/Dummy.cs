@@ -53,6 +53,7 @@ namespace Atsuko.BloodFlow
         internal static int SlotOf(Player p) { if (p == null) return -1; for (int i = 0; i < 2; i++) if (Ps[i] == p) return i; return -1; }
         internal static bool Is(Player p) => SlotOf(p) >= 0;
         internal static string Name(int i) => i == 0 ? "plain dummy" : "lines dummy";
+        internal static bool Mortal(int i) => i == 0 ? Plugin.RangeLeftMortal != null && Plugin.RangeLeftMortal.Value : Plugin.RangeRightMortal != null && Plugin.RangeRightMortal.Value;
 
         internal static void Tick()
         {
@@ -264,6 +265,7 @@ namespace Atsuko.BloodFlow
                 | EDamageType.Blunt | EDamageType.Landmine | EDamageType.Impact | EDamageType.ThermobaricExplosion | EDamageType.Artillery | EDamageType.Btr;
             if ((damageInfo.DamageType & hits) == 0) { damage = 0f; return; }
             DirtyA[i] = true; Range.Hit();
+            if (Mortal(i)) return;   // 1.2.7: this one takes the real damage
             if (Range.KillArmed) { Range.KillArmed = false; killUntil = Time.time + 0.3f; killSlot = i; }
             bool kill = (KillNext && i == Target) || (Time.time < killUntil && i == killSlot);
             damage = kill ? damage * 60f + 200f : 0f;
