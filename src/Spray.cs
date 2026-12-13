@@ -1051,11 +1051,12 @@ namespace Atsuko.BloodFlow
                 n = fl.normal;
                 l.Dir = away.sqrMagnitude > 1e-4f ? (away.normalized + Vector3.down).normalized : Vector3.down;
             }
+            if (!FloorKeep(n)) return;   // 1.1.22
             float half = l.Big * Plugin.FloorSplatSize.Value;    // 0.14.21 (user): floor splats a little smaller than wall ones
             Vector3 along = Vector3.ProjectOnPlane(l.Dir, n);
             // 0.14.25: still going sideways when it lands (under hits, open floor): a floor impact picture, spines on the way it went;
             // nearly straight down (head drops): the radial large splat
-            bool sideways = along.magnitude > 0.12f;   // sine of its angle off straight down: under-hit blobs ~0.12-0.25, open floor ~0.3-0.5, head drops < 0.1
+            bool sideways = along.magnitude > 0.12f && DirOk(n);   // 1.1.22: or round by "Directional splats on the floor"   // sine of its angle off straight down: under-hit blobs ~0.12-0.25, open floor ~0.3-0.5, head drops < 0.1
             if (World.Stamps) World.Stamp(p, n, along, sideways && Plugin.FloorImpacts.Value ? half * 1.15f : half, sideways && Plugin.FloorImpacts.Value ? World.FloorHeavy : World.StampLarge);
             else if (World.Splats != null) { World.Axes(n, Rand(0f, 360f), out _, out var ad); World.PutSplat(p, n, ad, half * 0.6f, 1.2f); }
             BigSplats++; Spatters++;
@@ -1132,6 +1133,11 @@ namespace Atsuko.BloodFlow
                 flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + back * 0.02f, V = d * Rand(1.5f, 4.5f) * Mathf.Lerp(0.8f, 1.2f, energy), Origin = at, Size = Mathf.Lerp(0.006f, 0.02f, big) * cal, Kind = KStain, Ign = ignore, T0 = Time.time + Rand(0f, 0.08f) });
             }
         }
+
+        // 1.1.22 (tester): floor blood may land directional only this share of the time (walls always may)
+        static bool DirOk(Vector3 n) => n.y <= 0.6f || Plugin.FloorDirectional.Value >= 1f || Random.value < Plugin.FloorDirectional.Value;
+        // 1.1.22 (tester: too much on the floor round a hit): keep this share of hit blood landing on a floor
+        static bool FloorKeep(Vector3 n) => n.y <= 0.6f || Plugin.FloorAmount.Value >= 1f || Random.value < Plugin.FloorAmount.Value;
 
         static Vector3 Cone(Vector3 dir, Vector3 side, float deg) =>
             Quaternion.AngleAxis(Rand(0f, 360f), dir) * (Quaternion.AngleAxis(Rand(0f, deg), side) * dir);
@@ -1286,6 +1292,7 @@ namespace Atsuko.BloodFlow
             }
             // 0.14.41 (user reference: a liquid splash sim): drops of one burst landing near each other are joined by thin strands,
             // heavy ones become small spreading pools that merge, small ones landing in such a pool are taken in
+            if (l.Burst != 0 && (l.Kind == KStain || l.Kind == KSpatter) && !FloorKeep(l.N)) return;   // 1.1.22
             if (l.Burst != 0 && !lf && (l.Kind == KStain || l.Kind == KSpatter))
             {
                 if (Absorb(l)) return;
@@ -1332,7 +1339,8 @@ namespace Atsuko.BloodFlow
                 if (keep) farK = 1f;
                 float baseK = sk > 0f ? Mathf.Lerp(grow * farK, shrink, sk) : grow * farK;
                 float sz = Mathf.Clamp(baseK * l.Size, 0.08f * Mathf.Lerp(1f, 0.6f, sk), 0.6f) * Plugin.SpatterSize.Value * floorK;
-                float stretch = Mathf.Clamp(1f / Mathf.Max(0.4f, cosHit), 1f, 2.3f);
+                bool dOk = DirOk(n);   // 1.1.22: round on the floor by "Directional splats on the floor" (also not stretched)
+                float stretch = dOk ? Mathf.Clamp(1f / Mathf.Max(0.4f, cosHit), 1f, 2.3f) : 1f;
                 Vector3 c = l.P + along * sz * (stretch - 1f) * 0.5f;
                 // 0.14.0 splat sheets: the main cluster close behind a hit is a big wall splat; far ones break up into drops; the rest
                 // fine spray or a medium splat
@@ -1354,14 +1362,14 @@ namespace Atsuko.BloodFlow
                     return;
                 }
                 // 0.14.25: the main cluster landing on a floor close behind: a floor impact picture (spines along the way it flew)
-                if (World.Drips && Plugin.FloorImpacts.Value && n.y > 0.6f && l.Main && l.Travel < 1.6f)
+                if (World.Drips && Plugin.FloorImpacts.Value && n.y > 0.6f && l.Main && l.Travel < 1.6f && dOk)
                     World.Stamp(l.P, n, along, sz * stretch * 1.15f, World.FloorHeavy);
                 else if (World.Stamped != null)
                 {
                     // 1.0.4 (user clip: a blast threw blood sideways along a wall, yet it landed as round blob clusters): a cluster that
                     // comes in at a slant gets a directional spray picture, its tail along the flight
                     int g = tile / 16;
-                    if (cosHit < Plugin.SlantAt.Value && (g == World.StampDrops || g == World.StampSpray || g == World.StampLarge)) g = World.SprayDirectional;   // 1.0.6: the big main one too
+                    if (dOk && cosHit < Plugin.SlantAt.Value && (g == World.StampDrops || g == World.StampSpray || g == World.StampLarge)) g = World.SprayDirectional;   // 1.0.6: the big main one too
                     World.Stamp(c, n, along, sz * stretch, g);     // 0.14.6: own shader, spreads in
                 }
                 else World.Put(World.Spatter, World.Alloc(World.Spatter, World.NewId()), c, n, right, along, sz, sz * stretch, 0.05f + sz * 0.12f, tile);
@@ -1401,7 +1409,7 @@ namespace Atsuko.BloodFlow
             }
             bool impact = World.Impacts && (l.Main || l.Size >= 0.01f);
             if (impact)
-                World.Stamp(l.P, n, along, l.Size * (l.Main ? Rand(2.6f, 3.4f) : Rand(1.9f, 2.6f)) * far, cosHit > Plugin.RoundAt.Value ? World.ImpactRound : World.ImpactAngled);
+                World.Stamp(l.P, n, along, l.Size * (l.Main ? Rand(2.6f, 3.4f) : Rand(1.9f, 2.6f)) * far, cosHit > Plugin.RoundAt.Value || !DirOk(n) ? World.ImpactRound : World.ImpactAngled);
             else if (l.Main && World.Stamps) World.Stamp(l.P, n, along, l.Size * Rand(2.2f, 3.2f), World.StampMedium);   // 0.14.5 (no impact sheets)
             if (!lf && (l.Main || l.Size >= 0.009f) && n.y > 0.5f && l.Speed > 1.5f)
                 Atsuko.BloodFlow.Crown.Splash(l.P, n, l.Dir * l.Speed, l.Size, OnPool(l.P));
@@ -1412,7 +1420,7 @@ namespace Atsuko.BloodFlow
             else if (World.Splats != null)
                 // own splats: the real stretch of a drop hitting at an angle (length / width = 1 / sin of the angle), so most land round
                 // or oval and only the glancing ones become slashes (the exaggerated stretch made a field of tadpoles)
-                World.PutSplat(l.P, n, along, l.Size * 0.5f * far, DropStretch(cosHit, l.Speed, l.Size));
+                World.PutSplat(l.P, n, along, l.Size * 0.5f * far, DirOk(n) ? DropStretch(cosHit, l.Speed, l.Size) : 1f);   // 1.1.22
             else if (st < 1.7f)
                 World.Put(World.Stains, World.Alloc(World.Stains, World.NewId()), cc, n, right, along, l.Size, l.Size * st, 0.04f + l.Size, World.RandomTile(World.Stains));
             else
