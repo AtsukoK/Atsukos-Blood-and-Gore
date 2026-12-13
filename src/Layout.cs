@@ -23,7 +23,7 @@ namespace Atsuko.BloodFlow
             Put("1. General", "Enabled", "Own blood shapes", "Blood brightness", "Blood size (everything)", "Splat size follows the round power",
                 "Light mode", "Flow speed", "Blood dries and darkens");
             byOldAndKey["Blood 1. General\nWeakest round counts as"] = "1. General";
-            Put("2. Wounds and bleeding", "Wounds on bodies", "Wet wounds (own shader)", "Keep painted wounds round openings", "Layered flesh wounds", "Layered flesh wounds: how fast they open",
+            Put("2. Wounds and bleeding", "Wounds on bodies", "Wet wounds (own shader)", "Keep painted wounds round openings", "Paint left out of a shader hole (share)", "Layered flesh wounds", "Layered flesh wounds: how fast they open",
                 "Wound size", "Blood runs down bodies", "Exit on every hit", "Wounds follow the round energy", "Head wounds in layers", "Wound squirts",
                 "Bleeding time", "Flesh wound ambient light", "Wound bursts", "Wound burst size");
             Put("3. Arterial sprays and gushes", "Arterial sprays", "Arterial chance", "Arterial power", "Gushes", "Gush length (s)",

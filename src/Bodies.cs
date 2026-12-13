@@ -339,6 +339,11 @@ namespace Atsuko.BloodFlow
             {
                 var cam = Camera.main;
                 Vector3 cp = cam != null ? cam.transform.position : Vector3.zero;
+                // 1.1.19 (user: a big torn paint patch vanished round the hole the moment the hole came): with shader holes the clothes
+                // hole is an oval (narrow side down to 1/sqrt(1.8) = 0.75 of its radius) with a torn edge reaching in to 0.7 of that, about
+                // 0.52 x the cut radius, while o.R is 1.15 x it: 0.8 x o.R wiped the paint off a ring of cloth round the hole. 0.42 x o.R
+                // (0.48 x the cut radius) stays inside every hole edge; mesh cuts keep 0.8.
+                float k = Atsuko.Gore.BodyCopy.HolesOn ? Plugin.OpeningPaintCut.Value : 0.8f;
                 foreach (var b in all.Values)
                     foreach (var o in b.NoFlesh)
                     {
@@ -346,7 +351,7 @@ namespace Atsuko.BloodFlow
                         Vector3 c = o.Bone.TransformPoint(o.LP);
                         Vector3 a = c, e = c;
                         if (o.LD != Vector3.zero) { Vector3 d = o.Bone.TransformDirection(o.LD); a = c - d * 0.04f; e = c + d * 0.4f; }
-                        openTmp.Add(((c - cp).sqrMagnitude, new Vector4(a.x, a.y, a.z, o.R * 0.8f), new Vector4(e.x, e.y, e.z, 0f)));
+                        openTmp.Add(((c - cp).sqrMagnitude, new Vector4(a.x, a.y, a.z, o.R * k), new Vector4(e.x, e.y, e.z, 0f)));
                     }
             }
             // 1.1.16 (user: ribs and guts hard to see): shader holes keep the wound paint off what shows through them too
