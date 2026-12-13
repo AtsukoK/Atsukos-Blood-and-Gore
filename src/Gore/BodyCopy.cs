@@ -47,7 +47,7 @@ namespace Atsuko.Gore
             _CutP = Shader.PropertyToID("_CutP"), _CutX = Shader.PropertyToID("_CutX"), _CutE = Shader.PropertyToID("_CutE"),
             _CutCount = Shader.PropertyToID("_CutCount"), _CutMode = Shader.PropertyToID("_CutMode");
         internal static int Swapped => original.Count;
-        internal static int HoleCount, SwappedOnHit, LimbCuts;
+        internal static int HoleCount, SwappedOnHit, LimbCuts, MergedHoles, AbsorbedHoles;
 
         // 1.1.12: the shader holes switch alone is enough (the look check only for comparing the look: holes off, look check on/off)
         static bool Wanted => Plugin.BodyShader != null && (Plugin.BodyCopyTest != null && Plugin.BodyCopyTest.Value || Plugin.ShaderHoles != null && Plugin.ShaderHoles.Value);
@@ -197,13 +197,104 @@ namespace Atsuko.Gore
                 var h = list[k]; h.R = Mathf.Min(h.R * 1.15f, 0.12f); list[k] = h;
                 return true;
             }
+            // 1.1.15 (user: shots on the same place stack holes over each other): a shot inside an opening already there makes no new hole,
+            // that one grows just enough to cover what this bullet tore (one hole, one outline)
+            if (Absorb(list, at, n, r)) return true;
             // 1.1.12: a random oval turn and length, and its own edge pattern
             Vector3 side = Vector3.Cross(n, Random.onUnitSphere);
             if (side.sqrMagnitude < 1e-4f) side = Vector3.Cross(n, Vector3.up);
-            list.Add(new Hole { Bone = bone, A = bone.InverseTransformPoint(a), B = bone.InverseTransformPoint(b), R = r,
-                                U = bone.InverseTransformDirection(side.normalized), Stretch = Random.Range(1f, 1.8f), Seed = Random.Range(0f, 100f) });
+            float R = r, stretch = Random.Range(1f, 1.8f);
+            // 1.1.15 (user: a hit between two holes should join them into one outline): a hit near holes already there stretches its
+            // oval toward them (and grows if it must) until it reaches well into each; the shader clips the union, so the outlines merge
+            Vector3 shift = Merge(list, at, n, r, ref R, ref stretch, ref side);
+            a += shift; b += shift;
+            list.Add(new Hole { Bone = bone, A = bone.InverseTransformPoint(a), B = bone.InverseTransformPoint(b), R = R,
+                                U = bone.InverseTransformDirection(side.normalized), Stretch = stretch, Seed = Random.Range(0f, 100f) });
             HoleCount++;
             return true;
+        }
+
+        // how far the oval (R, stretch along u, as the shader draws it) reaches in direction dir (in the plane across n)
+        static float Reach(float R, float s, Vector3 u, Vector3 v, Vector3 dir)
+        {
+            float c = Vector3.Dot(dir, u), sn = Vector3.Dot(dir, v);
+            return R / Mathf.Sqrt(c * c / s + sn * sn * s);
+        }
+
+        static bool Absorb(List<Hole> list, Vector3 at, Vector3 n, float r)
+        {
+            if (Plugin.MergeShaderHoles != null && !Plugin.MergeShaderHoles.Value) return false;
+            int k = -1; float kIn = 0f; Vector3 kDir = Vector3.zero; float kDist = 0f, kReach = 0f;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var h = list[i];
+                if (h.Bone == null) continue;
+                Vector3 ha = h.Bone.TransformPoint(h.A), hb = h.Bone.TransformPoint(h.B), ab = hb - ha;
+                if (ab.sqrMagnitude < 1e-8f || Vector3.Dot(ab.normalized, n) > -0.5f) continue;   // shot from quite another side: its own hole
+                float t = Mathf.Clamp01(Vector3.Dot(at - ha, ab) / ab.sqrMagnitude);
+                Vector3 off = Vector3.ProjectOnPlane(at - (ha + ab * t), n);
+                float dist = off.magnitude;
+                Vector3 w = ab.normalized, u = h.Bone.TransformDirection(h.U); u = (u - w * Vector3.Dot(u, w)).normalized; Vector3 v = Vector3.Cross(w, u);
+                Vector3 dir = dist > 1e-5f ? off / dist : u;
+                float reach = Reach(h.R, Mathf.Max(h.Stretch, 1f), u, v, dir);
+                float inside = dist / Mathf.Max(reach, 1e-4f);   // 0 = middle, 1 = on the edge
+                if (inside < 0.7f && (k < 0 || inside < kIn)) { k = i; kIn = inside; kDir = dir; kDist = dist; kReach = reach; }
+            }
+            if (k < 0) return false;
+            var hk = list[k];
+            // cover the new bullet's own tear (its far side from the middle), with room for the torn edge noise
+            float need = (kDist + r * 0.9f) / 0.85f;
+            if (kReach < need) hk.R = Mathf.Min(hk.R * Mathf.Min(need / kReach, 1.4f), 0.12f);
+            list[k] = hk;
+            AbsorbedHoles++;
+            return true;
+        }
+
+        static readonly List<(Vector3 dir, float need)> mergeNb = new List<(Vector3, float)>();
+        static Vector3 Merge(List<Hole> list, Vector3 at, Vector3 n, float r, ref float R, ref float stretch, ref Vector3 side)
+        {
+            if (Plugin.MergeShaderHoles != null && !Plugin.MergeShaderHoles.Value) return Vector3.zero;
+            mergeNb.Clear();
+            int best = -1; float bestNeed = 0f;
+            foreach (var h in list)
+            {
+                if (h.Bone == null) continue;
+                Vector3 ha = h.Bone.TransformPoint(h.A), hb = h.Bone.TransformPoint(h.B), ab = hb - ha;
+                float t = Mathf.Clamp01(Vector3.Dot(at - ha, ab) / Mathf.Max(1e-8f, ab.sqrMagnitude));
+                Vector3 off = Vector3.ProjectOnPlane(ha + ab * t - at, n);
+                float dist = off.magnitude;
+                if (dist < 1e-4f) continue;                                    // the same spot: the oval already covers it
+                if (dist > r + h.R + 0.012f) continue;                         // edges more than ~1 cm apart: the strip of cloth stays
+                if (ab.sqrMagnitude < 1e-8f || Vector3.Dot(ab.normalized, n) > -0.5f) continue;   // a hole from another side (an exit wound)
+                // reach past the neighbour's middle edge by a good margin (the torn edge noise can pull either rim in to 0.7)
+                float need = (dist - 0.35f * h.R) / 0.8f;
+                mergeNb.Add((off / dist, need));
+                if (need > bestNeed) { bestNeed = need; best = mergeNb.Count - 1; }
+            }
+            if (best < 0) return Vector3.zero;
+            // the long axis toward the neighbour that needs most reach (two neighbours either side: the line through them)
+            Vector3 u = mergeNb[best].dir, v = Vector3.Cross(n, u).normalized;
+            side = u;
+            // the shader's oval reaches R*sqrt(s) along u and R/sqrt(s) across: length L = the need, width W = about the bullet's own
+            float W = Mathf.Max(0.85f * r, 0.008f), L = Mathf.Max(bestNeed, W);
+            // every neighbour on one side: the oval runs from the bullet's own edge (behind it) to them, its middle moved that way
+            bool oneSide = true; foreach (var nb in mergeNb) if (Vector3.Dot(nb.dir, u) < 0.2f) { oneSide = false; break; }
+            Vector3 shift = Vector3.zero;
+            if (oneSide) { shift = u * ((L - W) * 0.5f); L = (L + W) * 0.5f; }
+            float s = Mathf.Min(L / W, 6f);
+            float Rn = L / Mathf.Sqrt(s);
+            // grow until every neighbour is reached (neighbours off the long axis), capped
+            foreach (var nb in mergeNb)
+            {
+                float need = nb.need - Vector3.Dot(nb.dir, shift);   // from the moved middle
+                float reach = Reach(Rn, s, u, v, nb.dir);
+                if (reach < need) Rn *= need / reach;
+            }
+            R = Mathf.Min(Rn, 0.12f);
+            stretch = s;
+            MergedHoles++;
+            Plugin.Detail($"[Gore] shader hole joined to {mergeNb.Count} near hole(s): radius {r:0.000} -> {R:0.000}, stretch {stretch:0.0}{(oneSide ? ", moved toward them" : "")}");
+            return shift;
         }
 
         // ---- 1.1.14 limb / neck / head cuts ----

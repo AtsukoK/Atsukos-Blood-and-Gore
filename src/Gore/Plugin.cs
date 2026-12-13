@@ -52,7 +52,7 @@ namespace Atsuko.Gore
         internal static ConfigEntry<int> HeadFlaps, HeadSpurts, MaxHoles, MaxGibs, TorsoHits, RibHits, LimbHits;
         internal static Shader Flesh, BoneShader, HeadShader;
         internal static Shader BodyShader;   // 1.1.11 prototype: copy of the game's SMap_Decal body shader with shader holes (BodyCopy.cs)
-        internal static ConfigEntry<bool> BodyCopyTest, ShaderHoles;
+        internal static ConfigEntry<bool> BodyCopyTest, ShaderHoles, MergeShaderHoles;
         float holeAt = -1f, cutAt = -1f;
 
         static BepInEx.Configuration.ConfigFile Config => Atsuko.BloodFlow.Plugin.Cfg;
@@ -92,7 +92,8 @@ namespace Atsuko.Gore
             LaserAim = Config.Bind(Atsuko.BloodFlow.Layout.S(T, "Laser aim (off hand)"), "Laser aim (off hand)", false, "A laser from your off hand: point it at a bot (alive or dead) and pull the off-hand trigger to make the test below there. The laser turns green on a body.");
             LaserDoes = Config.Bind(Atsuko.BloodFlow.Layout.S(T, "Laser trigger does"), "Laser trigger does", LaserShot.Open, "What the off-hand trigger makes where the laser points: a hole (size below), a cut limb, (Pool) a Blood Flow blood pool on the floor, (Open) what a big round does: the head or chest / belly torn open, an arm or leg off, or (BlowHead) the full head burst on the head pointed at (once per body), or (HeadThrough, 1.0.76) a clean hole through the head pointed at.");
             BodyCopyTest = Config.Bind(Atsuko.BloodFlow.Layout.S(T, "Test: own body shader (look check)"), "Test: own body shader (look check)", false, "1.1.11 PROTOTYPE: bodies, clothes and gear drawn with this mod's copy of the game's body shader. Switch on and off while looking at a body: it must look the same. Off gives the game material back.");
-            ShaderHoles = Config.Bind(Atsuko.BloodFlow.Layout.S(T, "Test: shader holes instead of cuts"), "Test: shader holes instead of cuts", false, "1.1.11 PROTOTYPE (1.1.12: works on its own): holes on bodies and clothes are left out by the shader instead of cut into the mesh (no stutter). Limbs off and head bursts still cut.");
+            ShaderHoles = Config.Bind(Atsuko.BloodFlow.Layout.S(T, "Test: shader holes instead of cuts"), "Test: shader holes instead of cuts", false, "1.1.11 PROTOTYPE (1.1.12: works on its own): holes on bodies and clothes are left out by the shader instead of cut into the mesh (no stutter). Since 1.1.14 limbs off, neck and head cuts and the half-head blow are done by the shader too.");
+            MergeShaderHoles = Config.Bind(Atsuko.BloodFlow.Layout.S(T, "Join shader holes that touch"), "Join shader holes that touch", true, "1.1.15: a shot inside an opening grows that opening instead of stacking a new hole on it, and a shot touching holes next to it stretches toward them, so they join into one torn opening with a single outline (a hit between two holes joins all three). Holes further apart keep their strips of cloth.");
             const string S = "Gore 3. Shots";
             FromShots = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Gore from shots on the dead"), "Gore from shots on the dead", true, "Hits on dead bodies (also ragdolls, and the killing shot) tear holes: a small one where the round goes in, a bigger one where it comes out. A big hit on the head opens it.");
             ShotHole = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Shot hole size (m)"), "Shot hole size (m)", 0.02f, new ConfigDescription("Radius of an entry hole from a 7.62 round at full speed (others scale with calibre and speed); exits are 1.5x.", new AcceptableValueRange<float>(0.008f, 0.06f)));
