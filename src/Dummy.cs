@@ -141,7 +141,7 @@ namespace Atsuko.BloodFlow
                             catch (Exception e) { kinds += "| floor test failed " + e.Message; }
                             lowNote = $"{low.name} at {low.worldCenterOfMass.y - TestRoom.O.y:0.00} m, speed {low.velocity.magnitude:0.0}, mode {low.collisionDetectionMode}, own colliders {own}: {kinds}";
                         }
-                        Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} 2 s after death: root was moved {rootDrift[i]:0.00} m in all (held in place), kinematic parts: {(kin == "" ? "none" : kin)}; lowest part {lowNote}");
+                        Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} 2 s after death: root was moved {rootDrift[i]:0.00} m in all (held in place), kinematic parts: {(kin == "" ? "none" : kin)}; lowest part {lowNote}; test cubes (dropped from 1.5 m): {CubeNote()}");
                     }
                 }
             }
@@ -320,6 +320,31 @@ namespace Atsuko.BloodFlow
         // stop a ragdoll touching the room and undo it: rigidbodies with collisions off, colliders told to ignore the room colliders,
         // the dummy in another physics scene than the room (then the room's floor and walls are copied into the dummy's scene).
         static GameObject sceneFloor;
+        // 1.2.14: two plain test cubes dropped at each death (Deadbody / Default layer): do ANY bodies land on this floor?
+        static readonly List<Rigidbody> cubes = new List<Rigidbody>();
+        static void DropCubes()
+        {
+            foreach (var c in cubes) if (c != null) UnityEngine.Object.Destroy(c.gameObject);
+            cubes.Clear();
+            int k = 0;
+            foreach (var ln in new[] { "Deadbody", "Default" })
+            {
+                int l = LayerMask.NameToLayer(ln); if (l < 0) continue;
+                var g = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                g.name = "Blood & Gore test cube " + ln;
+                g.transform.localScale = Vector3.one * 0.3f;
+                g.transform.position = TestRoom.O + new Vector3(k == 0 ? -2.6f : 2.6f, 1.5f, -2f);
+                g.layer = l;
+                var rb = g.AddComponent<Rigidbody>(); rb.mass = 5f;
+                cubes.Add(rb); k++;
+            }
+        }
+        static string CubeNote()
+        {
+            string s = "";
+            foreach (var c in cubes) if (c != null) s += $"{c.name.Replace("Blood & Gore test cube ", "")} cube at {c.position.y - TestRoom.O.y:0.00} m; ";
+            return s == "" ? "no cubes" : s;
+        }
         static string Names(int mask) { var s = ""; for (int l = 0; l < 32; l++) if ((mask & (1 << l)) != 0) s += LayerMask.LayerToName(l) + ","; return s; }
         static void DeathPhysics(int i, Player p, Rigidbody[] rbs)
         {
@@ -369,6 +394,7 @@ namespace Atsuko.BloodFlow
                 int deadMask = 1 << dead;
                 foreach (var rc in roomCols) if (rc != null) { rc.includeLayers = rc.includeLayers.value | deadMask; rc.excludeLayers = rc.excludeLayers.value & ~deadMask; }
                 Physics.SyncTransforms();
+                DropCubes();
                 Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} layer overrides: bodies with exclusions {rbEx}, colliders with exclusions {colEx} (all cleared) {exNote}");
                 Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} death physics: {where}; rigidbodies with collisions off {noDetect} (turned on); collider pairs told to ignore the room {ignoredPairs} (undone); trigger colliders {trig}; moving non-convex mesh colliders {meshNC}; Deadbody vs HighPolyCollider ignored now {Physics.GetIgnoreLayerCollision(dead, hp)}; physics auto {Physics.autoSimulation}, step {Time.fixedDeltaTime:0.000}");
             }

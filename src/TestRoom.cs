@@ -156,6 +156,25 @@ namespace Atsuko.BloodFlow
             Light("light low", new Vector3(1.8f, 0.8f, 1.2f), 0.8f);
             Light("light shooter", new Vector3(0f, 3.3f, -4.6f), 1.4f);
             Light("light far", new Vector3(0f, 3.3f, 7.5f), 1.0f);
+            // 1.2.14: a second floor as a KINEMATIC rigidbody (not a static collider) on the bullet layer and on Terrain: dead dummies
+            // went through the static floor with nothing in the way (overlap true, pair not ignored, layers allowed)
+            try
+            {
+                var kf = new GameObject("ragdoll floor (kinematic)");
+                kf.transform.SetParent(root.transform, false);
+                kf.transform.localPosition = new Vector3(0f, -3f, 1.05f);
+                var krb = kf.AddComponent<Rigidbody>(); krb.isKinematic = true; krb.useGravity = false;
+                foreach (var ln in new[] { "HighPolyCollider", "Terrain" })
+                {
+                    int l = LayerMask.NameToLayer(ln); if (l < 0) continue;
+                    var c = new GameObject("ragdoll floor " + ln);
+                    c.transform.SetParent(kf.transform, false);
+                    c.transform.localScale = new Vector3(13.2f, 6f, 23.1f);
+                    c.AddComponent<BoxCollider>(); c.layer = l;
+                }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test room kinematic floor: " + e.Message); }
+            Physics.SyncTransforms();
             Box = new Bounds(O + new Vector3(0f, 1.8f, 1.05f), new Vector3(9f, 6f, 20f));
 
             Rt = new RenderTexture(1280, 800, 24, RenderTextureFormat.ARGB32) { name = "B&G test room", antiAliasing = 1 };
