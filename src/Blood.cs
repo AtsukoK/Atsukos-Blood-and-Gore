@@ -47,6 +47,7 @@ namespace Atsuko.BloodFlow
         static int drawnN, drawnGame, drawnOurs, drawnBodies;
         static int retries;
         static Vector3 cam;
+        internal static double LastMs;   // 1.1.26: this mod's blood work last frame (hit designer)
 
         static float Rand(float a, float b) => UnityEngine.Random.Range(a, b);
 
@@ -60,7 +61,7 @@ namespace Atsuko.BloodFlow
 
         static void Reset()
         {
-            TestRoom.Reset();   // 1.1.25
+            Designer.Reset();   // 1.1.25-1.1.26
             World.Clear();
             BodyPaint.Clear();
             Bodies.Reset();
@@ -119,10 +120,11 @@ namespace Atsuko.BloodFlow
             Part(8); try { Crown.Draw(cam); } catch (Exception ex) { Fault("landing splashes", ex); }
             Part(9); try { BodyPaint.Pump(); } catch (Exception ex) { Fault("body paint", ex); }
             Part(10); try { World.Flush(); } catch (Exception ex) { Fault("world upload", ex); }
-            try { TestRoom.Tick(); } catch (Exception ex) { Fault("test room", ex); }   // 1.1.25
+            try { Designer.Tick(); } catch (Exception ex) { Fault("hit designer", ex); }   // 1.1.25-1.1.26
             Part(-1);
             sw.Stop();
             double ms = sw.Elapsed.TotalMilliseconds;
+            LastMs = ms;   // 1.1.26 hit designer
             msSum += ms; frames++; if (ms > msMax) msMax = ms;
             // 1.0.57: the game's real frame time too (the mod's own time above can't show GPU / physics cost)
             double fdt = Time.unscaledDeltaTime * 1000.0;

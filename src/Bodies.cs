@@ -215,6 +215,16 @@ namespace Atsuko.BloodFlow
 
         internal static int Count => all.Count;
         internal static IEnumerable<Body> All => all.Values;
+        // 1.1.26 hit designer: the dummy is gone; its wounds, flesh and edges freed now
+        internal static void Forget(IPlayer p)
+        {
+            if (p == null || !all.TryGetValue(p, out var b)) return;
+            foreach (var w in b.W) { if (w.T != null) activeTrickles--; FreeWound(w); }
+            foreach (var f in b.F) Flesh.Free(f);
+            foreach (var e in b.E) CutEdge.Free(e);
+            all.Remove(p);
+            if (activeTrickles < 0) activeTrickles = 0;
+        }
         // 1.0.60: how many renderers of bodies the cameras draw (this frame): the game's own and ours ("(gore" copies, cut pieces)
         internal static void Drawn(out int game, out int ours, out int bodiesSeen)
         {

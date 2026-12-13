@@ -59,6 +59,27 @@ namespace Atsuko.Gore
         // 1.0.107 (user: a mod that cleans up all bodies): every loose gore piece (gibs, cut-off limbs, blown heads, joint
         // anchors of halves) is removed and the blood tracking of bodies is reset, so the bodies themselves can then be removed
         // safely (Atsuko's Body Cleanup calls this by name before it removes the corpses). Returns how many pieces went.
+        // 1.1.26 hit designer: gore pieces, thrown gibs and cut-off limbs inside the test room only
+        internal static int ClearIn(Bounds box)
+        {
+            int n = 0;
+            try { n += Gibs.ClearIn(box); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] room clear: gibs " + e.Message); }
+            try { foreach (var lb in LimbBody.All.ToArray()) if (lb != null && box.Contains(lb.transform.position)) { LimbBody.All.Remove(lb); UnityEngine.Object.Destroy(lb.gameObject); n++; } }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] room clear: limbs " + e.Message); }
+            try
+            {
+                for (int s = 0; s < UnityEngine.SceneManagement.SceneManager.sceneCount; s++)
+                {
+                    var sc = UnityEngine.SceneManagement.SceneManager.GetSceneAt(s);
+                    if (!sc.isLoaded) continue;
+                    foreach (var go in sc.GetRootGameObjects())
+                        if (go != null && go.name.StartsWith("Gore ") && box.Contains(go.transform.position)) { UnityEngine.Object.Destroy(go); n++; }
+                }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] room clear: pieces " + e.Message); }
+            return n;
+        }
+
         public static int ClearPieces()
         {
             int n = 0;

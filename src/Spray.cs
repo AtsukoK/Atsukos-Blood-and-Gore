@@ -23,6 +23,7 @@ namespace Atsuko.BloodFlow
             public Gush G;
             public Collider Hit;
             public int Burst;            // 0.14.41: drops thrown together (one burst / fountain): strands join them, heavy ones merge
+            public Vector3 From;         // 1.1.26: where it was thrown from (hit designer flight paths)
         }
 
         struct Flight
@@ -720,7 +721,7 @@ namespace Atsuko.BloodFlow
 
         internal static void Jet(Vector3 origin, Vector3 dir, float speed, int n, Transform ignore)
         {
-            burstNow = NewBurst();
+            burstNow = NewBurst("Exit spray");
             if (!World.Ready || n <= 0) return;
             Vector3 side = Vector3.Cross(dir, Mathf.Abs(dir.y) > 0.95f ? Vector3.right : Vector3.up).normalized;
             for (int i = 0; i < n; i++)
@@ -736,7 +737,7 @@ namespace Atsuko.BloodFlow
         // a few small drops in every direction (mostly sideways and up a little): over many hits the body gets blood all round it
         internal static void AllRound(Vector3 at, Vector3 n, float energy, float cal, Transform ignore)
         {
-            burstNow = NewBurst();
+            burstNow = NewBurst("All-round drops");
             float amt = Plugin.AroundAmount.Value;
             if (amt <= 0f || !World.Ready) return;
             int k = Mathf.RoundToInt(Rand(4f, 9f) * amt * Mathf.Sqrt(cal) * Mathf.Lerp(0.8f, 1.2f, energy));
@@ -786,7 +787,7 @@ namespace Atsuko.BloodFlow
         }
         static void HeadBloodInner(Vector3 at, Vector3 dir, float power, Transform ignore)
         {
-            burstNow = NewBurst();
+            burstNow = NewBurst("Head blowout");
             if (!World.Ready) return;
             power = Mathf.Clamp(power, 0.6f, 1.6f);
             float now = Time.time;
@@ -822,7 +823,7 @@ namespace Atsuko.BloodFlow
                 Fountains++;
             }
             float sa = Plugin.HeadSpray.Value;
-            burstNow = NewBurst();
+            burstNow = NewBurst("Head blowout");
             if (sa > 0f)
             {
                 Vector3 d0 = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.up;
@@ -854,7 +855,7 @@ namespace Atsuko.BloodFlow
         {
             if (dir.sqrMagnitude < 1e-4f) return;
             Vector3 d0 = dir.normalized;
-            burstNow = NewBurst();
+            burstNow = NewBurst("Head blowout");
             float reach = Mathf.Max(Plugin.BigSplatReach.Value, Plugin.HeadWallReach.Value);
             if (Plugin.HeadWallSplat.Value) WallBlob(at, d0, reach, Rand(1.4f, 1.7f), power, ignore);
             if (!Plugin.HeadSideSplats.Value) return;
@@ -912,7 +913,7 @@ namespace Atsuko.BloodFlow
             if (open < 0.1f) return;
             if (Plugin.LightMode.Value) amt *= 0.5f;
             power = Mathf.Clamp(power, 0.6f, 1.8f);
-            burstNow = NewBurst();
+            burstNow = NewBurst("Open area plume");
             float now = Time.time;
             Vector3 side = Vector3.Cross(dir, Mathf.Abs(dir.y) > 0.95f ? Vector3.right : Vector3.up).normalized;
             int n = Mathf.RoundToInt(Rand(60f, 100f) * amt * open * Mathf.Sqrt(power));
@@ -957,7 +958,7 @@ namespace Atsuko.BloodFlow
         // ~0.6 s in the air from head height: horizontal speed = distance / 0.6.
         internal static void FeetRose(Vector3 at, Vector3 dir, float power, Transform ignore)
         {
-            burstNow = NewBurst();
+            burstNow = NewBurst("Head blowout");
             if (!Plugin.FeetRose.Value || !World.Ready) return;
             Vector3 flat = Vector3.ProjectOnPlane(dir, Vector3.up);
             flat = flat.sqrMagnitude > 1e-4f ? flat.normalized : Vector3.forward;
@@ -987,7 +988,7 @@ namespace Atsuko.BloodFlow
         // falls from the wound to the floor under him (a little the way the shot went) and lands as a splat from the large sheet
         internal static void Under(Vector3 hp, Vector3 dir, float energy, float cal, Transform ignore)
         {
-            burstNow = NewBurst();
+            burstNow = NewBurst("Under the hit");
             float k = Plugin.UnderSplat.Value;
             if (k <= 0f || !World.Ready) return;
             Vector3 flat = Vector3.ProjectOnPlane(dir, Vector3.up);
@@ -1004,7 +1005,7 @@ namespace Atsuko.BloodFlow
         // its tail the way the head was going, and a few drops thrown out low round it
         internal static void HeadFloor(Vector3 p, Vector3 n, Vector3 vel, float half)
         {
-            burstNow = NewBurst();
+            burstNow = NewBurst("Head blowout");
             if (!World.Ready) return;
             HeadFloors++;
             half *= Plugin.FloorSplatSize.Value;                 // 0.14.21
@@ -1070,7 +1071,7 @@ namespace Atsuko.BloodFlow
         // Heavy blobs (Main) land as a medium splat from the sheets. (0.14.7: kept as it was for Gore 0.8.9; Gore 0.8.10 calls HeadBlood)
         internal static void Fountain(Vector3 at, float power, Transform ignore)
         {
-            burstNow = NewBurst();
+            burstNow = NewBurst("Head blowout");
             if (!World.Ready) return;
             power = Mathf.Clamp(power, 0.6f, 1.6f);
             float now = Time.time;
@@ -1090,7 +1091,7 @@ namespace Atsuko.BloodFlow
         // stretched along its way, flecks round it, a few drops thrown on from a fast hit
         internal static void GibHit(Vector3 p, Vector3 n, Vector3 v, float size)
         {
-            burstNow = NewBurst();
+            burstNow = NewBurst("Gibs");
             if (!World.Ready) return;
             n = n.normalized; float sp = v.magnitude;
             Vector3 along = Vector3.ProjectOnPlane(v, n);
@@ -1119,7 +1120,7 @@ namespace Atsuko.BloodFlow
 
         internal static void Squirt(Vector3 at, Vector3 n, Vector3 shotDir, float energy, float cal, Transform ignore)
         {
-            burstNow = NewBurst();
+            burstNow = NewBurst("Entry squirt");
             if (!World.Ready || !Plugin.Spray.Value) return;
             Vector3 back = (n.sqrMagnitude > 0.5f ? n.normalized * 0.6f : Vector3.zero) - shotDir.normalized * 0.4f;
             if (back.sqrMagnitude < 1e-4f) back = -shotDir;
@@ -1146,7 +1147,7 @@ namespace Atsuko.BloodFlow
         static bool burstHead;   // 1.0.102: the burst being made is head blood (its flights get Head)
         static void DoBurst(Vector3 origin, Vector3 dir, float energy, float cal, Transform ignore)
         {
-            burstNow = NewBurst();
+            burstNow = NewBurst("Exit burst");
             Bursts++;
             dir.Normalize();
             if (Plugin.Mist.Value) Airborne.Mist(origin + dir * 0.03f, dir, 35f, Mathf.RoundToInt(Mathf.Lerp(20f, 45f, energy) * cal), Mathf.Lerp(4f, 9f, energy));
@@ -1246,7 +1247,7 @@ namespace Atsuko.BloodFlow
                 {
                     if (f.Ign != null && h.collider.transform.IsChildOf(f.Ign)) { p = h.point + seg / len * 0.02f; v += g * dt; t += dt; continue; }
                     float at = f.T0 + t + dt * h.distance / len;
-                    landings.Add(new Landing { Head = f.Head, Keep = f.Keep, At = at, P = h.point, N = h.normal, Dir = v.normalized, Size = f.Size, Kind = f.Kind, Hit = h.collider, Travel = (h.point - f.Origin).magnitude, Speed = v.magnitude, Main = f.Main, Big = f.Big, Drips = f.Drips, G = f.G, Burst = f.Burst });
+                    landings.Add(new Landing { Head = f.Head, Keep = f.Keep, At = at, P = h.point, N = h.normal, Dir = v.normalized, Size = f.Size, Kind = f.Kind, Hit = h.collider, Travel = (h.point - f.Origin).magnitude, Speed = v.magnitude, Main = f.Main, Big = f.Big, Drips = f.Drips, G = f.G, Burst = f.Burst, From = f.Origin });
                     Show(f, at);
                     return;
                 }
@@ -1271,6 +1272,7 @@ namespace Atsuko.BloodFlow
         static void Land(Landing l)
         {
             if (!World.Ready) return;
+            if (TestRoom.Recording && TestRoom.In(l.P)) TestRoom.Landed(l.P, l.N, l.From, l.Kind == KStream ? "Gush" : SrcOf(l.Burst));   // 1.1.26
             if (l.Kind == KStream)
             {
                 if (l.Hit != null && ((1 << l.Hit.gameObject.layer) & bodyMask) != 0) return;
@@ -1445,12 +1447,14 @@ namespace Atsuko.BloodFlow
         static readonly int[] bId = new int[BurstRing], bHit = new int[BurstRing];
         static readonly Body[] bBody = new Body[BurstRing];
         static readonly float[] bAt = new float[BurstRing];
-        static int NewBurst()
+        static readonly string[] bSrc = new string[BurstRing];   // 1.1.26 hit designer: what threw it (Spray function)
+        static int NewBurst(string src)
         {
             int id = ++burstSeq, k = id & (BurstRing - 1);
-            bId[k] = id; bBody[k] = HitBody; bHit[k] = HitNo; bAt[k] = Time.time;
+            bId[k] = id; bBody[k] = HitBody; bHit[k] = HitNo; bAt[k] = Time.time; bSrc[k] = src;
             return id;
         }
+        internal static string SrcOf(int id) { if (id == 0) return "Other"; int k = id & (BurstRing - 1); return bId[k] == id ? bSrc[k] ?? "Other" : "Other"; }
         // 0 = not from a body hit (or forgotten), 1 = from a hit whose body is still alive, 2 = the killing blow, 3 = a hit that did not kill
         static int KillState(int id)
         {

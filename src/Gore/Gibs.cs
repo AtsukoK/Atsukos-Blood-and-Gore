@@ -15,6 +15,15 @@ namespace Atsuko.Gore
         static readonly Queue<GameObject> thrown = new Queue<GameObject>();
 
         // 1.0.107: every thrown piece gone at once (GoreApi.ClearPieces, the Body Cleanup mod)
+        // 1.1.26 hit designer: the thrown pieces inside a box only (the test room)
+        internal static int ClearIn(Bounds box)
+        {
+            int n = 0; var keep = new Queue<GameObject>();
+            foreach (var g in thrown) { if (g == null) continue; if (box.Contains(g.transform.position)) { UnityEngine.Object.Destroy(g); n++; } else keep.Enqueue(g); }
+            thrown.Clear(); foreach (var g in keep) thrown.Enqueue(g);
+            return n;
+        }
+
         internal static int ClearAll()
         {
             int n = 0;

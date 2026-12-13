@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.1.25")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.1.26")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -169,7 +169,7 @@ namespace Atsuko.BloodFlow
             SlantAt = Config.Bind(Layout.S(W, "Spatter turns directional below this squareness"), "Spatter turns directional below this squareness", 0.85f, new ConfigDescription("1.0.4: a spatter cluster hitting more slanted than this (1 = dead on) uses the directional spray pictures instead of round drop clusters. 0 = never.", new AcceptableValueRange<float>(0f, 0.99f)));
             FloorDirectional = Config.Bind(Layout.S(W, "Directional splats on the floor"), "Directional splats on the floor", 1f, new ConfigDescription("1.1.22 (tester: the floor round a hit is full of streaky splats): the share of floor blood that may land directional (tails, spines and streaks along the way it flew: floor impact pictures, directional spray, angled drops, slashes). The rest lands as round splats and round drops. 1 = as before, 0 = every splat and drop on the floor is round. Walls keep theirs. Live.", new AcceptableValueRange<float>(0f, 1f)));
             FloorAmount = Config.Bind(Layout.S(W, "Floor blood from hits (amount)"), "Floor blood from hits (amount)", 1f, new ConfigDescription("1.1.22 (tester: the floor looks a bit too much when someone gets hit): the share of the splats and drops thrown by hits (and head bursts) that are kept when they land on a floor. 1 = all (as before), 0.5 = half, 0 = none. Pools, drips and gushes are not touched; walls keep all theirs. Live.", new AcceptableValueRange<float>(0f, 1f)));
-            HitDesignerKey = Config.Bind(Layout.S(W, "Hit designer key (test room)"), "Hit designer key (test room)", new KeyboardShortcut(KeyCode.F7), "1.1.25 PROOF: in a raid, opens a window showing a small lit test room under the map; fire test hits there and see what the blood settings do (change them in F12, then 'Same hit again'). Game controls are off while it is open. None = off.");
+            HitDesignerKey = Config.Bind(Layout.S(W, "Hit designer key (test room)"), "Hit designer key (test room)", new KeyboardShortcut(KeyCode.F7), "1.1.26: in a raid, opens the hit designer: every Blood & Gore setting sorted by what happens on a hit, with a live test room under the map and a dummy that does not die (fire test hits, the same hit again, turn the camera). Game controls are off while it is open. None = off.");
             KillDirOnly = Config.Bind(Layout.S(W, "Directional floor splats only from the killing blow"), "Directional floor splats only from the killing blow", false, "1.1.23 (tester: the floor round a hit is full of streaky splats; they were meant for kills and head blowouts): on = only blood from the shot that kills (and head blowouts) lands directional on the floor; every other hit leaves round splats and round drops there. Walls keep theirs. In Fika as a client the kill can be known up to a second late, so the floor blood of a hit may appear a little later. Works together with 'Directional splats on the floor'. Live.");
             RoundVariety = Config.Bind(Layout.S(W, "Varied turn and size for floor splats"), "Varied turn and size for floor splats", true, "0.14.41: round drop splats get any turn, floor impacts (heavy splats with spines) are turned up to 35 degrees off the way they flew, and both get a wider spread of sizes, so the floor round a body looks less repetitive. Off = old look.");
             FleshAmbient = Config.Bind(Layout.S(W, "Flesh wound ambient light"), "Flesh wound ambient light", 1f, new ConfigDescription("0.14.41: how much of the scene ambient light (light probes) a flesh wound on a body gets. The wound now covers the light under it, so the face or cloth below no longer shows through. 0 = a plain grey ambient instead of the scene light.", new AcceptableValueRange<float>(0f, 3f)));
@@ -262,6 +262,9 @@ namespace Atsuko.BloodFlow
             {
                 var dm = AccessTools.Method(typeof(EFT.InputSystem.InputManager), "DispatchInput");
                 if (dm != null) h.Patch(dm, prefix: new HarmonyMethod(typeof(TestRoom), nameof(TestRoom.InputPre))); else Log.LogWarning("[Blood & Gore] InputManager.DispatchInput not found: the hit designer window cannot block game controls");
+                // 1.1.26: the hit designer's dummy takes no damage unless a test kills it
+                var ad = AccessTools.Method(typeof(EFT.HealthSystem.ActiveHealthController), "ApplyDamage", new[] { typeof(EBodyPart), typeof(float), typeof(DamageInfo) });
+                if (ad != null) h.Patch(ad, prefix: new HarmonyMethod(typeof(Dummy), nameof(Dummy.DamagePre))); else Log.LogWarning("[Blood & Gore] ActiveHealthController.ApplyDamage not found: the hit designer dummy can die");
             }
             catch (Exception e) { Log.LogWarning("[Blood & Gore] input block patch: " + e.Message); }
             Log.LogInfo("[BloodFlow] ready");
@@ -347,7 +350,7 @@ namespace Atsuko.BloodFlow
             Blood.Tick();
         }
 
-        private void OnGUI() { if (Enabled != null && Enabled.Value) try { TestRoom.OnGUI(); } catch (Exception e) { Log.LogWarning("[Blood & Gore] hit designer window: " + e.Message); } }   // 1.1.25
+        private void OnGUI() { if (Enabled != null && Enabled.Value) try { Designer.OnGUI(); } catch (Exception e) { Log.LogWarning("[Blood & Gore] hit designer window: " + e.Message); } }   // 1.1.25
 
         // 1.0.94: the wall checks' ray batch (scheduled in Update, run on Unity's worker threads) is read here, the same frame
         private void LateUpdate()

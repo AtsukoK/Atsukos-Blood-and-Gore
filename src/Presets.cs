@@ -59,6 +59,15 @@ namespace Atsuko.BloodFlow
         }
 
         // ---------- drawers (only GUILayout Button / Label: the VR panel copies those) ----------
+        // 1.1.26 hit designer panel
+        internal static List<string> Names { get { Rescan(); return names; } }
+        internal static string Current => selected != null ? selected.Value : BuiltIn;
+        internal static string Status => status;
+        internal static void Pick(string name) { if (selected == null) return; selected.Value = name; confirming = null; Load(name); }
+        internal static void SaveAs(string name) { if (newName == null) return; newName.Value = name ?? ""; SaveNew(); }
+        internal static void SaveCurrent() => SaveOver();
+        internal static bool IsBuiltIn(string name) => name == BuiltIn;
+
         static void DrawPick(ConfigEntryBase _)
         {
             GUILayout.BeginHorizontal();

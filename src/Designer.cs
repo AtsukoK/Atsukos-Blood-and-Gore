@@ -1,0 +1,594 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+using BepInEx.Configuration;
+using UnityEngine;
+
+namespace Atsuko.BloodFlow
+{
+    // 1.1.26 hit designer (user: "a design app that can configure our blood and gore system ... customize pretty much anything that
+    // happens on hits", "visually see their changes through live pictures or simulations", "a dummy that doesn't die ... it will clean
+    // itself up so you can do it again"). One window (key in F12, default F7, in a raid):
+    //  - left: what happens (body shot, head shot, killing blow, head blowout, limb off, explosion, knife, shot on the dead) + all /
+    //    changed settings
+    //  - middle: the settings of that event, in the order it happens (every F12 setting has a place: its F12 section is a stage)
+    //  - right: the live test room (TestRoom.cs) with the dummy (Dummy.cs): fire the event's test, the same hit again, cameras you can
+    //    turn with the mouse, marks coloured by what threw them, flight paths, reach rings, what the hit made and what it cost
+    //  - top: profiles (Presets.cs), search, undo
+    // Settings stay the F12 ones (ConfigEntry): the F12 menu keeps working and shows the same values.
+    internal static class Designer
+    {
+        internal static bool Open;
+
+        // ---------------- stages and events ----------------
+        sealed class Stage { public string Id, Title; public readonly List<ConfigEntryBase> E = new List<ConfigEntryBase>(); }
+        enum Test { Shot, Kill, Knife, Blast, Limb, Dead }
+        sealed class Ev { public string Id, Name, Sub; public string[] St; public Test T; public int Part, Round; }
+
+        static readonly string[] floorKeys = { "Floor blood from hits (amount)", "Directional splats on the floor", "Directional floor splats only from the killing blow",
+            "Big splat under every hit", "Big floor splat size", "Big floor splats behind hits in the open", "Varied turn and size for floor splats", "Floor impact pictures",
+            "Heavy drops land as small pools" };
+        static readonly (int sec, string id, string title)[] stageDefs =
+        {
+            (2, "entry", "Entry wound and bleeding"), (4, "spray", "Spray, drops and mist"), (5, "behind", "Splatter behind the hit"), (-1, "floor", "Floor"),
+            (3, "art", "Arteries and gushes"), (6, "look", "Splat pictures"), (7, "headblood", "Head blowout blood"), (8, "open", "Open area kills"),
+            (9, "xblood", "Explosion blood"), (10, "pools", "Pools, runs and drips"), (12, "goregen", "Gore: general"), (13, "chest", "Gore: chest and belly"),
+            (14, "head", "Gore: head"), (15, "limbs", "Gore: limbs"), (16, "xgore", "Gore: explosions"), (17, "pieces", "Gore: pieces"), (18, "rag", "Ragdolls"),
+            (1, "general", "General"), (11, "game", "Game and HollywoodFX blood"), (19, "perf", "Performance"), (21, "special", "Special requests"),
+            (22, "designer", "Hit designer"), (20, "tests", "Tests and debug")
+        };
+        // colliders the tests aim at
+        static readonly string[] partNames = { "Head", "Neck", "Chest", "Belly", "Arm", "Leg" };
+        static readonly EBodyPartColliderType[] parts = { EBodyPartColliderType.HeadCommon, EBodyPartColliderType.NeckFront, EBodyPartColliderType.RibcageUp,
+            EBodyPartColliderType.RibcageLow, EBodyPartColliderType.RightUpperArm, EBodyPartColliderType.RightThigh };
+        static readonly string[] roundNames = { "9x19", "5.45", "7.62x39", "7.62x54R", ".338", "12ga buck" };
+        static readonly Ev[] events =
+        {
+            new Ev { Id = "body", Name = "Body shot", Sub = "a round into a living body", St = new[] { "entry", "spray", "behind", "floor", "art", "look", "goregen", "chest" }, T = Test.Shot, Part = 2, Round = 1 },
+            new Ev { Id = "head", Name = "Head shot", Sub = "not a blowout", St = new[] { "entry", "spray", "behind", "floor", "head", "look" }, T = Test.Shot, Part = 0, Round = 1 },
+            new Ev { Id = "kill", Name = "Killing blow", Sub = "the shot that kills", St = new[] { "entry", "spray", "behind", "floor", "open", "pools", "limbs", "rag" }, T = Test.Kill, Part = 2, Round = 2 },
+            new Ev { Id = "blow", Name = "Head blowout", Sub = "half head or whole head", St = new[] { "head", "headblood", "floor", "pieces", "rag" }, T = Test.Kill, Part = 0, Round = 4 },
+            new Ev { Id = "limb", Name = "Limb off", Sub = "an arm or leg comes away", St = new[] { "limbs", "art", "pieces", "floor" }, T = Test.Limb, Part = 5, Round = 3 },
+            new Ev { Id = "blast", Name = "Explosion", Sub = "a blast next to the body", St = new[] { "xgore", "xblood", "pools", "pieces", "rag" }, T = Test.Blast, Part = 2, Round = 1 },
+            new Ev { Id = "knife", Name = "Knife", Sub = "stab and slash", St = new[] { "entry", "art", "pools" }, T = Test.Knife, Part = 2, Round = 1 },
+            new Ev { Id = "dead", Name = "Shot on the dead", Sub = "hits on a body already down", St = new[] { "entry", "pools", "goregen", "chest", "limbs" }, T = Test.Dead, Part = 2, Round = 1 },
+        };
+        static readonly Dictionary<string, Stage> stages = new Dictionary<string, Stage>();
+        static readonly List<ConfigEntryBase> allEntries = new List<ConfigEntryBase>();
+        static readonly Dictionary<string, ConfigEntryBase> byKey = new Dictionary<string, ConfigEntryBase>();
+        static bool mapped;
+
+        static void Map()
+        {
+            if (mapped || Plugin.Cfg == null) return;
+            mapped = true;
+            foreach (var d in stageDefs) stages[d.id] = new Stage { Id = d.id, Title = d.title };
+            var bySec = stageDefs.Where(d => d.sec > 0).ToDictionary(d => d.sec, d => d.id);
+            foreach (var kv in Plugin.Cfg.OrderBy(k => k.Key.Section).ThenBy(k => k.Key.Key))
+            {
+                var e = kv.Value; if (e == null) continue;
+                string sec = kv.Key.Section; int dot = sec.IndexOf('.');
+                if (dot <= 0 || !int.TryParse(sec.Substring(0, dot), out int n) || n == 0) continue;
+                allEntries.Add(e); byKey[kv.Key.Key] = e;
+                string id = floorKeys.Contains(kv.Key.Key) ? "floor" : bySec.TryGetValue(n, out var s) ? s : "general";
+                stages[id].E.Add(e);
+            }
+            // the floor stage in the order of floorKeys
+            var fl = stages["floor"].E; fl.Sort((a, b) => Array.IndexOf(floorKeys, a.Definition.Key).CompareTo(Array.IndexOf(floorKeys, b.Definition.Key)));
+            Plugin.Log.LogInfo($"[Blood & Gore] hit designer: {allEntries.Count} settings in {stages.Count} stages");
+        }
+
+        // ---------------- state ----------------
+        static int evIx, partIx = 2, roundIx = 1, view;
+        static bool showAll, showChanged, showHelp = true, freshDummy = true, blastKills = true;
+        static string search = "", saveName = "", info = "";
+        static readonly HashSet<string> openStages = new HashSet<string> { "floor", "head" };
+        static Vector2 midScroll, leftScroll;
+        static Rect win;
+        static bool winSet;
+        static int seed = 1;
+        static float timeScale = 1f;
+        static readonly float[] speeds = { 1f, 0.5f, 0.25f, 0.1f, 0f };
+        static readonly string[] speedNames = { "Normal", "1/2", "1/4", "1/10", "Pause" };
+        static bool dummyDirty;
+
+        // ---------------- tick ----------------
+        internal static void Tick()
+        {
+            var key = Plugin.HitDesignerKey;
+            if (key != null && key.Value.MainKey != KeyCode.None && key.Value.IsDown())
+            {
+                KeyGate.Hook();
+                if (Open || !KeyGate.Swallow("hit designer")) Show(!Open);
+            }
+            if (!Open) return;
+            if (!World.Ready) { Show(false); return; }
+            Map();
+            TestRoom.Tick();
+            Dummy.Tick(TestRoom.Stand);
+            if (Dummy.P == null && Dummy.Can && Dummy.State == "none" && !wantFire) Dummy.Spawn();
+            Dummy.Prefetch();
+            RunQueue();
+            Rings();
+        }
+
+        static void Show(bool on)
+        {
+            if (on)
+            {
+                try { TestRoom.Ensure(); }
+                catch (Exception e) { Plugin.Log.LogError("[Blood & Gore] test room could not be built: " + e); return; }
+                Open = true; TestRoom.SetLive(true);
+                Plugin.Log.LogInfo("[Blood & Gore] hit designer open");
+            }
+            else
+            {
+                Open = false; TestRoom.SetLive(false);
+                SetSpeed(1f);
+            }
+        }
+
+        internal static void Reset()
+        {
+            Open = false; queue.Clear(); wantFire = false;
+            if (timeScale != 1f) { Time.timeScale = 1f; timeScale = 1f; }
+            Dummy.Reset(); TestRoom.Reset();
+        }
+
+        static void SetSpeed(float s)
+        {
+            if (s != 1f && Atsuko.Gore.GoreSync.Fika) { info = "Slow motion is for raids without Fika (it would put you out of step with the others)"; s = 1f; }
+            timeScale = s; Time.timeScale = s;
+        }
+
+        // ---------------- the test runner ----------------
+        static readonly List<(float at, Action a)> queue = new List<(float, Action)>();
+        static bool wantFire, wantSame;
+        static float waitUntil;
+        static void After(float s, Action a) => queue.Add((Time.unscaledTime + s, a));
+        static void RunQueue()
+        {
+            if (wantFire && (Dummy.P != null || !Dummy.Can || Time.unscaledTime > waitUntil))
+            {
+                wantFire = false; Fire(wantSame, false);
+            }
+            for (int i = 0; i < queue.Count; i++)
+                if (Time.unscaledTime >= queue[i].at) { var a = queue[i].a; queue.RemoveAt(i--); try { a(); } catch (Exception e) { info = "test step: " + e.Message; } }
+        }
+
+        static void Press(bool same)
+        {
+            if (!same) seed++;
+            queue.Clear(); Dummy.KillNext = false;
+            TestRoom.ClearBlood();
+            if (Dummy.Can && (Dummy.P == null || (freshDummy && dummyDirty)))
+            {
+                if (Dummy.P != null) Dummy.Remove();
+                dummyDirty = false;
+                Dummy.Spawn();
+                wantFire = true; wantSame = same; waitUntil = Time.unscaledTime + 20f;
+                info = "Getting a fresh dummy...";
+                return;
+            }
+            Fire(same, true);
+        }
+
+        static void Fire(bool same, bool now)
+        {
+            var ev = events[Mathf.Clamp(evIx, 0, events.Length - 1)];
+            UnityEngine.Random.InitState(seed);
+            TestRoom.Clear(); TestRoom.StartHit();
+            var part = parts[partIx];
+            string err = null;
+            if (Dummy.P == null)
+            {
+                if (ev.T == Test.Shot || ev.T == Test.Kill || ev.T == Test.Dead) { SprayOnly(); info = $"{ev.Name}: no dummy here ({Dummy.State}) - spray only"; }
+                else info = $"{ev.Name} needs the dummy ({Dummy.State})";
+                return;
+            }
+            dummyDirty = true;
+            Vector3 from = TestRoom.Muzzle;
+            Vector3 Aim(EBodyPartColliderType t) { var c = Dummy.Part(t); return c != null ? c.bounds.center : TestRoom.Stand + Vector3.up * 1.2f; }
+            switch (ev.T)
+            {
+                case Test.Shot:
+                    err = Dummy.Shoot(roundIx, from, Aim(part)); break;
+                case Test.Kill:
+                    Dummy.KillNext = true; err = Dummy.Shoot(roundIx, from, Aim(part)); After(0.8f, () => Dummy.KillNext = false); break;
+                case Test.Knife:
+                    err = Dummy.Knife(part, TestRoom.Stand + new Vector3(0.1f, 1.2f, -0.7f)); break;
+                case Test.Blast:
+                    Dummy.KillNext = blastKills;
+                    err = Dummy.Blast(TestRoom.Stand + new Vector3(0.7f, 0.15f, -0.9f));
+                    After(0.8f, () => Dummy.KillNext = false); break;
+                case Test.Limb:
+                    {
+                        int n = 3;
+                        if (byKey.TryGetValue("Limb comes off after (hits on it)", out var lh) && lh.BoxedValue is int li) n = li + 1;
+                        else if (lh != null && lh.BoxedValue is float lf) n = Mathf.RoundToInt(lf) + 1;
+                        n = Mathf.Clamp(n, 1, 10);
+                        var lp = part == EBodyPartColliderType.RightUpperArm || part == EBodyPartColliderType.RightThigh ? part : EBodyPartColliderType.RightThigh;
+                        for (int i = 0; i < n; i++) { int k = i; After(0.22f * k, () => { var e2 = Dummy.Shoot(roundIx, from, Aim(lp)); if (e2 != null) info = e2; }); }
+                        break;
+                    }
+                case Test.Dead:
+                    if (Dummy.Alive)
+                    {
+                        Dummy.KillNext = true; err = Dummy.Shoot(roundIx, from, Aim(EBodyPartColliderType.RibcageUp));
+                        After(0.6f, () => Dummy.KillNext = false);
+                        After(2.2f, () => { TestRoom.StartHit(); var e2 = Dummy.Shoot(roundIx, from, Aim(part)); if (e2 != null) info = e2; });
+                    }
+                    else err = Dummy.Shoot(roundIx, from, Aim(part));
+                    break;
+            }
+            info = err ?? $"{ev.Name}: {roundNames[roundIx]} at the {partNames[partIx].ToLower()}, hit {seed}{(same ? " (same again)" : "")}";
+        }
+
+        // no dummy (Fika client): the spray part of a body hit thrown at the stand-in
+        static void SprayOnly()
+        {
+            float punch = new[] { 0.7f, 1f, 1.15f, 1.35f, 1.7f, 1.2f }[roundIx];
+            float energy = Mathf.Clamp01(0.8f * punch), sz = Plugin.SizeByPower.Value ? 0.715f * punch : 1f;
+            Vector3 dir = Vector3.forward, hp = TestRoom.O + new Vector3(0f, 1.3f, -0.12f), ep = hp + dir * 0.24f;
+            try
+            {
+                Spray.Squirt(hp, -dir, dir, energy, sz, null);
+                Squib.Burst(hp, -dir * 0.88f, punch * 0.6f, false);
+                Spray.AllRound(hp, -dir, energy, sz, null);
+                Spray.Under(hp, dir, energy, sz, null);
+                if (Plugin.Spray.Value || Plugin.Behind.Value) Spray.Burst(ep, dir, Mathf.Max(energy, 0.45f), sz, null);
+                if (Plugin.OpenPlumeExits.Value > 0f) Spray.OpenPlume(ep, dir, punch, null, false);
+                Spray.OwnExitSpray(ep, dir, energy, sz, null, null);
+                Squib.Burst(ep, dir, punch, true);
+            }
+            catch (Exception e) { info = "spray-only test: " + e.Message; }
+        }
+
+        // reach rings for the event looked at
+        static void Rings()
+        {
+            TestRoom.Rings.Clear();
+            var ev = events[evIx];
+            Vector3 c = TestRoom.Stand;
+            void Ring(string key, Color col) { if (byKey.TryGetValue(key, out var e) && e.BoxedValue is float r && r > 0f) TestRoom.Rings.Add((c, r, col)); }
+            if (ev.Id == "body" || ev.Id == "head" || ev.Id == "kill") Ring("Big wall splat reach (m)", new Color(0.95f, 0.7f, 0.24f, 0.9f));
+            if (ev.Id == "blow") Ring("Head explode: wall splat reach (m)", new Color(0.7f, 0.55f, 1f, 0.9f));
+            if (ev.Id == "blast") { Ring("Explosion: upper body blast within (m)", new Color(1f, 0.5f, 0.3f, 0.9f)); Ring("Explosion: cut in half within (m)", new Color(1f, 0.25f, 0.25f, 0.9f)); }
+        }
+
+        // ---------------- settings: set, undo ----------------
+        static readonly List<(ConfigEntryBase e, object old, float at)> undo = new List<(ConfigEntryBase, object, float)>();
+        static void Set(ConfigEntryBase e, object v)
+        {
+            if (Equals(e.BoxedValue, v)) return;
+            var last = undo.Count > 0 ? undo[undo.Count - 1] : default;
+            if (!(last.e == e && Time.unscaledTime - last.at < 1.2f)) undo.Add((e, e.BoxedValue, Time.unscaledTime));
+            else undo[undo.Count - 1] = (e, last.old, Time.unscaledTime);
+            if (undo.Count > 200) undo.RemoveAt(0);
+            try { e.BoxedValue = v; } catch (Exception ex) { info = $"{e.Definition.Key}: {ex.Message}"; }
+        }
+        static void Undo()
+        {
+            if (undo.Count == 0) return;
+            var u = undo[undo.Count - 1]; undo.RemoveAt(undo.Count - 1);
+            try { u.e.BoxedValue = u.old; info = $"Undone: {u.e.Definition.Key}"; } catch { }
+        }
+        static bool Changed(ConfigEntryBase e)
+        {
+            var v = e.BoxedValue; var d = e.DefaultValue;
+            if (v is float f && d is float df) return Mathf.Abs(f - df) > 1e-5f;
+            return !Equals(v, d);
+        }
+
+        static readonly Dictionary<ConfigEntryBase, string> helpCache = new Dictionary<ConfigEntryBase, string>();
+        static readonly Regex versionLead = new Regex(@"^\s*((\d+\.\d+(\.\d+)*[a-z]?\s*(PROTOTYPE|PROOF)?\s*(\([^)]*\))?\s*[:,;]?\s*)|(\([^)]*\)\s*:\s*))+", RegexOptions.Compiled);
+        static string Help(ConfigEntryBase e)
+        {
+            if (helpCache.TryGetValue(e, out var h)) return h;
+            h = e.Description?.Description ?? "";
+            h = versionLead.Replace(h, "");
+            if (h.Length > 0) h = char.ToUpper(h[0]) + h.Substring(1);
+            if (h.Length > 260) { int cut = h.IndexOf(". ", 140, StringComparison.Ordinal); h = cut > 0 && cut < 260 ? h.Substring(0, cut + 1) : h.Substring(0, 257) + "..."; }
+            helpCache[e] = h;
+            return h;
+        }
+
+        // ---------------- drawing ----------------
+        static GUIStyle sHelp, sKey, sHead, sStage, sSmall, sTitle, sEv, sEvOn, sBox;
+        static void Styles()
+        {
+            if (sHelp != null) return;
+            sKey = new GUIStyle(GUI.skin.label) { fontSize = 13, wordWrap = true };
+            sHelp = new GUIStyle(GUI.skin.label) { fontSize = 11, wordWrap = true }; sHelp.normal.textColor = new Color(0.66f, 0.69f, 0.72f);
+            sSmall = new GUIStyle(GUI.skin.label) { fontSize = 12, wordWrap = true }; sSmall.normal.textColor = new Color(0.8f, 0.82f, 0.85f);
+            sHead = new GUIStyle(GUI.skin.label) { fontSize = 15, fontStyle = FontStyle.Bold };
+            sTitle = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold };
+            sStage = new GUIStyle(GUI.skin.button) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(10, 10, 6, 6), richText = true };
+            sEv = new GUIStyle(GUI.skin.button) { fontSize = 14, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(10, 8, 6, 6), wordWrap = true, richText = true };
+            sEvOn = new GUIStyle(sEv) { fontStyle = FontStyle.Bold }; sEvOn.normal.textColor = new Color(1f, 0.55f, 0.55f); sEvOn.hover.textColor = sEvOn.normal.textColor;
+            sBox = new GUIStyle(GUI.skin.box);
+        }
+
+        internal static void OnGUI()
+        {
+            if (!Open) return;
+            Styles();
+            Cursor.visible = true; Cursor.lockState = CursorLockMode.None;
+            float s = Mathf.Max(1f, Screen.height / 1080f);
+            var keep = GUI.matrix;
+            GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1f));
+            float sw = Screen.width / s, sh = Screen.height / s;
+            if (!winSet) { float w = Mathf.Min(sw - 30f, 1640f), h = Mathf.Min(sh - 30f, 940f); win = new Rect((sw - w) * 0.5f, (sh - h) * 0.5f, w, h); winSet = true; }
+            win = GUI.Window(0x6B6F7232, win, DrawWindow, "Blood & Gore · Hit designer");
+            GUI.matrix = keep;
+        }
+
+        static void DrawWindow(int id)
+        {
+            float W = win.width, H = win.height;
+            // top bar
+            GUILayout.BeginArea(new Rect(10, 24, W - 20, 34));
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Profile", GUILayout.Width(46));
+            var names = Presets.Names; int pi = Mathf.Max(0, names.IndexOf(Presets.Current));
+            if (GUILayout.Button("<", GUILayout.Width(26))) pi = (pi + names.Count - 1) % names.Count;
+            GUILayout.Label(names[pi], sHead, GUILayout.Width(150));
+            if (GUILayout.Button(">", GUILayout.Width(26))) pi = (pi + 1) % names.Count;
+            if (names[pi] != Presets.Current && GUILayout.Button("Load '" + names[pi] + "'", GUILayout.Width(150))) Presets.Pick(names[pi]);
+            if (!Presets.IsBuiltIn(Presets.Current) && GUILayout.Button("Save over", GUILayout.Width(80))) Presets.SaveCurrent();
+            saveName = GUILayout.TextField(saveName, 40, GUILayout.Width(130));
+            if (GUILayout.Button("Save as new", GUILayout.Width(95))) { Presets.SaveAs(saveName); saveName = ""; }
+            GUILayout.Space(16);
+            GUILayout.Label("Search", GUILayout.Width(48));
+            search = GUILayout.TextField(search, 60, GUILayout.Width(200));
+            if (search.Length > 0 && GUILayout.Button("x", GUILayout.Width(24))) search = "";
+            GUILayout.Space(10);
+            GUI.enabled = undo.Count > 0;
+            if (GUILayout.Button($"Undo ({undo.Count})", GUILayout.Width(80))) Undo();
+            GUI.enabled = true;
+            showHelp = GUILayout.Toggle(showHelp, "Explanations", GUILayout.Width(100));
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("Close", GUILayout.Width(70))) Show(false);
+            GUILayout.EndHorizontal();
+            GUILayout.EndArea();
+            if (Presets.Status.Length > 0) GUI.Label(new Rect(10, 56, W * 0.5f, 18), Presets.Status, sHelp);
+
+            float top = 76, leftW = 210, rightW = Mathf.Min(660f, W * 0.42f), midX = leftW + 18, midW = W - leftW - rightW - 34;
+            DrawLeft(new Rect(8, top, leftW, H - top - 8));
+            DrawMiddle(new Rect(midX, top, midW, H - top - 8));
+            DrawRight(new Rect(W - rightW - 8, top, rightW, H - top - 8));
+            GUI.DragWindow(new Rect(0, 0, 10000, 22));
+        }
+
+        static void DrawLeft(Rect r)
+        {
+            GUILayout.BeginArea(r);
+            leftScroll = GUILayout.BeginScrollView(leftScroll);
+            GUILayout.Label("When this happens", sHead);
+            for (int i = 0; i < events.Length; i++)
+            {
+                bool on = !showAll && !showChanged && search.Length == 0 && i == evIx;
+                if (GUILayout.Button(events[i].Name + "\n<size=11>" + events[i].Sub + "</size>", on ? sEvOn : sEv, GUILayout.MinHeight(46)))
+                { evIx = i; showAll = showChanged = false; search = ""; partIx = events[i].Part; roundIx = events[i].Round; if (events[i].Id == "blow") { view = 3; TestRoom.View(3); } }
+            }
+            GUILayout.Space(10);
+            GUILayout.Label("Everything", sHead);
+            if (GUILayout.Button($"All settings ({allEntries.Count})", showAll ? sEvOn : sEv, GUILayout.MinHeight(34))) { showAll = true; showChanged = false; search = ""; }
+            int nc = allEntries.Count(Changed);
+            if (GUILayout.Button($"Changed from default ({nc})", showChanged ? sEvOn : sEv, GUILayout.MinHeight(34))) { showChanged = true; showAll = false; search = ""; }
+            GUILayout.Space(10);
+            GUILayout.Label("F12 still works and shows the same settings. Most changes count at once; a few say they need a new raid.", sHelp);
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
+
+        static void DrawMiddle(Rect r)
+        {
+            GUILayout.BeginArea(r);
+            var ev = events[evIx];
+            if (search.Length > 0) GUILayout.Label($"Search: '{search}'", sTitle);
+            else if (showAll) GUILayout.Label("All settings", sTitle);
+            else if (showChanged) GUILayout.Label("Changed from default", sTitle);
+            else { GUILayout.Label(ev.Name, sTitle); GUILayout.Label("Its settings, in the order it happens. Open a part to change it, then fire the test on the right.", sHelp); }
+            midScroll = GUILayout.BeginScrollView(midScroll);
+            float rowW = r.width - 30f;
+            if (search.Length > 0)
+            {
+                string q = search.ToLowerInvariant(); int found = 0;
+                foreach (var d in stageDefs)
+                {
+                    var st = stages.TryGetValue(d.id, out var x) ? x : null; if (st == null) continue;
+                    var hits = st.E.Where(e => e.Definition.Key.ToLowerInvariant().Contains(q) || Help(e).ToLowerInvariant().Contains(q)).ToList();
+                    if (hits.Count == 0) continue;
+                    GUILayout.Label(st.Title, sHead); found += hits.Count;
+                    foreach (var e in hits) Row(e, rowW);
+                }
+                if (found == 0) GUILayout.Label("Nothing found.", sSmall);
+            }
+            else if (showChanged)
+            {
+                int n = 0;
+                foreach (var d in stageDefs)
+                {
+                    var st = stages[d.id]; var ch = st.E.Where(Changed).ToList(); if (ch.Count == 0) continue;
+                    GUILayout.Label(st.Title, sHead); n += ch.Count;
+                    foreach (var e in ch) Row(e, rowW);
+                }
+                if (n == 0) GUILayout.Label("Everything is at its default.", sSmall);
+                else if (GUILayout.Button("Put all of these back to default", GUILayout.Height(30))) foreach (var e in allEntries.Where(Changed).ToList()) Set(e, e.DefaultValue);
+            }
+            else
+            {
+                IEnumerable<string> ids = showAll ? stageDefs.Select(d => d.id) : ev.St;
+                int k = 0;
+                foreach (var sid in ids)
+                {
+                    if (!stages.TryGetValue(sid, out var st) || st.E.Count == 0) continue;
+                    k++;
+                    int ch = st.E.Count(Changed);
+                    bool open = openStages.Contains(sid);
+                    string label = (showAll ? "" : k + ".  ") + st.Title + $"   <size=11>({st.E.Count} settings{(ch > 0 ? $", {ch} changed" : "")})</size>" + (open ? "" : "   ›");
+                    if (GUILayout.Button(label, sStage, GUILayout.MinHeight(32))) { if (open) openStages.Remove(sid); else openStages.Add(sid); }
+                    if (!open) continue;
+                    GUILayout.BeginVertical(sBox);
+                    foreach (var e in st.E) Row(e, rowW - 12f);
+                    GUILayout.EndVertical();
+                    GUILayout.Space(4);
+                }
+            }
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
+
+        static readonly Dictionary<ConfigEntryBase, string> texts = new Dictionary<ConfigEntryBase, string>();
+        static void Row(ConfigEntryBase e, float w)
+        {
+            bool ch = Changed(e);
+            GUILayout.BeginHorizontal();
+            var c0 = GUI.color; if (ch) GUI.color = new Color(1f, 0.78f, 0.78f);
+            GUILayout.Label(e.Definition.Key, sKey, GUILayout.Width(w * 0.40f));
+            GUI.color = c0;
+            Value(e, w * 0.46f);
+            if (ch) { if (GUILayout.Button("Reset", GUILayout.Width(52))) Set(e, e.DefaultValue); }
+            else GUILayout.Space(56);
+            GUILayout.EndHorizontal();
+            if (showHelp) { string h = Help(e); if (h.Length > 0) GUILayout.Label(h, sHelp, GUILayout.Width(w)); }
+            GUILayout.Space(3);
+        }
+
+        static void Value(ConfigEntryBase e, float w)
+        {
+            var v = e.BoxedValue; var acc = e.Description?.AcceptableValues;
+            switch (v)
+            {
+                case bool b:
+                    { bool nb = GUILayout.Toggle(b, b ? " On" : " Off", GUILayout.Width(w)); if (nb != b) Set(e, nb); break; }
+                case float f:
+                    if (acc is AcceptableValueRange<float> fr)
+                    {
+                        float nf = GUILayout.HorizontalSlider(f, fr.MinValue, fr.MaxValue, GUILayout.Width(w - 70f));
+                        if (Mathf.Abs(nf - f) > 1e-6f) { float span = fr.MaxValue - fr.MinValue, step = span <= 1.01f ? 0.01f : span <= 10.01f ? 0.05f : span <= 100.01f ? 0.5f : 1f; Set(e, Mathf.Clamp(Mathf.Round(nf / step) * step, fr.MinValue, fr.MaxValue)); }
+                        Num(e, f, w: 62f, min: fr.MinValue, max: fr.MaxValue);
+                    }
+                    else Num(e, f, w: w);
+                    break;
+                case int i:
+                    if (acc is AcceptableValueRange<int> ir)
+                    {
+                        int ni = Mathf.RoundToInt(GUILayout.HorizontalSlider(i, ir.MinValue, ir.MaxValue, GUILayout.Width(w - 70f)));
+                        if (ni != i) Set(e, ni);
+                        GUILayout.Label(i.ToString(), GUILayout.Width(62f));
+                    }
+                    else
+                    {
+                        string t = texts.TryGetValue(e, out var tt) ? tt : i.ToString();
+                        string nt = GUILayout.TextField(t, GUILayout.Width(w)); texts[e] = nt;
+                        if (int.TryParse(nt, out var pi) && pi != i) Set(e, pi);
+                    }
+                    break;
+                case Enum en:
+                    {
+                        var vals = Enum.GetValues(en.GetType()).Cast<object>().ToArray();
+                        int cur = Array.IndexOf(vals, v);
+                        if (vals.Length <= 4)
+                        {
+                            int ns = GUILayout.SelectionGrid(cur, vals.Select(x => x.ToString()).ToArray(), vals.Length, GUILayout.Width(w));
+                            if (ns != cur) Set(e, vals[ns]);
+                        }
+                        else if (GUILayout.Button(v + "  ›", GUILayout.Width(w))) Set(e, vals[(cur + 1) % vals.Length]);
+                        break;
+                    }
+                case string str:
+                    if (acc is AcceptableValueList<string> sl)
+                    {
+                        var opts = sl.AcceptableValues; int cur = Array.IndexOf(opts, str);
+                        if (opts.Length <= 4) { int ns = GUILayout.SelectionGrid(Mathf.Max(0, cur), opts, opts.Length, GUILayout.Width(w)); if (ns != cur) Set(e, opts[ns]); }
+                        else if (GUILayout.Button(str + "  ›", GUILayout.Width(w))) Set(e, opts[(cur + 1) % opts.Length]);
+                    }
+                    else { string ns = GUILayout.TextField(str, GUILayout.Width(w)); if (ns != str) Set(e, ns); }
+                    break;
+                case KeyboardShortcut ks:
+                    GUILayout.Label(ks.ToString() + "  (change in F12)", sSmall, GUILayout.Width(w)); break;
+                default:
+                    GUILayout.Label(v?.ToString() ?? "", sSmall, GUILayout.Width(w)); break;
+            }
+        }
+
+        static void Num(ConfigEntryBase e, float f, float w, float min = float.MinValue, float max = float.MaxValue)
+        {
+            string shown = f.ToString("0.###");
+            string t = texts.TryGetValue(e, out var tt) && GUI.GetNameOfFocusedControl() == "n" + e.GetHashCode() ? tt : shown;
+            GUI.SetNextControlName("n" + e.GetHashCode());
+            string nt = GUILayout.TextField(t, GUILayout.Width(w));
+            texts[e] = nt;
+            if (nt != shown && float.TryParse(nt, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var nf) && Mathf.Abs(nf - f) > 1e-6f)
+                Set(e, Mathf.Clamp(nf, min, max));
+        }
+
+        static void DrawRight(Rect r)
+        {
+            GUILayout.BeginArea(r);
+            var ev = events[evIx];
+            float pw = r.width, ph = pw * 0.625f;
+            var pic = GUILayoutUtility.GetRect(pw, ph, GUILayout.Width(pw), GUILayout.Height(ph));
+            if (TestRoom.Rt != null) GUI.DrawTexture(pic, TestRoom.Rt, ScaleMode.ScaleToFit, false);
+            // turn the camera: drag in the picture, zoom with the wheel
+            var evt = Event.current;
+            if (pic.Contains(evt.mousePosition))
+            {
+                if (evt.type == EventType.MouseDrag) { TestRoom.Yaw += evt.delta.x * 0.35f; TestRoom.Pitch += evt.delta.y * 0.35f; TestRoom.PlaceCam(); evt.Use(); }
+                else if (evt.type == EventType.ScrollWheel) { TestRoom.Dist += evt.delta.y * 0.12f; TestRoom.PlaceCam(); evt.Use(); }
+            }
+            GUI.Label(new Rect(pic.x + 6, pic.yMax - 18, pic.width, 18), "drag to turn, wheel to zoom", sHelp);
+
+            GUILayout.BeginHorizontal();
+            int nv = GUILayout.Toolbar(view, new[] { "Front", "Side", "Above", "Close", "Behind" }, GUILayout.Height(26));
+            if (nv != view) { view = nv; TestRoom.View(nv); }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            TestRoom.ShowMarks = GUILayout.Toggle(TestRoom.ShowMarks, "Colour by part");
+            TestRoom.ShowPaths = GUILayout.Toggle(TestRoom.ShowPaths, "Flight paths");
+            TestRoom.ShowRings = GUILayout.Toggle(TestRoom.ShowRings, "Reach rings");
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(4);
+            GUILayout.Label("Test: " + ev.Name, sHead);
+            GUILayout.BeginHorizontal(); GUILayout.Label("Where", GUILayout.Width(48)); partIx = GUILayout.Toolbar(partIx, partNames, GUILayout.Height(24)); GUILayout.EndHorizontal();
+            if (ev.T != Test.Blast && ev.T != Test.Knife)
+            { GUILayout.BeginHorizontal(); GUILayout.Label("Round", GUILayout.Width(48)); roundIx = GUILayout.Toolbar(roundIx, roundNames, GUILayout.Height(24)); GUILayout.EndHorizontal(); }
+            GUILayout.BeginHorizontal();
+            freshDummy = GUILayout.Toggle(freshDummy, "Fresh dummy for every test");
+            if (ev.T == Test.Blast) blastKills = GUILayout.Toggle(blastKills, "The blast kills");
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal(); GUILayout.Label("Speed", GUILayout.Width(48));
+            int si = Array.IndexOf(speeds, timeScale); int nsi = GUILayout.Toolbar(Mathf.Max(0, si), speedNames, GUILayout.Height(24));
+            if (nsi != si && nsi >= 0) SetSpeed(speeds[nsi]);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            var c0 = GUI.backgroundColor; GUI.backgroundColor = new Color(1f, 0.45f, 0.45f);
+            if (GUILayout.Button("Fire test", GUILayout.Height(38))) Press(false);
+            GUI.backgroundColor = c0;
+            if (GUILayout.Button("Same hit again", GUILayout.Height(38))) Press(true);
+            if (GUILayout.Button("Clear", GUILayout.Height(38), GUILayout.Width(70))) { int n = TestRoom.ClearBlood(); info = $"{n} marks and pieces cleared"; }
+            if (GUILayout.Button("New dummy", GUILayout.Height(38), GUILayout.Width(95))) { TestRoom.ClearBlood(); if (Dummy.P != null) Dummy.Remove(); dummyDirty = false; Dummy.Spawn(); }
+            GUILayout.EndHorizontal();
+            string ds = Dummy.P != null ? (Dummy.Alive ? "dummy ready" : "dummy down") : Dummy.State;
+            GUILayout.Label($"{(info.Length > 0 ? info : "Pick what happens on the left, then Fire test.")}   ·   {ds}", sSmall);
+
+            // what it made
+            int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
+            double avg = TestRoom.MsFrames > 0 ? TestRoom.MsSum / TestRoom.MsFrames : 0;
+            GUILayout.Label($"This hit made {floor + wall} marks ({floor} floor, {wall} walls){(TestRoom.MsFrames > 0 ? $"  ·  blood work {avg:0.00} ms a frame, most {TestRoom.MsPeak:0.0} ms" : "")}", sSmall);
+            foreach (var kv in TestRoom.Count.OrderByDescending(k => k.Value[0] + k.Value[1]))
+            {
+                GUILayout.BeginHorizontal();
+                var cc = GUI.color; GUI.color = TestRoom.ColorOf(kv.Key); GUILayout.Label("■", GUILayout.Width(14)); GUI.color = cc;
+                GUILayout.Label(kv.Key, sSmall, GUILayout.Width(150));
+                GUILayout.Label($"{kv.Value[0]} floor, {kv.Value[1]} wall", sSmall);
+                GUILayout.EndHorizontal();
+            }
+            GUILayout.EndArea();
+        }
+    }
+}
