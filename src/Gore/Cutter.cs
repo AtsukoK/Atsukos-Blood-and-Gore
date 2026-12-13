@@ -438,7 +438,7 @@ namespace Atsuko.Gore
                 if (!near.IntersectRay(new Ray(at + n * sDepth, -n), out float nd) || nd > 2f * sDepth) { if (shown) report.Add($"{s.name} missed"); return; }
                 Atsuko.BloodFlow.ShaderCensus.Cut(s, gear);   // 1.1.10 material census (log only)
                 // 1.1.11 prototype: a renderer drawn with the own body copy gets a shader hole instead of a mesh cut
-                if (BodyCopy.TryHole(s, at, n, r, sDepth)) { if (shown) report.Add($"{s.name} shader hole"); return; }
+                if ((!headShot || Plugin.HeadShaderCuts.Value) && BodyCopy.TryHole(s, at, n, r, sDepth)) { if (shown) report.Add($"{s.name} shader hole"); return; }   // 1.1.24: heads not by the shader unless "Shader holes: heads too"
                 // 1.0.91: baked and searched before the copy is made (a missed mesh no longer gets copied)
                 double c0 = GoreMesh.Clock.Elapsed.TotalMilliseconds;
                 if (s.sharedMesh == null || !s.sharedMesh.isReadable) { Own(b, s); return; }
@@ -771,6 +771,7 @@ namespace Atsuko.Gore
             var b = Get(p);
             if (AlreadyOff(b, cut)) { Plugin.Detail("[Gore] cut: already off"); return false; }
             bool head = cut.name.Contains("Head");
+            bool headCut = head || cut.name.Contains("Neck");   // 1.1.24
             if (head && VcLink.HeadGone(p)) return false;
             var below = new HashSet<Transform>(cut.GetComponentsInChildren<Transform>(true));
             // the bone: from the cut joint to the next joint (the head, or no next joint: its farthest child bone, else its up)
@@ -809,7 +810,7 @@ namespace Atsuko.Gore
             var rootT = ((Component)p).transform;
             foreach (var s in skinsAll)
             {
-                if (BodyCopy.CanCut(s))
+                if ((!headCut || Plugin.HeadShaderCuts.Value) && BodyCopy.CanCut(s))   // 1.1.24: head / neck cuts by mesh again (setting)
                 {
                     var sbones = s.bones;
                     if (sbones == null) continue;

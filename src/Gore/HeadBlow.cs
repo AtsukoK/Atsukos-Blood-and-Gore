@@ -152,7 +152,7 @@ namespace Atsuko.Gore
             foreach (var s in Skins(p, false))
             {
                 if (s.bounds.SqrDistance(aim) > 0.3f * 0.3f) continue;
-                if (BodyCopy.HolesOn && BodyCopy.WouldSwap(s) && s.sharedMesh != null && s.sharedMesh.isReadable) { shaderSkins[s] = BodyCopy.HolesOf(s); continue; }
+                if (Plugin.HeadShaderCuts.Value && BodyCopy.HolesOn && BodyCopy.WouldSwap(s) && s.sharedMesh != null && s.sharedMesh.isReadable) { shaderSkins[s] = BodyCopy.HolesOf(s); continue; }
                 var m = Own(b, s);
                 if (m == null) continue;
                 var tl = new List<int[]>(); int c = 0;
