@@ -223,7 +223,8 @@ namespace Atsuko.Gore
 
         static bool Absorb(List<Hole> list, Vector3 at, Vector3 n, float r)
         {
-            if (Plugin.MergeShaderHoles != null && !Plugin.MergeShaderHoles.Value) return false;
+            // 1.1.17: its own switch (1.1.16 turned it off together with the joining)
+            if (Plugin.GrowShaderHoles != null && !Plugin.GrowShaderHoles.Value) return false;
             int k = -1; float kIn = 0f; Vector3 kDir = Vector3.zero; float kDist = 0f, kReach = 0f;
             for (int i = 0; i < list.Count; i++)
             {
