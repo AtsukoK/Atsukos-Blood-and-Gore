@@ -436,6 +436,8 @@ namespace Atsuko.Gore
                 var near = s.bounds; near.Expand(Mathf.Max(r * 3f, 0.08f));
                 if (!near.IntersectRay(new Ray(at + n * sDepth, -n), out float nd) || nd > 2f * sDepth) { if (shown) report.Add($"{s.name} missed"); return; }
                 Atsuko.BloodFlow.ShaderCensus.Cut(s, gear);   // 1.1.10 material census (log only)
+                // 1.1.11 prototype: a renderer drawn with the own body copy gets a shader hole instead of a mesh cut
+                if (BodyCopy.TryHole(s, at, n, r, sDepth)) { if (shown) report.Add($"{s.name} shader hole"); return; }
                 // 1.0.91: baked and searched before the copy is made (a missed mesh no longer gets copied)
                 double c0 = GoreMesh.Clock.Elapsed.TotalMilliseconds;
                 if (s.sharedMesh == null || !s.sharedMesh.isReadable) { Own(b, s); return; }

@@ -51,6 +51,8 @@ namespace Atsuko.Gore
         internal static ConfigEntry<float> HeadThroughChance, ThroughSize;
         internal static ConfigEntry<int> HeadFlaps, HeadSpurts, MaxHoles, MaxGibs, TorsoHits, RibHits, LimbHits;
         internal static Shader Flesh, BoneShader, HeadShader;
+        internal static Shader BodyShader;   // 1.1.11 prototype: copy of the game's SMap_Decal body shader with shader holes (BodyCopy.cs)
+        internal static ConfigEntry<bool> BodyCopyTest, ShaderHoles;
         float holeAt = -1f, cutAt = -1f;
 
         static BepInEx.Configuration.ConfigFile Config => Atsuko.BloodFlow.Plugin.Cfg;
@@ -89,6 +91,8 @@ namespace Atsuko.Gore
             BowlDepth = Config.Bind(Atsuko.BloodFlow.Layout.S(T, "Hole depth (share of its size)"), "Hole depth (share of its size)", 1.0f, new ConfigDescription("", new AcceptableValueRange<float>(0.3f, 2f)));
             LaserAim = Config.Bind(Atsuko.BloodFlow.Layout.S(T, "Laser aim (off hand)"), "Laser aim (off hand)", false, "A laser from your off hand: point it at a bot (alive or dead) and pull the off-hand trigger to make the test below there. The laser turns green on a body.");
             LaserDoes = Config.Bind(Atsuko.BloodFlow.Layout.S(T, "Laser trigger does"), "Laser trigger does", LaserShot.Open, "What the off-hand trigger makes where the laser points: a hole (size below), a cut limb, (Pool) a Blood Flow blood pool on the floor, (Open) what a big round does: the head or chest / belly torn open, an arm or leg off, or (BlowHead) the full head burst on the head pointed at (once per body), or (HeadThrough, 1.0.76) a clean hole through the head pointed at.");
+            BodyCopyTest = Config.Bind(Atsuko.BloodFlow.Layout.S(T, "Test: own body shader (look check)"), "Test: own body shader (look check)", false, "1.1.11 PROTOTYPE: bodies, clothes and gear drawn with this mod's copy of the game's body shader. Switch on and off while looking at a body: it must look the same. Off gives the game material back.");
+            ShaderHoles = Config.Bind(Atsuko.BloodFlow.Layout.S(T, "Test: shader holes instead of cuts"), "Test: shader holes instead of cuts", false, "1.1.11 PROTOTYPE, needs the look check on: holes on bodies and clothes are left out by the shader instead of cut into the mesh (no stutter). Limbs off and head bursts still cut.");
             const string S = "Gore 3. Shots";
             FromShots = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Gore from shots on the dead"), "Gore from shots on the dead", true, "Hits on dead bodies (also ragdolls, and the killing shot) tear holes: a small one where the round goes in, a bigger one where it comes out. A big hit on the head opens it.");
             ShotHole = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Shot hole size (m)"), "Shot hole size (m)", 0.02f, new ConfigDescription("Radius of an entry hole from a 7.62 round at full speed (others scale with calibre and speed); exits are 1.5x.", new AcceptableValueRange<float>(0.008f, 0.06f)));
@@ -262,6 +266,9 @@ namespace Atsuko.Gore
                 Flesh = b?.LoadAsset<Shader>("Assets/Gore/GoreFlesh.shader");
                 BoneShader = b?.LoadAsset<Shader>("Assets/Gore/GoreBone.shader");
                 HeadShader = b?.LoadAsset<Shader>("Assets/Gore/GoreHead.shader");
+                BodyShader = b?.LoadAsset<Shader>("Assets/Gore/GoreBodyCopy.shader");
+                if (BodyShader != null && !BodyShader.isSupported) BodyShader = null;
+                Log.LogInfo($"[Gore] body copy shader {(BodyShader == null ? "NOT loaded" : "loaded")} (1.1.11 prototype)");
                 Log.LogInfo($"[Gore] flesh shader {(Flesh == null ? "NOT loaded" : Flesh.isSupported ? "loaded" : "not supported")}, bone shader {(BoneShader == null ? "NOT loaded" : BoneShader.isSupported ? "loaded" : "not supported")}, head shader {(HeadShader == null ? "NOT loaded" : HeadShader.isSupported ? "loaded" : "not supported")}");
                 Gibs.Load(b);
             }
@@ -269,6 +276,12 @@ namespace Atsuko.Gore
         }
 
         static void HitPost(EFT.Ballistics.Shot info, EFT.PlayerHitInfo playerHitInfo) => Shots.Hit(info, playerHitInfo);
+
+        // 1.1.11: shader holes follow their bones after animation and ragdoll physics
+        private void LateUpdate()
+        {
+            try { BodyCopy.Late(); } catch (Exception e) { Log.LogError("[Gore] body copy holes: " + e.Message); }
+        }
 
         private void Update()
         {
@@ -310,7 +323,7 @@ namespace Atsuko.Gore
         {
             ("laser", Laser.Tick), ("background cuts", ThreadCuts.Tick) /* 1.0.92 */, ("shots", Shots.Tick), ("hidden gear", HiddenGear.Tick), ("ragdolls", Ragdolls.Tick),
             ("explosion gore", VcLink.Tick), ("head bursts", Head.TickBlow), ("limb fling", Atsuko.Gore.LimbFling.Tick) /* 1.0.67 */,
-            ("rig", Rig.Learn), ("cleanup", Cutter.Tick), ("prepare bodies", Cutter.TickPrepare) /* 1.0.91 */, ("limb pieces", LimbBody.TickPlayers) /* 1.0.58 */,
+            ("rig", Rig.Learn), ("body copy", BodyCopy.Tick) /* 1.1.11 */, ("cleanup", Cutter.Tick), ("prepare bodies", Cutter.TickPrepare) /* 1.0.91 */, ("limb pieces", LimbBody.TickPlayers) /* 1.0.58 */,
         };
 
         static readonly System.Collections.Generic.Dictionary<string, int> runFaults = new System.Collections.Generic.Dictionary<string, int>();

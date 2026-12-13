@@ -11,7 +11,7 @@ using UnityEngine.Rendering;
 public static class BloodFlowBuild
 {
     const string Out = "Build";
-    static readonly string[] Shaders = { "Assets/Shaders/BloodRun.shader", "Assets/Shaders/BloodPool.shader", "Assets/Shaders/BloodSplat.shader", "Assets/Shaders/BloodWound.shader", "Assets/Shaders/BloodFlesh.shader", "Assets/Shaders/BloodDrop.shader", "Assets/Shaders/BloodStream.shader", "Assets/Shaders/BloodSquib.shader", "Assets/Shaders/BloodMist.shader", "Assets/Shaders/BloodStamp.shader", "Assets/Shaders/BloodCrown.shader", "Assets/Shaders/BloodCutEdge.shader" };
+    static readonly string[] Shaders = { "Assets/Shaders/BloodRun.shader", "Assets/Shaders/BloodPool.shader", "Assets/Shaders/BloodSplat.shader", "Assets/Shaders/BloodWound.shader", "Assets/Shaders/BloodFlesh.shader", "Assets/Shaders/BloodDrop.shader", "Assets/Shaders/BloodStream.shader", "Assets/Shaders/BloodSquib.shader", "Assets/Shaders/BloodMist.shader", "Assets/Shaders/BloodStamp.shader", "Assets/Shaders/BloodCrown.shader", "Assets/Shaders/BloodCutEdge.shader", "Assets/Gore/GoreBodyCopy.shader" };
     // the flesh shader's pictures (colour sRGB + height in alpha, tiling): those whose file is there go into the bundle, made the shader's
     // default textures; the plugin switches each on (_MuscleOn ...) when it finds it in the bundle
     static readonly (string path, string prop, string on)[] Pics = {

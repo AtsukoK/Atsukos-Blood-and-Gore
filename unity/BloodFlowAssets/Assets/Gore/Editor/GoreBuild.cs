@@ -21,7 +21,7 @@ public static class GoreBuild
     const string HeadD = "Assets/Gore/Models/Head/";
     const string HeadShader = "Assets/Gore/GoreHead.shader";
     internal static readonly string[] Assets = {
-        FleshShader, BoneShader, HeadShader, HeadD + "head_core.fbx", HeadD + "head_field.asset",
+        FleshShader, BoneShader, HeadShader, "Assets/Gore/GoreBodyCopy.shader", HeadD + "head_core.fbx", HeadD + "head_field.asset",
         Skull + "skull_pieces.fbx", Skull + "skull_basecolor.png", Skull + "skull_normal.png", Skull + "skull_roughness.png",
         Meat + "meat.fbx", Meat + "meat_basecolor.png", Meat + "meat_normal.png", Meat + "meat_roughness.png",
         BoneM + "bone.fbx", BoneM + "bone_basecolor.png", BoneM + "bone_normal.png", BoneM + "bone_roughness.png",
