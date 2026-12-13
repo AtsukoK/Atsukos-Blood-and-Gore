@@ -1349,6 +1349,7 @@ namespace Atsuko.BloodFlow
                 return;
             }
             if (HoldForKill(ref l)) return;              // 1.1.23
+            if (l.Burst != 0 && !extraLanding && ImpactBuilder.OnLand(l.P, l.N, l.Dir, l.Big > 0f || l.Main || l.Keep)) return;   // 1.2.22 impact builder (replace = no normal splat)
             if (l.N.y < -0.6f && Mathf.Abs(Plugin.CeilSize.Value - 1f) > 1e-3f) { l.Size *= Plugin.CeilSize.Value; if (l.Big > 0f) l.Big *= Plugin.CeilSize.Value; }   // 1.2.19
             // 1.2.18 per-calibre: floor / wall (and ceiling) splat amount and size
             if (l.Burst != 0 && !extraLanding)

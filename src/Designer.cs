@@ -117,7 +117,8 @@ namespace Atsuko.BloodFlow
             {
                 var e = kv.Value; if (e == null) continue;
                 if (e == Plugin.FlightPathsCfg || e == Plugin.CalibreCfg || e == Plugin.CalibreOwnCfg) continue;
-                if (e == Plugin.DecalPicks) { stageOf[e] = "look"; continue; }   // 1.2.21: its own page (sheets), per calibre like the look stage   // 1.2.18: edited on the PER CALIBRE page   // 1.2.5: edited on its own page
+                if (e == Plugin.DecalPicks || e == Plugin.ImpactUses) { stageOf[e] = "look"; continue; }   // 1.2.22: + impact builder places
+                if (e == Plugin.ImpactLib) continue;   // 1.2.22: the impact builder page   // 1.2.21: its own page (sheets), per calibre like the look stage   // 1.2.18: edited on the PER CALIBRE page   // 1.2.5: edited on its own page
                 string sec = kv.Key.Section; int dot = sec.IndexOf('.');
                 if (dot <= 0 || !int.TryParse(sec.Substring(0, dot), out int n) || n == 0) continue;
                 allEntries.Add(e); byKey[kv.Key.Key] = e;
@@ -623,6 +624,212 @@ namespace Atsuko.BloodFlow
             GUILayout.EndScrollView();
             if (changed) Put(e, DecalPick.Serialize(t));
         }
+        // ---------------- 1.2.22 impact builder ----------------
+        static bool impPage; static int impSel, impPicsOpen = -1; static Vector2 impScroll; static string impName = "";
+        static string edLibText; static List<ImpactBuilder.Impact> edLib = new List<ImpactBuilder.Impact>();
+        static List<ImpactBuilder.Impact> Lib()
+        {
+            string v = Plugin.ImpactLib != null ? Plugin.ImpactLib.Value ?? "" : "";
+            if (v != edLibText) { edLibText = v; edLib = ImpactBuilder.ParseLib(v); }
+            return edLib;
+        }
+        static void SaveLib() { if (Plugin.ImpactLib == null) return; string v = ImpactBuilder.SerializeLib(edLib); edLibText = v; Set(Plugin.ImpactLib, v); }
+        static ImpactBuilder.Use[] UsesNow() => ImpactBuilder.ParseUses(Plugin.ImpactUses == null ? "" : (string)Cur(Plugin.ImpactUses) ?? "");
+        static int ImpactSlotsUsed() { int n = 0; foreach (var u in UsesNow()) if (!string.IsNullOrEmpty(u.Impact)) n++; return n; }
+        static float Slide(string label, float v, float min, float max, float step, string unit = "")
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(label, GUILayout.Width(110));
+            float nv = GUILayout.HorizontalSlider(v, min, max, GUILayout.ExpandWidth(true));
+            nv = Mathf.Clamp(Mathf.Round(nv / step) * step, min, max);
+            GUILayout.Label(nv.ToString(step >= 1f ? "0" : "0.00") + unit, GUILayout.Width(52));
+            GUILayout.EndHorizontal();
+            return nv;
+        }
+        static void DrawImpacts(Rect r)
+        {
+            var lib = Lib();
+            GUILayout.Label("Impact builder", sTitle);
+            if (showHelp) GUILayout.Label("Make your own impacts from the splat pictures, then say where they are used. An impact is a list of splats: which kind, which pictures, how many, how big, how scattered. Your impacts are one library for every round; where they are used can differ per calibre (PER CALIBRE).", sHelp);
+            impScroll = GUILayout.BeginScrollView(impScroll);
+            // ---- where they are used ----
+            var e = Plugin.ImpactUses;
+            var uses = UsesNow();
+            bool own = calMode && e != null && CalOwn.Has(calSel, e);
+            GUILayout.Label("1.  Where they are used" + (calMode ? "  —  " + CalName(calSel) + " only" : "  —  every round"), sHead);
+            bool usesChanged = false;
+            var names = new List<string> { "" }; names.AddRange(lib.Select(x => x.Name));
+            for (int s = 0; s < ImpactBuilder.Slots.Length; s++)
+            {
+                var S = ImpactBuilder.Slots[s]; var u = uses[s];
+                bool set = !string.IsNullOrEmpty(u.Impact);
+                GUILayout.BeginVertical(sBox);
+                GUILayout.BeginHorizontal();
+                var c0 = GUI.color; if (set) GUI.color = calMode ? new Color(1f, 0.7f, 0.35f) : new Color(1f, 0.42f, 0.42f);
+                GUILayout.Label(S.Name, sKey, GUILayout.Width(250));
+                GUI.color = c0;
+                int cur = Mathf.Max(0, names.IndexOf(u.Impact));
+                if (set && cur == 0) GUILayout.Label($"<color=#ff6b6b>'{u.Impact}' is gone</color>", sHelp, GUILayout.Width(110));
+                if (GUILayout.Button((cur == 0 ? "(nothing)" : names[cur]) + "  ›", GUILayout.Width(170))) { u.Impact = names[(cur + 1) % names.Count]; usesChanged = true; }
+                if (set && GUILayout.Button("x", GUILayout.Width(24))) { u.Impact = ""; usesChanged = true; }
+                GUILayout.EndHorizontal();
+                if (set && S.Landing)
+                {
+                    GUILayout.BeginHorizontal();
+                    bool rp = GUILayout.Toggle(u.Replace, u.Replace ? " replaces the normal splat there" : " adds to the normal splat", GUILayout.Width(260));
+                    bool bo = GUILayout.Toggle(u.BigOnly, u.BigOnly ? " only big blobs" : " every drop (many!)", GUILayout.Width(200));
+                    GUILayout.EndHorizontal();
+                    if (rp != u.Replace || bo != u.BigOnly) { u.Replace = rp; u.BigOnly = bo; usesChanged = true; }
+                }
+                if (set && S.Id == "bodywall") { float nr = Slide("Reach", u.Reach, 0.5f, 10f, 0.25f, " m"); if (Mathf.Abs(nr - u.Reach) > 1e-4f) { u.Reach = nr; usesChanged = true; } }
+                if (showHelp) GUILayout.Label(S.Help, sHelp);
+                GUILayout.EndVertical();
+            }
+            if (lib.Count == 0) GUILayout.Label("No impacts yet: make one below, then pick it here.", sSmall);
+            if (own && GUILayout.Button("Use the master's places for this calibre", GUILayout.Width(300))) CalOwn.Clear(calSel, e);
+            if (usesChanged && e != null) Put(e, ImpactBuilder.SerializeUses(uses));
+            // ---- the impacts ----
+            GUILayout.Space(10);
+            GUILayout.Label("2.  Your impacts  (one library for every round)", sHead);
+            GUILayout.BeginHorizontal();
+            for (int i = 0; i < lib.Count; i++)
+            {
+                if (i > 0 && i % 4 == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
+                if (GUILayout.Button(lib[i].Name + $"\n<size=11>{lib[i].Items.Count} splats</size>", i == impSel ? sEvOn : sEv, GUILayout.MinHeight(38), GUILayout.Width(150))) { impSel = i; impName = ""; impPicsOpen = -1; }
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            impName = GUILayout.TextField(impName, 40, GUILayout.Width(160));
+            if (GUILayout.Button("New", GUILayout.Width(60)))
+            {
+                string n = impName.Trim().Replace("|", "").Replace(":", "").Replace(";", "").Replace("~", "");
+                if (n.Length == 0) { int k = 1; while (lib.Any(x => x.Name == "Impact " + k)) k++; n = "Impact " + k; }
+                while (lib.Any(x => x.Name == n)) n += "+";
+                lib.Add(new ImpactBuilder.Impact { Name = n, Items = { new ImpactBuilder.Item { Kind = DecalPick.GLarge } } });
+                impSel = lib.Count - 1; impName = ""; SaveLib();
+            }
+            bool has = impSel >= 0 && impSel < lib.Count;
+            GUI.enabled = has;
+            if (GUILayout.Button("Rename to this", GUILayout.Width(110)) && has && impName.Trim().Length > 0 && lib.All(x => x.Name != impName.Trim()))
+            {
+                string old = lib[impSel].Name, nn = impName.Trim().Replace("|", "").Replace(":", "").Replace(";", "").Replace("~", "");
+                lib[impSel].Name = nn; impName = ""; SaveLib();
+                // the master's places follow the new name (a calibre's own places keep the old name: they show it as gone)
+                var mu = ImpactBuilder.ParseUses(Plugin.ImpactUses?.Value ?? ""); bool ch = false;
+                foreach (var u in mu) if (u.Impact == old) { u.Impact = nn; ch = true; }
+                if (ch) Set(Plugin.ImpactUses, ImpactBuilder.SerializeUses(mu));
+            }
+            if (GUILayout.Button("Copy", GUILayout.Width(60)) && has)
+            {
+                var src = lib[impSel]; string n = src.Name + " copy"; while (lib.Any(x => x.Name == n)) n += "+";
+                lib.Add(new ImpactBuilder.Impact { Name = n, Items = src.Items.Select(x => x.Clone()).ToList() }); impSel = lib.Count - 1; SaveLib();
+            }
+            if (GUILayout.Button("Delete", GUILayout.Width(60)) && has) { lib.RemoveAt(impSel); impSel = Mathf.Min(impSel, lib.Count - 1); SaveLib(); has = false; }
+            GUI.enabled = true;
+            GUILayout.EndHorizontal();
+            if (has && impSel < lib.Count) DrawImpact(lib[impSel]);
+            GUILayout.EndScrollView();
+        }
+        static void DrawImpact(ImpactBuilder.Impact imp)
+        {
+            bool ch = false;
+            GUILayout.Space(6);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("3.  " + imp.Name + "  —  its splats", sHead);
+            GUI.enabled = Range.Active;
+            if (GUILayout.Button("Try it on the floor", GUILayout.Width(140))) TryImpact(imp, false);
+            if (GUILayout.Button("Try it on the wall", GUILayout.Width(140))) TryImpact(imp, true);
+            GUI.enabled = true;
+            GUILayout.EndHorizontal();
+            if (!Range.Active) GUILayout.Label("Try it works in the test range.", sHelp);
+            for (int i = 0; i < imp.Items.Count; i++)
+            {
+                var it = imp.Items[i]; var K = DecalPick.Groups[Mathf.Clamp(it.Kind, 0, DecalPick.Groups.Length - 1)];
+                GUILayout.BeginVertical(sBox);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label($"Splat {i + 1}", sKey, GUILayout.Width(60));
+                if (GUILayout.Button("<", GUILayout.Width(24))) { it.Kind = (it.Kind + DecalPick.Groups.Length - 1) % DecalPick.Groups.Length; it.Pics = null; ch = true; }
+                GUILayout.Label(K.Name, sHead, GUILayout.Width(200));
+                if (GUILayout.Button(">", GUILayout.Width(24))) { it.Kind = (it.Kind + 1) % DecalPick.Groups.Length; it.Pics = null; ch = true; }
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button("Remove", GUILayout.Width(70))) { imp.Items.RemoveAt(i); ch = true; GUILayout.EndHorizontal(); GUILayout.EndVertical(); break; }
+                GUILayout.EndHorizontal();
+                if (showHelp) GUILayout.Label(K.Help, sHelp);
+                float a = Slide("How many: least", it.CountMin, 0, 20, 1); float b = Slide("How many: most", it.CountMax, 0, 20, 1);
+                float s1 = Slide("Size: smallest", it.SizeMin, 0.02f, 0.8f, 0.01f, " m"), s2 = Slide("Size: biggest", it.SizeMax, 0.02f, 0.8f, 0.01f, " m");
+                float sc = Slide("Scattered within", it.Scatter, 0f, 2f, 0.05f, " m"), cc = Slide("Chance", it.Chance, 0f, 1f, 0.05f);
+                bool al = GUILayout.Toggle(it.Along, it.Along ? " turned along the shot / flight" : " turned any way");
+                if ((int)a != it.CountMin || (int)b != it.CountMax || Mathf.Abs(s1 - it.SizeMin) > 1e-4f || Mathf.Abs(s2 - it.SizeMax) > 1e-4f || Mathf.Abs(sc - it.Scatter) > 1e-4f || Mathf.Abs(cc - it.Chance) > 1e-4f || al != it.Along)
+                {
+                    it.CountMin = (int)a; it.CountMax = Mathf.Max((int)a, (int)b); it.SizeMin = s1; it.SizeMax = Mathf.Max(s1, s2); it.Scatter = sc; it.Chance = cc; it.Along = al; ch = true;
+                }
+                // its pictures
+                GUILayout.BeginHorizontal();
+                int on = it.Pics == null ? -1 : it.Pics.Count(x => x);
+                GUILayout.Label(it.Pics == null ? "Pictures: as ticked on the sheets page" : $"Pictures: its own, {on} of {it.Pics.Length}" + (on == 0 ? "  <color=#ff6b6b>(none: this splat is never made)</color>" : ""), sSmall);
+                if (GUILayout.Button(impPicsOpen == i ? "Close" : "Pick its pictures", GUILayout.Width(130))) impPicsOpen = impPicsOpen == i ? -1 : i;
+                if (it.Pics != null && GUILayout.Button("Sheets page ones", GUILayout.Width(130))) { it.Pics = null; ch = true; }
+                GUILayout.EndHorizontal();
+                if (impPicsOpen == i) ch |= MiniSheet(it, K);
+                GUILayout.EndVertical();
+                GUILayout.Space(3);
+            }
+            if (GUILayout.Button("+ Add a splat", GUILayout.Height(28), GUILayout.Width(160))) { imp.Items.Add(new ImpactBuilder.Item { Kind = DecalPick.GDrops, CountMin = 3, CountMax = 6, SizeMin = 0.03f, SizeMax = 0.07f, Scatter = 0.4f }); ch = true; }
+            if (ch) SaveLib();
+        }
+        static bool MiniSheet(ImpactBuilder.Item it, DecalPick.Group K)
+        {
+            var tex = SheetOf(K.Atlas);
+            if (tex == null) { GUILayout.Label("This sheet is not loaded.", sSmall); return false; }
+            bool ch = false;
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("All", GUILayout.Width(50))) { it.Pics = Enumerable.Repeat(true, K.Cells.Length).ToArray(); ch = true; }
+            if (GUILayout.Button("None", GUILayout.Width(50))) { it.Pics = new bool[K.Cells.Length]; ch = true; }
+            GUILayout.EndHorizontal();
+            var pics = it.Pics ?? (bool[])K.Default.Clone();
+            int per = 12; float cs = 46f;
+            for (int row = 0; row * per < K.Cells.Length; row++)
+            {
+                GUILayout.BeginHorizontal();
+                for (int c = 0; c < per; c++)
+                {
+                    int ix = row * per + c; if (ix >= K.Cells.Length) break;
+                    Rect box = GUILayoutUtility.GetRect(cs, cs, GUILayout.Width(cs), GUILayout.Height(cs));
+                    bool tick = pics[ix];
+                    var bc = GUI.backgroundColor; GUI.backgroundColor = tick ? new Color(0.3f, 1f, 0.4f) : new Color(0.4f, 0.4f, 0.4f);
+                    GUI.Box(box, ""); GUI.backgroundColor = bc;
+                    int cell = K.Cells[ix];
+                    var c0 = GUI.color; GUI.color = tick ? Color.white : new Color(1f, 1f, 1f, 0.22f);
+                    GUI.DrawTextureWithTexCoords(new Rect(box.x + 2, box.y + 2, box.width - 4, box.height - 4), tex, new Rect((cell % 8) / 8f, (cell / 8) / 8f, 1f / 8f, 1f / 8f), true);
+                    GUI.color = c0;
+                    if (GUI.Button(box, "", GUIStyle.none)) { pics[ix] = !tick; it.Pics = pics; ch = true; }
+                }
+                GUILayout.EndHorizontal();
+            }
+            return ch;
+        }
+        static void TryImpact(ImpactBuilder.Impact imp, bool wall)
+        {
+            try
+            {
+                Vector3 stand = TestRoom.Stand, cam = TestRoom.HasShot ? TestRoom.ShotA : stand + Vector3.back * 2f;
+                Vector3 toCam = cam - stand; toCam.y = 0f; if (toCam.sqrMagnitude < 1e-4f) toCam = Vector3.back; toCam.Normalize();
+                if (!wall)
+                {
+                    if (Physics.Raycast(stand + toCam * 0.9f + Vector3.up * 0.5f, Vector3.down, out var h, 3f, Spray.WorldMask, QueryTriggerInteraction.Ignore))
+                        ImpactBuilder.Run(imp, h.point, h.normal, -toCam);
+                    else info = "No floor found in front of the dummy.";
+                }
+                else
+                {
+                    Vector3 d = TestRoom.HasShot ? (TestRoom.ShotB - TestRoom.ShotA).normalized : -toCam;
+                    if (Physics.Raycast(stand + Vector3.up * 1.2f + d * 0.5f, d, out var h, 20f, Spray.WorldMask, QueryTriggerInteraction.Ignore))
+                        ImpactBuilder.Run(imp, h.point, h.normal, d);
+                    else info = "No wall found behind the dummy.";
+                }
+            }
+            catch (Exception ex) { info = "Try it: " + ex.Message; }
+        }
         static void DrawPresetList(Rect r)
         {
             GUI.Box(r, ""); GUI.Box(r, "");
@@ -650,7 +857,7 @@ namespace Atsuko.BloodFlow
             GUILayout.Label("What you are editing", sHead);
             var bc0 = GUI.backgroundColor;
             GUI.backgroundColor = !calMode ? new Color(0.35f, 0.6f, 1f) : bc0;
-            if (GUILayout.Button("MASTER SETTINGS\n<size=11>every round</size>", !calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) { calMode = calQuick = decalPage = false; texts.Clear(); }
+            if (GUILayout.Button("MASTER SETTINGS\n<size=11>every round</size>", !calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) { calMode = calQuick = decalPage = impPage = false; texts.Clear(); }
             GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : bc0;
             int nCal = CalMods.AllCalibres().Count();
             if (GUILayout.Button($"PER CALIBRE\n<size=11>one round's own values ({nCal} have some)</size>", calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) { calMode = true; texts.Clear(); Dummy.LoadRounds(); PickRound(Dummy.IndexOf(calSel)); }
@@ -677,27 +884,31 @@ namespace Atsuko.BloodFlow
                 bool evClick = GUILayout.Button(events[i].Name + "\n<size=11>" + evSub + "</size>", on ? sEvOn : sEv, GUILayout.MinHeight(46));
                 GUI.backgroundColor = eb;
                 if (evClick)
-                { evIx = i; showAll = showChanged = calQuick = decalPage = false; search = ""; partIx = events[i].Part; if (!calMode) PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(events[i].Round, 0, Dummy.Legacy.Length - 1)])); if (events[i].Id == "blow") { view = 3; TestRoom.View(3); } }
+                { evIx = i; showAll = showChanged = calQuick = decalPage = impPage = false; search = ""; partIx = events[i].Part; if (!calMode) PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(events[i].Round, 0, Dummy.Legacy.Length - 1)])); if (events[i].Id == "blow") { view = 3; TestRoom.View(3); } }
             }
             GUILayout.Space(10);
             GUILayout.Label("Everything", sHead);
-            if (GUILayout.Button($"All settings ({allEntries.Count})", showAll ? sEvOn : sEv, GUILayout.MinHeight(34))) { showAll = true; showChanged = calQuick = decalPage = false; search = ""; }
+            if (GUILayout.Button($"All settings ({allEntries.Count})", showAll ? sEvOn : sEv, GUILayout.MinHeight(34))) { showAll = true; showChanged = calQuick = decalPage = impPage = false; search = ""; }
             int nc = calMode ? CalOwn.Count(calSel) : ChangedIn(allEntries);
             var cb = GUI.backgroundColor; if (nc > 0) GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);
             bool chClick = GUILayout.Button(calMode ? $"Its own values ({nc})" : $"Changed from default ({nc})", showChanged ? sEvOn : sEv, GUILayout.MinHeight(34));
             GUI.backgroundColor = cb;
-            if (chClick) { showChanged = true; showAll = calQuick = decalPage = false; search = ""; }
+            if (chClick) { showChanged = true; showAll = calQuick = decalPage = impPage = false; search = ""; }
 
             {
                 int nd = DecalKindsChanged();   // 1.2.21
                 var db = GUI.backgroundColor; if (nd > 0) GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);
-                if (GUILayout.Button($"Splat picture sheets\n<size=11>which pictures each kind may use{(nd > 0 ? $" ({nd} kinds changed)" : "")}</size>", decalPage ? sEvOn : sEv, GUILayout.MinHeight(40))) { decalPage = true; showAll = showChanged = calQuick = false; search = ""; }
+                if (GUILayout.Button($"Splat picture sheets\n<size=11>which pictures each kind may use{(nd > 0 ? $" ({nd} kinds changed)" : "")}</size>", decalPage ? sEvOn : sEv, GUILayout.MinHeight(40))) { decalPage = true; impPage = false; showAll = showChanged = calQuick = false; search = ""; }
                 GUI.backgroundColor = db;
+                int ni = ImpactSlotsUsed();   // 1.2.22
+                var ib = GUI.backgroundColor; if (ni > 0) GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);
+                if (GUILayout.Button($"Impact builder\n<size=11>your own impacts{(ni > 0 ? $" ({ni} places in use)" : "")}</size>", impPage ? sEvOn : sEv, GUILayout.MinHeight(40))) { impPage = true; decalPage = showAll = showChanged = calQuick = false; search = ""; }
+                GUI.backgroundColor = ib;
             }
             if (calMode)
             {
                 int nq = CalMods.ChangedCount(calSel);
-                if (GUILayout.Button($"Quick scale x master ({nq})", calQuick ? sEvOn : sEv, GUILayout.MinHeight(34))) { calQuick = true; showAll = showChanged = decalPage = false; search = ""; }
+                if (GUILayout.Button($"Quick scale x master ({nq})", calQuick ? sEvOn : sEv, GUILayout.MinHeight(34))) { calQuick = true; showAll = showChanged = decalPage = impPage = false; search = ""; }
             }
             GUILayout.Space(10);
             GUILayout.Label("F12 still works and shows the same settings. Most changes count at once; a few say they need a new raid.", sHelp);
@@ -712,6 +923,7 @@ namespace Atsuko.BloodFlow
             if (calMode) DrawCalHead();
             if (calMode && calQuick && search.Length == 0) { DrawQuickScale(); GUILayout.EndArea(); return; }
             if (decalPage && search.Length == 0) { DrawDecals(r); GUILayout.EndArea(); return; }
+            if (impPage && search.Length == 0) { DrawImpacts(r); GUILayout.EndArea(); return; }
             if (search.Length > 0) GUILayout.Label($"Search: '{search}'", sTitle);
             else if (showAll) GUILayout.Label("All settings", sTitle);
             else if (showChanged) GUILayout.Label(calMode ? CalName(calSel) + ": its own values" : "Changed from default", sTitle);

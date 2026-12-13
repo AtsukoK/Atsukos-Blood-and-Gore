@@ -87,8 +87,12 @@ namespace Atsuko.BloodFlow
         }
         internal static int Kills;   // stamps left out because their kind had nothing ticked
         // a random allowed index (into the kind's Cells) of a kind, -1 = nothing allowed
+        // 1.2.22 impact builder: one splat with its own pictures (World.Stamp's kind must match, else the normal choice)
+        static int forceG = -1; static int[] forceIx;
+        internal static void Force(int g, int[] ix) { forceG = g; forceIx = ix; }
         internal static int Pick(int g)
         {
+            if (g == forceG && forceIx != null && forceIx.Length > 0) return forceIx[UnityEngine.Random.Range(0, forceIx.Length)];
             var a = Now()[g];
             if (a.Length == 0) { Kills++; return -1; }
             return a[UnityEngine.Random.Range(0, a.Length)];
