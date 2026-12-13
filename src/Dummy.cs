@@ -127,6 +127,18 @@ namespace Atsuko.BloodFlow
                         {
                             int own = 0; string kinds = "";
                             foreach (var c in low.GetComponentsInChildren<Collider>(true)) if (c != null && c.attachedRigidbody == low) { own++; kinds += $"{c.GetType().Name}{(c.enabled ? "" : "(off)")}{(c.isTrigger ? "(trigger)" : "")}@{LayerMask.LayerToName(c.gameObject.layer)} "; }
+                            try
+                            {
+                                Collider lc = null; foreach (var c in low.GetComponentsInChildren<Collider>(true)) if (c != null && c.attachedRigidbody == low) { lc = c; break; }
+                                var room = TestRoom.Root; Collider fl = null;
+                                if (room != null) foreach (var c in room.GetComponentsInChildren<Collider>(false)) if (c != null && c.name == "floor") { fl = c; break; }
+                                if (lc != null && fl != null)
+                                {
+                                    bool pen = Physics.ComputePenetration(lc, lc.transform.position, lc.transform.rotation, fl, fl.transform.position, fl.transform.rotation, out _, out float depth);
+                                    kinds += $"| vs floor: overlap {pen} {depth:0.00} m, pair ignored {Physics.GetIgnoreCollision(lc, fl)}, floor enabled {fl.enabled} layer {LayerMask.LayerToName(fl.gameObject.layer)} incl {Names(fl.includeLayers.value)} excl {Names(fl.excludeLayers.value)}, part incl {Names(lc.includeLayers.value)} body incl {Names(low.includeLayers.value)} ";
+                                }
+                            }
+                            catch (Exception e) { kinds += "| floor test failed " + e.Message; }
                             lowNote = $"{low.name} at {low.worldCenterOfMass.y - TestRoom.O.y:0.00} m, speed {low.velocity.magnitude:0.0}, mode {low.collisionDetectionMode}, own colliders {own}: {kinds}";
                         }
                         Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} 2 s after death: root was moved {rootDrift[i]:0.00} m in all (held in place), kinematic parts: {(kin == "" ? "none" : kin)}; lowest part {lowNote}");
@@ -308,6 +320,7 @@ namespace Atsuko.BloodFlow
         // stop a ragdoll touching the room and undo it: rigidbodies with collisions off, colliders told to ignore the room colliders,
         // the dummy in another physics scene than the room (then the room's floor and walls are copied into the dummy's scene).
         static GameObject sceneFloor;
+        static string Names(int mask) { var s = ""; for (int l = 0; l < 32; l++) if ((mask & (1 << l)) != 0) s += LayerMask.LayerToName(l) + ","; return s; }
         static void DeathPhysics(int i, Player p, Rigidbody[] rbs)
         {
             try
@@ -316,12 +329,20 @@ namespace Atsuko.BloodFlow
                 var go = ((Component)p).gameObject;
                 int noDetect = 0, ignoredPairs = 0, trig = 0, meshNC = 0;
                 foreach (var rb in rbs) if (rb != null && !rb.detectCollisions) { noDetect++; rb.detectCollisions = true; }
+                // 1.2.13: Unity 2022 per-body / per-collider layer overrides (can be set in the game's prefabs, not visible in its code)
+                int rbEx = 0, colEx = 0; string exNote = "";
+                foreach (var rb in rbs)
+                {
+                    if (rb == null) continue;
+                    if (rb.excludeLayers.value != 0) { rbEx++; if (exNote.Length < 200) exNote += $"{rb.name} body excl {Names(rb.excludeLayers.value)}; "; rb.excludeLayers = 0; }
+                }
                 var mine = p.GetComponentsInChildren<Collider>(false);
                 var roomCols = room != null ? room.GetComponentsInChildren<Collider>(false) : new Collider[0];
                 foreach (var c in mine)
                 {
                     if (c == null || !c.enabled) continue;
                     if (c.isTrigger) { trig++; continue; }
+                    if (c.excludeLayers.value != 0) { colEx++; if (exNote.Length < 400) exNote += $"{c.name} collider excl {Names(c.excludeLayers.value)}; "; c.excludeLayers = 0; }
                     if (c is MeshCollider mc && !mc.convex && c.attachedRigidbody != null && !c.attachedRigidbody.isKinematic) meshNC++;
                     foreach (var rc in roomCols)
                         if (rc != null && Physics.GetIgnoreCollision(c, rc)) { ignoredPairs++; Physics.IgnoreCollision(c, rc, false); }
@@ -345,6 +366,10 @@ namespace Atsuko.BloodFlow
                     }
                     where += " -> room copied into the dummy's scene";
                 }
+                int deadMask = 1 << dead;
+                foreach (var rc in roomCols) if (rc != null) { rc.includeLayers = rc.includeLayers.value | deadMask; rc.excludeLayers = rc.excludeLayers.value & ~deadMask; }
+                Physics.SyncTransforms();
+                Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} layer overrides: bodies with exclusions {rbEx}, colliders with exclusions {colEx} (all cleared) {exNote}");
                 Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} death physics: {where}; rigidbodies with collisions off {noDetect} (turned on); collider pairs told to ignore the room {ignoredPairs} (undone); trigger colliders {trig}; moving non-convex mesh colliders {meshNC}; Deadbody vs HighPolyCollider ignored now {Physics.GetIgnoreLayerCollision(dead, hp)}; physics auto {Physics.autoSimulation}, step {Time.fixedDeltaTime:0.000}");
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range death physics: " + e); }
