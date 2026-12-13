@@ -307,6 +307,10 @@ namespace Atsuko.BloodFlow
             body.HitSeq++; Spray.HitBody = body; Spray.HitNo = body.HitSeq;   // 1.1.23: the bursts below belong to this hit (cleared in Hooks)
             Spray.ShotDir = dir;   // 1.2.5 flight paths
             if (TestRoom.In(hp)) { Spray.LastRoomHit = hp; Spray.LastRoomDir = dir; }
+            CalMods.ForShot(s);   // 1.2.18 per-calibre multipliers for everything this hit makes
+            body.CalPool = CalMods.Now(CalMods.K("pool"));
+            if (bpc.BodyPartType == EBodyPart.Head) CalMods.HeadHit();
+            float kIn = CalMods.Now(CalMods.K("entrysize")), kOut = CalMods.Now(CalMods.K("exitsize"));
             var col = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();
             var bone = col != null ? col.transform : bpc.transform;
             bool neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack;
@@ -331,14 +335,14 @@ namespace Atsuko.BloodFlow
             float sz = Plugin.SizeByPower.Value ? 0.715f * punch : cal;
             if (Plugin.Wounds.Value)
             {
-                var wound = Bodies.AddWound(body, bone, hp, hn, false, strength);
+                var wound = Bodies.AddWound(body, bone, hp, hn, false, strength * kIn);
                 if (UnityEngine.Random.value < Artery.Chance(bpc.BodyPartColliderType) * Plugin.ArterialChance.Value) Artery.Open(body, wound);
                 else if (UnityEngine.Random.value < Plugin.SquirtChance.Value * (!body.Dead ? 1f : Time.time - body.DeadAt < 4f ? 0.6f : 0f)) Artery.Squirt(body, wound);
-                BodyPaint.Add(new BodyPaint.Stamp { B = body, P = hp, N = hn, Size = 0.045f * Mathf.Lerp(cal, punch * 0.8f, 0.5f) * Plugin.WoundSize.Value * (Bodies.Wet ? 0.55f : 1f), H = 0.15f, Tex = BodyPaint.Pick(Tex.Entry) }, true);
+                BodyPaint.Add(new BodyPaint.Stamp { B = body, P = hp, N = hn, Size = 0.045f * Mathf.Lerp(cal, punch * 0.8f, 0.5f) * Plugin.WoundSize.Value * kIn * (Bodies.Wet ? 0.55f : 1f), H = 0.15f, Tex = BodyPaint.Pick(Tex.Entry) }, true);
             }
             // the layered flesh wound (not through armour: it would be drawn on the vest)
             bool bare = hi == null || hi.Material == MaterialType.Body;
-            try { if (bare && World.Ready) Flesh.Hit(body, p as Player, bone, hp, hn, strength, bpc.BodyPartType, false, neck); } catch (Exception ex) { Fault("flesh wound", ex); }
+            try { if (bare && World.Ready) Flesh.Hit(body, p as Player, bone, hp, hn, strength * kIn, bpc.BodyPartType, false, neck); } catch (Exception ex) { Fault("flesh wound", ex); }
             // a small squirt out of the entry, towards the shooter
             try { Spray.Squirt(hp, hn, dir, energy, sz, body.Root); } catch (Exception ex) { Fault("entry squirt", ex); }
             // 0.14.0: the burst of liquid at the entry, back out towards the shooter (small)
@@ -352,6 +356,7 @@ namespace Atsuko.BloodFlow
             // through the body: an exit wound and blood behind it (every hit, also on ragdolls, unless set otherwise)
             float pExit = Plugin.ExitAlways.Value ? 1f : Mathf.Max(Mathf.InverseLerp(15f, 50f, s.PenetrationPower) * Mathf.Lerp(0.5f, 1f, energy), Mathf.InverseLerp(0.75f, 1.2f, punch));
             if (bpc.BodyPartType == EBodyPart.Head) pExit = Mathf.Max(pExit, 0.5f);
+            pExit *= CalMods.Now(CalMods.K("exitodds"));   // 1.2.18
             if (UnityEngine.Random.value < pExit)
             {
                 Vector3 ep = hp + dir * 0.12f, en = dir;
@@ -366,21 +371,21 @@ namespace Atsuko.BloodFlow
                     // the exit grows with the round: a pistol's is a little bigger than its entry, a full rifle round's torn wide,
                     // a .338 / slug blows out a big ragged one (a second blob beside it)
                     float big = Mathf.InverseLerp(0.8f, 1.7f, punch);
-                    Bodies.AddWound(body, bone, ep, en, true, strength * Mathf.Lerp(1.15f, 1.8f, big));
+                    Bodies.AddWound(body, bone, ep, en, true, strength * Mathf.Lerp(1.15f, 1.8f, big) * kOut);
                     try
                     {
                         if (World.Ready)
                         {
-                            Flesh.Hit(body, p as Player, bone, ep, en, strength * Mathf.Lerp(1.1f, 1.7f, big), bpc.BodyPartType, true, neck);
+                            Flesh.Hit(body, p as Player, bone, ep, en, strength * Mathf.Lerp(1.1f, 1.7f, big) * kOut, bpc.BodyPartType, true, neck);
                             if (punch > 1.25f)
                             {
                                 Vector3 side = Vector3.ProjectOnPlane(UnityEngine.Random.onUnitSphere, en).normalized * UnityEngine.Random.Range(0.015f, 0.03f) * punch;
-                                Flesh.Hit(body, p as Player, bone, ep + side, en, strength * Mathf.Lerp(0.8f, 1.3f, big), bpc.BodyPartType, true, neck);
+                                Flesh.Hit(body, p as Player, bone, ep + side, en, strength * Mathf.Lerp(0.8f, 1.3f, big) * kOut, bpc.BodyPartType, true, neck);
                             }
                         }
                     }
                     catch (Exception ex) { Fault("flesh wound", ex); }
-                    BodyPaint.Add(new BodyPaint.Stamp { B = body, P = ep, N = en, Size = 0.07f * Mathf.Clamp(0.5f + 0.5f * punch, 0.6f, 1.6f) * Plugin.WoundSize.Value * (Bodies.Wet ? 0.55f : 1f), H = 0.15f, Tex = BodyPaint.Pick(Tex.Exit) }, true);
+                    BodyPaint.Add(new BodyPaint.Stamp { B = body, P = ep, N = en, Size = 0.07f * Mathf.Clamp(0.5f + 0.5f * punch, 0.6f, 1.6f) * Plugin.WoundSize.Value * kOut * (Bodies.Wet ? 0.55f : 1f), H = 0.15f, Tex = BodyPaint.Pick(Tex.Exit) }, true);
                 }
                 // a dead body: the round has no "penetrated" of its own any more - give it some speed so the blood still flies
                 if ((Plugin.Spray.Value || Plugin.Behind.Value) && World.Ready) Spray.Burst(ep, dir, Mathf.Max(energy, 0.45f), sz, body.Root);

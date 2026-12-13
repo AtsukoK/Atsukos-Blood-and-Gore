@@ -1232,6 +1232,34 @@ namespace Atsuko.BloodFlow
         // 1.2.5 flight path editor: a kind of spray with drawn paths sends its drops along them (FlightPaths), as many as asked
         static void Fly(Flight f)
         {
+            // 1.2.18 per-calibre: amount (fewer / extra drops), drop size and speed of this kind of spray
+            if (f.Burst != 0 && f.Kind != KStream)
+            {
+                var cm = CalOf(f.Burst);
+                if (cm != null)
+                {
+                    var (ka, ks, kv) = CalMods.ForSource(SrcOf(f.Burst));
+                    if (ks >= 0) f.Size *= cm[ks];
+                    if (kv >= 0) f.V *= cm[kv];
+                    if (ka >= 0 && Mathf.Abs(cm[ka] - 1f) > 1e-3f)
+                    {
+                        float m = cm[ka];
+                        int n = Mathf.FloorToInt(m) + (Random.value < m - Mathf.Floor(m) ? 1 : 0);
+                        for (int c = 0; c < n; c++)
+                        {
+                            var g = f;
+                            if (c > 0) { g.Main = false; g.V = Quaternion.AngleAxis(Random.Range(-7f, 7f), Random.onUnitSphere) * g.V * Random.Range(0.88f, 1.1f); }
+                            FlyPaths(g);
+                        }
+                        return;
+                    }
+                }
+            }
+            FlyPaths(f);
+        }
+
+        static void FlyPaths(Flight f)
+        {
             if (FlightPaths.Active > 0 && f.Kind != KStream && f.Burst != 0)
             {
                 var set = FlightPaths.For(SrcOf(f.Burst));
@@ -1306,6 +1334,7 @@ namespace Atsuko.BloodFlow
             else Airborne.Add(f.P, f.V, f.T0, until, AirW(f.Size));
         }
 
+        static bool extraLanding;
         static void Land(Landing l)
         {
             if (!World.Ready) return;
@@ -1317,6 +1346,37 @@ namespace Atsuko.BloodFlow
                 return;
             }
             if (HoldForKill(ref l)) return;              // 1.1.23
+            // 1.2.18 per-calibre: floor / wall (and ceiling) splat amount and size
+            if (l.Burst != 0 && !extraLanding)
+            {
+                var cm = CalOf(l.Burst);
+                if (cm != null)
+                {
+                    bool floor = l.N.y > 0.6f;
+                    float ka = cm[CalMods.K(floor ? "flooramt" : "wallamt")], ks = cm[CalMods.K(floor ? "floorsize" : "wallsize")];
+                    l.Size *= ks; if (l.Big > 0f) l.Big *= ks;
+                    if (ka < 1f && Random.value > ka) return;
+                    if (ka > 1f)
+                    {
+                        float extra = ka - 1f;
+                        int nx = Mathf.FloorToInt(extra) + (Random.value < extra - Mathf.Floor(extra) ? 1 : 0);
+                        Vector3 t1 = Vector3.Cross(l.N, Mathf.Abs(l.N.y) > 0.9f ? Vector3.right : Vector3.up).normalized, t2 = Vector3.Cross(l.N, t1);
+                        extraLanding = true;
+                        try
+                        {
+                            for (int c = 0; c < nx; c++)
+                            {
+                                var e = l; e.Main = false; e.Keep = false;
+                                float a = Random.value * Mathf.PI * 2f, r = Random.Range(0.04f, 0.22f);
+                                e.P = l.P + (t1 * Mathf.Cos(a) + t2 * Mathf.Sin(a)) * r;
+                                e.Size *= Random.Range(0.5f, 0.9f); if (e.Big > 0f) e.Big *= 0.6f;
+                                Land(e);
+                            }
+                        }
+                        finally { extraLanding = false; }
+                    }
+                }
+            }
             if (l.Big > 0f) { BigLand(l); return; }    // 0.14.14
             bool lf = LightFarAt(l.P);                  // 0.14.16 light, far: no runs, crowns, edge checks, stain growth
             // on someone else's body: onto their clothes
@@ -1486,12 +1546,14 @@ namespace Atsuko.BloodFlow
         static readonly float[] bAt = new float[BurstRing];
         static readonly string[] bSrc = new string[BurstRing];   // 1.1.26 hit designer: what threw it (Spray function)
         static readonly Vector3[] bDir = new Vector3[BurstRing];  // 1.2.5 flight paths: the shot's direction when it was thrown
+        static readonly float[][] bCal = new float[BurstRing][];  // 1.2.18: the calibre multipliers of the round that threw it (null = master)
+        static float[] CalOf(int id) { if (id == 0) return null; int k = id & (BurstRing - 1); return bId[k] == id ? bCal[k] : null; }
         internal static Vector3 ShotDir;                          // 1.2.5: set by the hit handlers (Blood.OnShot / OnKnife), cleared with HitBody
         internal static Vector3 LastRoomHit, LastRoomDir;         // 1.2.5: the last hit in the test range (path drawing starts there)
         static int NewBurst(string src)
         {
             int id = ++burstSeq, k = id & (BurstRing - 1);
-            bId[k] = id; bBody[k] = HitBody; bHit[k] = HitNo; bAt[k] = Time.time; bSrc[k] = src; bDir[k] = ShotDir;
+            bId[k] = id; bBody[k] = HitBody; bHit[k] = HitNo; bAt[k] = Time.time; bSrc[k] = src; bDir[k] = ShotDir; bCal[k] = CalMods.ForBurst(src);
             return id;
         }
         internal static string SrcOf(int id) { if (id == 0) return "Other"; int k = id & (BurstRing - 1); return bId[k] == id ? bSrc[k] ?? "Other" : "Other"; }

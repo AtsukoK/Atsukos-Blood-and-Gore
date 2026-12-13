@@ -1,0 +1,188 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using EFT.InventoryLogic;
+using UnityEngine;
+
+namespace Atsuko.BloodFlow
+{
+    // 1.2.18 per-calibre multipliers. The master settings stay the base for every round; a calibre can scale a focused set of them
+    // ("x master": 1 = same as master). Nothing changes for a calibre until one of its knobs is moved.
+    //  - a hit sets Current from the round's calibre (Blood.OnShot); Spray.NewBurst keeps it with the burst, so drops that land
+    //    later still use the calibre that threw them; a body keeps the calibre of its last hit for its pool
+    //  - stored in one setting (saved with the main presets) by knob id, so knobs can be added later without breaking old values
+    //  - calibre presets: text files of just these values, apart from the main presets (load under any main preset)
+    internal static class CalMods
+    {
+        internal sealed class Knob { public string Id, Group, Name, Help; public float Max = 3f; }
+
+        // the knob ids are stored: never rename one
+        internal static readonly Knob[] Knobs =
+        {
+            new Knob { Id = "entrysize", Group = "Wounds on the body", Name = "Entry wound size", Help = "The hole and the painted wound where the round goes in." },
+            new Knob { Id = "exitsize",  Group = "Wounds on the body", Name = "Exit wound size", Help = "The hole and the painted wound where it comes out." },
+            new Knob { Id = "exitodds",  Group = "Wounds on the body", Name = "Exit chance", Help = "How often it goes through (an exit wound and the blood behind). x3 = nearly always.", Max = 3f },
+            new Knob { Id = "inamt",  Group = "Spray out of the entry (towards the shooter)", Name = "Amount", Help = "How many drops the entry squirt throws." },
+            new Knob { Id = "insize", Group = "Spray out of the entry (towards the shooter)", Name = "Drop size" },
+            new Knob { Id = "inspd",  Group = "Spray out of the entry (towards the shooter)", Name = "Speed / reach" },
+            new Knob { Id = "outamt",  Group = "Spray out of the exit (behind the body)", Name = "Amount", Help = "Exit spray, exit burst and the open area plume." },
+            new Knob { Id = "outsize", Group = "Spray out of the exit (behind the body)", Name = "Drop size" },
+            new Knob { Id = "outspd",  Group = "Spray out of the exit (behind the body)", Name = "Speed / reach", Help = "Faster = the blood flies further behind." },
+            new Knob { Id = "rndamt",  Group = "Drops round the hit and under it", Name = "Amount", Help = "All-round drops and the drops falling under the hit." },
+            new Knob { Id = "rndsize", Group = "Drops round the hit and under it", Name = "Drop size" },
+            new Knob { Id = "headamt",  Group = "Head blowout", Name = "Amount", Help = "Drops of a head burst / explode." },
+            new Knob { Id = "headsize", Group = "Head blowout", Name = "Drop size" },
+            new Knob { Id = "headspd",  Group = "Head blowout", Name = "Speed / reach" },
+            new Knob { Id = "flooramt",  Group = "Where it lands: floor", Name = "Amount of splats", Help = "Below 1: some floor marks are left out. Above 1: extra marks beside them." },
+            new Knob { Id = "floorsize", Group = "Where it lands: floor", Name = "Splat size" },
+            new Knob { Id = "wallamt",  Group = "Where it lands: walls and ceiling", Name = "Amount of splats" },
+            new Knob { Id = "wallsize", Group = "Where it lands: walls and ceiling", Name = "Splat size" },
+            new Knob { Id = "pool", Group = "Pool under the body", Name = "Pool size", Help = "The pool of a body whose last hit was this calibre." },
+        };
+        internal static readonly Dictionary<string, int> IndexOf = Knobs.Select((k, i) => (k.Id, i)).ToDictionary(x => x.Id, x => x.i);
+        internal static int K(string id) => IndexOf[id];
+
+        // spray source (Spray.NewBurst) -> its amount / size / speed knobs (-1 = none)
+        internal static (int amt, int size, int spd) ForSource(string src)
+        {
+            switch (src)
+            {
+                case "Entry squirt": return (K("inamt"), K("insize"), K("inspd"));
+                case "Exit spray": case "Exit burst": case "Open area plume": return (K("outamt"), K("outsize"), K("outspd"));
+                case "All-round drops": case "Under the hit": return (K("rndamt"), K("rndsize"), -1);
+                case "Head blowout": return (K("headamt"), K("headsize"), K("headspd"));
+                default: return (-1, -1, -1);
+            }
+        }
+
+        // ---------------- stored ----------------
+        static readonly Dictionary<string, float[]> byCal = new Dictionary<string, float[]>();
+        static string loadedFrom;
+        static void Sync()
+        {
+            string v = Plugin.CalibreCfg != null ? Plugin.CalibreCfg.Value ?? "" : "";
+            if (v == loadedFrom) return;
+            loadedFrom = v;
+            Parse(v, byCal);
+        }
+        static void Parse(string v, Dictionary<string, float[]> into)
+        {
+            into.Clear();
+            try
+            {
+                foreach (var part in v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    int c = part.IndexOf(':'); if (c <= 0) continue;
+                    var arr = Ones();
+                    foreach (var kv in part.Substring(c + 1).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        int e = kv.IndexOf('='); if (e <= 0) continue;
+                        if (IndexOf.TryGetValue(kv.Substring(0, e), out int i) && float.TryParse(kv.Substring(e + 1), NumberStyles.Float, CultureInfo.InvariantCulture, out float f))
+                            arr[i] = Mathf.Clamp(f, 0f, Knobs[i].Max);
+                    }
+                    if (!IsOnes(arr)) into[part.Substring(0, c)] = arr;
+                }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] calibre settings could not be read: " + e.Message); }
+        }
+        static string Serialize(Dictionary<string, float[]> from)
+        {
+            var parts = new List<string>();
+            foreach (var kv in from.OrderBy(k => k.Key))
+            {
+                if (IsOnes(kv.Value)) continue;
+                var vals = new List<string>();
+                for (int i = 0; i < Knobs.Length; i++) if (Mathf.Abs(kv.Value[i] - 1f) > 1e-4f) vals.Add(Knobs[i].Id + "=" + kv.Value[i].ToString("0.###", CultureInfo.InvariantCulture));
+                parts.Add(kv.Key + ":" + string.Join(",", vals));
+            }
+            return string.Join("|", parts);
+        }
+        static float[] Ones() { var a = new float[Knobs.Length]; for (int i = 0; i < a.Length; i++) a[i] = 1f; return a; }
+        static bool IsOnes(float[] a) { foreach (var f in a) if (Mathf.Abs(f - 1f) > 1e-4f) return false; return true; }
+        static void Write() { if (Plugin.CalibreCfg != null) Designer.SetCalibres(Serialize(byCal)); }
+
+        // ---------------- read / change ----------------
+        internal static float Get(string cal, int knob) { Sync(); return cal != null && byCal.TryGetValue(cal, out var a) ? a[knob] : 1f; }
+        internal static void Set(string cal, int knob, float v)
+        {
+            Sync();
+            if (string.IsNullOrEmpty(cal)) return;
+            if (!byCal.TryGetValue(cal, out var a)) a = byCal[cal] = Ones();
+            a[knob] = Mathf.Clamp(v, 0f, Knobs[knob].Max);
+            if (IsOnes(a)) byCal.Remove(cal);
+            Write();
+        }
+        internal static int ChangedCount(string cal) { Sync(); if (cal == null || !byCal.TryGetValue(cal, out var a)) return 0; int n = 0; foreach (var f in a) if (Mathf.Abs(f - 1f) > 1e-4f) n++; return n; }
+        internal static IEnumerable<string> ChangedCalibres() { Sync(); return byCal.Keys.ToList(); }
+        internal static void ResetCalibre(string cal) { Sync(); if (cal != null && byCal.Remove(cal)) Write(); }
+        internal static void ResetAll() { Sync(); if (byCal.Count == 0) return; byCal.Clear(); Write(); }
+        internal static void Copy(string from, string to)
+        {
+            Sync();
+            if (from == null || to == null || from == to) return;
+            if (byCal.TryGetValue(from, out var a)) byCal[to] = (float[])a.Clone(); else byCal.Remove(to);
+            Write();
+        }
+
+        // ---------------- the hit in progress ----------------
+        internal static float[] Current;            // set by Blood.OnShot for the round that hit, cleared after the hit (Plugin.Hooks)
+        internal static string CurrentCal;
+        internal static float Now(int knob) => Current != null ? Current[knob] : 1f;
+        internal static void ForShot(EFT.Ballistics.Shot s)
+        {
+            Current = null; CurrentCal = null;
+            try
+            {
+                var cal = (s?.Ammo?.Template as AmmoTemplate)?.Caliber;
+                CurrentCal = cal;
+                Sync();
+                if (cal != null && byCal.TryGetValue(cal, out var a)) Current = a;
+            }
+            catch { }
+        }
+        internal static void Done() { Current = null; CurrentCal = null; }
+        // Gore makes head blowouts a few frames after the hit: the last head hit's calibre is kept for them for 3 s
+        static float[] lastHead; static float lastHeadAt = -99f;
+        internal static void HeadHit() { lastHead = Current; lastHeadAt = Time.time; }
+        internal static float[] ForBurst(string src) => Current ?? (src == "Head blowout" && Time.time - lastHeadAt < 3f ? lastHead : null);
+
+        // ---------------- calibre presets (files) ----------------
+        static string Dir => Path.Combine(BepInEx.Paths.ConfigPath, "Atsuko.BloodAndGore calibre presets");
+        internal static string Status = "";
+        internal static List<string> PresetNames()
+        {
+            try { if (!Directory.Exists(Dir)) return new List<string>(); return Directory.GetFiles(Dir, "*.txt").Select(Path.GetFileNameWithoutExtension).OrderBy(n => n).ToList(); }
+            catch { return new List<string>(); }
+        }
+        internal static void SavePreset(string name)
+        {
+            name = Clean(name);
+            if (name.Length == 0) { var have = PresetNames(); int i = 1; while (have.Contains("Calibres " + i)) i++; name = "Calibres " + i; }
+            try { Sync(); Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, name + ".txt"), Serialize(byCal)); Status = $"calibre preset '{name}' saved"; }
+            catch (Exception e) { Status = "could not save: " + e.Message; }
+        }
+        internal static void LoadPreset(string name)
+        {
+            try
+            {
+                var v = File.ReadAllText(Path.Combine(Dir, Clean(name) + ".txt")).Trim();
+                var tmp = new Dictionary<string, float[]>(); Parse(v, tmp);
+                byCal.Clear(); foreach (var kv in tmp) byCal[kv.Key] = kv.Value;
+                Write(); Status = $"calibre preset '{name}' loaded ({tmp.Count} calibres with their own values)";
+            }
+            catch (Exception e) { Status = "could not load: " + e.Message; }
+        }
+        internal static void DeletePreset(string name)
+        {
+            try { File.Delete(Path.Combine(Dir, Clean(name) + ".txt")); Status = $"calibre preset '{name}' deleted"; } catch (Exception e) { Status = "could not delete: " + e.Message; }
+        }
+        static string Clean(string n)
+        {
+            n = (n ?? "").Trim();
+            foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c.ToString(), "");
+            return n;
+        }
+    }
+}

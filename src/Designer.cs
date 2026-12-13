@@ -101,7 +101,7 @@ namespace Atsuko.BloodFlow
             foreach (var kv in Plugin.Cfg.OrderBy(k => k.Key.Section).ThenBy(k => k.Key.Key))
             {
                 var e = kv.Value; if (e == null) continue;
-                if (e == Plugin.FlightPathsCfg) continue;   // 1.2.5: edited on its own page
+                if (e == Plugin.FlightPathsCfg || e == Plugin.CalibreCfg) continue;   // 1.2.18: edited on the PER CALIBRE page   // 1.2.5: edited on its own page
                 string sec = kv.Key.Section; int dot = sec.IndexOf('.');
                 if (dot <= 0 || !int.TryParse(sec.Substring(0, dot), out int n) || n == 0) continue;
                 allEntries.Add(e); byKey[kv.Key.Key] = e;
@@ -129,6 +129,7 @@ namespace Atsuko.BloodFlow
         // ---------------- tick ----------------
         internal static void Tick()
         {
+            SaveSoon(false);
             var key = Plugin.HitDesignerKey;
             if (key != null && key.Value.MainKey != KeyCode.None && key.Value.IsDown())
             {
@@ -154,7 +155,7 @@ namespace Atsuko.BloodFlow
             }
             else
             {
-                Open = false; TestRoom.SetLive(false);
+                Open = false; TestRoom.SetLive(false); SaveSoon(true);
                 SetSpeed(1f);
             }
         }
@@ -304,7 +305,18 @@ namespace Atsuko.BloodFlow
             if (!(last.e == e && Time.unscaledTime - last.at < 1.2f)) undo.Add((e, e.BoxedValue, Time.unscaledTime));
             else undo[undo.Count - 1] = (e, last.old, Time.unscaledTime);
             if (undo.Count > 200) undo.RemoveAt(0);
-            try { e.BoxedValue = v; } catch (Exception ex) { info = $"{e.Definition.Key}: {ex.Message}"; }
+            // 1.2.18: written to disk once the changes stop (a slider drag wrote the whole config file every frame)
+            var cf = Plugin.Cfg; bool save = cf != null && cf.SaveOnConfigSet;
+            try { if (cf != null) cf.SaveOnConfigSet = false; e.BoxedValue = v; saveAt = Time.unscaledTime + 0.8f; }
+            catch (Exception ex) { info = $"{e.Definition.Key}: {ex.Message}"; }
+            finally { if (cf != null) cf.SaveOnConfigSet = save; }
+        }
+        static float saveAt = -1f;
+        static void SaveSoon(bool now)
+        {
+            if (saveAt < 0f || (!now && Time.unscaledTime < saveAt)) return;
+            saveAt = -1f;
+            try { Plugin.Cfg?.Save(); } catch (Exception ex) { Plugin.Log.LogWarning("[Blood & Gore] hit designer save: " + ex.Message); }
         }
         static void Undo()
         {
@@ -400,10 +412,13 @@ namespace Atsuko.BloodFlow
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
             // 1.2.17: what is being edited, always in view
-            var bc = GUI.backgroundColor; GUI.backgroundColor = new Color(0.25f, 0.55f, 1f);
-            GUI.Box(new Rect(10, 56, W * 0.55f, 18), "");
+            var bc = GUI.backgroundColor; GUI.backgroundColor = calMode ? new Color(1f, 0.55f, 0.15f) : new Color(0.25f, 0.55f, 1f);
+            GUI.Box(new Rect(10, 56, W * 0.55f, 18), ""); GUI.Box(new Rect(10, 56, W * 0.55f, 18), "");
             GUI.backgroundColor = bc;
-            GUI.Label(new Rect(16, 56, W * 0.55f - 12, 18), "<b>EDITING: MASTER SETTINGS</b> — they apply to every round (each calibre scales them by its energy)", sHelp);
+            string banner = calMode
+                ? $"<b>EDITING: {CalName(calSel).ToUpperInvariant()} ONLY</b> — x master (1 = same as the master settings); other rounds are not touched"
+                : $"<b>EDITING: MASTER SETTINGS</b> — they apply to every round{(nCalBanner > 0 ? $" ({nCalBanner} calibre(s) scale them further: PER CALIBRE)" : "")}";
+            GUI.Label(new Rect(16, 56, W * 0.55f - 12, 18), banner, sHelp);
             if (Presets.Status.Length > 0) GUI.Label(new Rect(W * 0.55f + 20, 56, W * 0.45f - 30, 18), Presets.Status, sHelp);
 
             float top = 76, leftW = 210, rightW = Mathf.Min(660f, W * 0.42f), midX = leftW + 18, midW = W - leftW - rightW - 34;
@@ -415,6 +430,85 @@ namespace Atsuko.BloodFlow
         }
 
         static bool presetList; static Vector2 presetScroll;
+
+        // ---------------- 1.2.18 PER CALIBRE ----------------
+        static bool calMode; static string calSel = "Caliber762x51"; static string calCopyFrom; static string calPresetName = "";
+        static Vector2 calScroll; static bool calPresets;
+        static int nCalBanner => CalMods.ChangedCalibres().Count();
+        static string CalName(string cal) => string.IsNullOrEmpty(cal) ? "?" : Dummy.Pretty(cal);
+        static void DrawCalList()
+        {
+            GUILayout.Label("Calibre", sHead);
+            GUILayout.Label("Orange = has its own values.", sHelp);
+            foreach (var r in Dummy.Rounds)
+            {
+                int n = CalMods.ChangedCount(r.Cal);
+                bool on = r.Cal == calSel;
+                var c0 = GUI.backgroundColor; if (n > 0) GUI.backgroundColor = new Color(1f, 0.6f, 0.2f);
+                if (GUILayout.Button(r.Name + (n > 0 ? $"   <size=11>({n} changed)</size>" : ""), on ? sEvOn : sEv, GUILayout.MinHeight(28)))
+                { calSel = r.Cal; int ix = Dummy.IndexOf(r.Cal); PickRound(ix); }
+                GUI.backgroundColor = c0;
+            }
+        }
+        static void DrawCalPage(Rect r)
+        {
+            GUILayout.BeginArea(r);
+            GUILayout.Label(CalName(calSel) + "  —  its own multipliers", sTitle);
+            GUILayout.Label("Each value multiplies the master setting for this calibre only (1 = exactly the master; 2 = double; 0 = none). Change the master and this calibre follows it. The test round on the right is set to this calibre.", sHelp);
+            // calibre presets
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Calibre preset", GUILayout.Width(95));
+            calPresetName = GUILayout.TextField(calPresetName, 40, GUILayout.Width(140));
+            if (GUILayout.Button("Save", GUILayout.Width(60))) { CalMods.SavePreset(calPresetName); calPresetName = ""; }
+            if (GUILayout.Button(calPresets ? "Close the list" : "Load...", GUILayout.Width(100))) calPresets = !calPresets;
+            if (GUILayout.Button("All calibres back to x1", GUILayout.Width(170))) CalMods.ResetAll();
+            GUILayout.EndHorizontal();
+            if (CalMods.Status.Length > 0) GUILayout.Label(CalMods.Status, sHelp);
+            if (calPresets)
+            {
+                var names = CalMods.PresetNames();
+                if (names.Count == 0) GUILayout.Label("No calibre presets yet: Save makes one (all calibres' values in one file).", sSmall);
+                foreach (var n in names)
+                {
+                    GUILayout.BeginHorizontal();
+                    GUILayout.Label(n, sSmall, GUILayout.Width(220));
+                    if (GUILayout.Button("Load", GUILayout.Width(60))) { CalMods.LoadPreset(n); calPresets = false; }
+                    if (GUILayout.Button("Delete", GUILayout.Width(60))) CalMods.DeletePreset(n);
+                    GUILayout.EndHorizontal();
+                }
+                GUILayout.Label("A calibre preset holds the values of every calibre; loading one replaces them all (the master settings stay).", sHelp);
+            }
+            // this calibre
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button($"Reset {CalName(calSel)} to x1", GUILayout.Width(200))) CalMods.ResetCalibre(calSel);
+            GUILayout.Label("Copy from", GUILayout.Width(70));
+            var withVals = CalMods.ChangedCalibres().Where(c => c != calSel).ToList();
+            if (withVals.Count == 0) GUILayout.Label("(no other calibre has its own values)", sSmall);
+            foreach (var c in withVals.Take(5)) if (GUILayout.Button(CalName(c), GUILayout.Width(110))) CalMods.Copy(c, calSel);
+            GUILayout.EndHorizontal();
+            calScroll = GUILayout.BeginScrollView(calScroll);
+            string group = null;
+            for (int i = 0; i < CalMods.Knobs.Length; i++)
+            {
+                var k = CalMods.Knobs[i];
+                if (k.Group != group) { group = k.Group; GUILayout.Space(6); GUILayout.Label(group, sHead); }
+                float v = CalMods.Get(calSel, i);
+                bool ch = Mathf.Abs(v - 1f) > 1e-3f;
+                GUILayout.BeginHorizontal();
+                GUILayout.Label((ch ? "<color=#ffa040>" : "") + k.Name + (ch ? "</color>" : ""), GUILayout.Width(170));
+                float nv = GUILayout.HorizontalSlider(v, 0f, k.Max, GUILayout.ExpandWidth(true));
+                nv = Mathf.Round(nv * 20f) / 20f;
+                GUILayout.Label($"x{nv:0.00}", GUILayout.Width(50));
+                if (GUILayout.Button("1", GUILayout.Width(24))) nv = 1f;
+                GUILayout.EndHorizontal();
+                if (showHelp && !string.IsNullOrEmpty(k.Help)) GUILayout.Label(k.Help, sHelp);
+                if (Mathf.Abs(nv - v) > 1e-4f) CalMods.Set(calSel, i, nv);
+            }
+            GUILayout.Space(6);
+            GUILayout.Label("Everything else (runs, pools spreading, mist, gushes...) follows the master settings for every calibre.", sHelp);
+            GUILayout.EndScrollView();
+            GUILayout.EndArea();
+        }
         static void DrawPresetList(Rect r)
         {
             GUI.Box(r, ""); GUI.Box(r, "");
@@ -438,6 +532,17 @@ namespace Atsuko.BloodFlow
         {
             GUILayout.BeginArea(r);
             leftScroll = GUILayout.BeginScrollView(leftScroll);
+            // 1.2.18: what you are editing, as two big buttons
+            GUILayout.Label("What you are editing", sHead);
+            var bc0 = GUI.backgroundColor;
+            GUI.backgroundColor = !calMode ? new Color(0.35f, 0.6f, 1f) : bc0;
+            if (GUILayout.Button("MASTER SETTINGS\n<size=11>every round</size>", !calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) calMode = false;
+            GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : bc0;
+            int nCal = CalMods.ChangedCalibres().Count();
+            if (GUILayout.Button($"PER CALIBRE\n<size=11>x master for one round ({nCal} changed)</size>", calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) { calMode = true; Dummy.LoadRounds(); }
+            GUI.backgroundColor = bc0;
+            GUILayout.Space(8);
+            if (calMode) { DrawCalList(); GUILayout.EndScrollView(); GUILayout.EndArea(); return; }
             GUILayout.Label("When this happens", sHead);
             for (int i = 0; i < events.Length; i++)
             {
@@ -458,6 +563,7 @@ namespace Atsuko.BloodFlow
 
         static void DrawMiddle(Rect r)
         {
+            if (calMode) { DrawCalPage(r); return; }
             GUILayout.BeginArea(r);
             var ev = events[evIx];
             if (search.Length > 0) GUILayout.Label($"Search: '{search}'", sTitle);
@@ -647,6 +753,15 @@ namespace Atsuko.BloodFlow
                 if (GUILayout.Button(">", GUILayout.Width(24), GUILayout.Height(22))) PickRound(roundIx + 1);
                 if (GUILayout.Button(showRounds ? "close list" : $"all {Dummy.Rounds.Count} calibers", GUILayout.Height(22))) showRounds = !showRounds;
                 GUILayout.EndHorizontal();
+                // 1.2.18: does this round have its own calibre values
+                if (CurRound != null)
+                {
+                    int cn = CalMods.ChangedCount(CurRound.Cal);
+                    GUILayout.BeginHorizontal();
+                    GUILayout.Label(cn > 0 ? $"<color=#ffa040>{CurRound.Name} has its own values ({cn} changed): master x them.</color>" : $"{CurRound.Name} follows the master settings.", sHelp);
+                    if (GUILayout.Button(cn > 0 ? "Edit them" : "Give it its own", GUILayout.Width(110), GUILayout.Height(20))) { calMode = true; calSel = CurRound.Cal; }
+                    GUILayout.EndHorizontal();
+                }
                 if (showRounds && Dummy.Rounds.Count > 0)
                 {
                     roundScroll = GUILayout.BeginScrollView(roundScroll, GUILayout.Height(110));
@@ -778,6 +893,7 @@ namespace Atsuko.BloodFlow
         // ---------------- 1.2.5 flight path editor page ----------------
         static int tab;
         static Vector2 pathScroll;
+        internal static void SetCalibres(string v) { if (Plugin.CalibreCfg != null && Plugin.CalibreCfg.Value != v) Set(Plugin.CalibreCfg, v); }
         internal static void SetPaths(string v) { if (Plugin.FlightPathsCfg != null && Plugin.FlightPathsCfg.Value != v) Set(Plugin.FlightPathsCfg, v); }
 
         static void DrawPaths()

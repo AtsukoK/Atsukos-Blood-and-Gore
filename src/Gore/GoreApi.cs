@@ -122,7 +122,7 @@ namespace Atsuko.Gore
         {
             try { if (body is Atsuko.BloodFlow.Body b && !b.Gone) Atsuko.BloodFlow.Blood.OnCreature(b, anchor, at, normal, dir, punch, head, exitAnchor, exitAt, exitNormal); }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] creature hit: " + e.Message); }
-            finally { Atsuko.BloodFlow.Spray.HitBody = null; Atsuko.BloodFlow.Spray.ShotDir = UnityEngine.Vector3.zero; }   // 1.1.23, 1.2.5
+            finally { Atsuko.BloodFlow.Spray.HitBody = null; Atsuko.BloodFlow.Spray.ShotDir = UnityEngine.Vector3.zero; Atsuko.BloodFlow.CalMods.Done(); }   // 1.1.23, 1.2.5
         }
 
         public static void CreatureDied(object body)

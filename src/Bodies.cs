@@ -43,6 +43,7 @@ namespace Atsuko.BloodFlow
     {
         public IPlayer P;
         public Transform Root;
+        public float CalPool = 1f;   // 1.2.18: pool size x of the calibre of its last hit (CalMods)
         // 1.1.8: a creature that is not a player (Atsuko's UT Monsters): its renderers and colliders are given, its death is told
         public bool Foreign, ForeignDead;
         public Renderer[] FR;
@@ -712,7 +713,7 @@ namespace Atsuko.BloodFlow
             foreach (var q in b.HitPools) if ((q - h.point).sqrMagnitude < 0.3f * 0.3f) return;
             b.NextHitPool = now + 1f;
             b.HitPools.Add(h.point);
-            float r = Mathf.Clamp(0.12f + 0.05f * strength, 0.12f, 0.3f) * Plugin.PoolSize.Value * UnityEngine.Random.Range(0.8f, 1.15f);
+            float r = Mathf.Clamp(0.12f + 0.05f * strength, 0.12f, 0.3f) * Plugin.PoolSize.Value * CalMods.Now(CalMods.K("pool")) * UnityEngine.Random.Range(0.8f, 1.15f);
             Spray.Pool(h.point, h.normal, r, true, b.Root);
             PoolsMade++;
         }
@@ -737,7 +738,7 @@ namespace Atsuko.BloodFlow
             {
                 if (!Spray.Ground(c + Vector3.up * 0.3f, 2.5f, b.Root, out h) || h.normal.y < 0.6f) return;
             }
-            b.PoolR = Mathf.Clamp(0.18f + 0.07f * PoolStrength(b), 0.2f, 0.7f) * Plugin.PoolSize.Value;
+            b.PoolR = Mathf.Clamp(0.18f + 0.07f * PoolStrength(b), 0.2f, 0.7f) * Plugin.PoolSize.Value * b.CalPool;
             b.Pool = Spray.Pool(h.point, h.normal, b.PoolR, true, b.Root);
             b.PoolAt = new Vector3(c.x, h.point.y, c.z); b.LastSmear = b.PoolAt; b.PoolsHere = 1; b.DragLast = c;
             PoolsMade++;
