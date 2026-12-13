@@ -348,8 +348,10 @@ namespace Atsuko.BloodFlow
                         if (o.LD != Vector3.zero) { Vector3 d = o.Bone.TransformDirection(o.LD); a = c - d * 0.04f; e = c + d * 0.4f; }
                         openTmp.Add(((c - cp).sqrMagnitude, new Vector4(a.x, a.y, a.z, o.R * 0.8f), new Vector4(e.x, e.y, e.z, 0f)));
                     }
-                if (openTmp.Count > OpenSlots) openTmp.Sort((x, y) => x.d.CompareTo(y.d));
             }
+            // 1.1.16 (user: ribs and guts hard to see): shader holes keep the wound paint off what shows through them too
+            try { Atsuko.Gore.BodyCopy.AddOpenings(openTmp); } catch (System.Exception e) { Plugin.Log.LogError("[Gore] shader hole openings: " + e.Message); }
+            if (openTmp.Count > OpenSlots) openTmp.Sort((x, y) => x.d.CompareTo(y.d));
             int n = Mathf.Min(openTmp.Count, OpenSlots);
             if (n == 0 && lastOpenCount == 0) return;
             for (int i = 0; i < n; i++) { openA[i] = openTmp[i].a; openB[i] = openTmp[i].b; }

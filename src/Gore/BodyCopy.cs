@@ -415,6 +415,55 @@ namespace Atsuko.Gore
             p.SetFloat(_HoleCount, 0f); p.SetFloat(_CutCount, 0f);
         }
 
+        // 1.1.16 (user: the ribcage and guts were hard to see through the holes): the painted wounds (BloodFlesh / BloodWound) are
+        // projected onto whatever lies under them, so through a shader hole they landed on the ribs, organs and the layer under the
+        // clothes. Each visible hole gives the wound shaders a tube (Bodies.PushOpenings -> _BFOpen*): from 4 cm outside along its
+        // inward axis to 40 cm in, radius 0.7 of its narrow width (its torn edge never comes in further, so the painted rim stays on
+        // the cloth / skin). Long ovals get two more tubes along their long axis. Holes of the layers over each other (jacket, shirt,
+        // skin) share one tube.
+        static readonly List<Vector4> openSeen = new List<Vector4>();
+        internal static void AddOpenings(List<(float d, Vector4 a, Vector4 b)> list)
+        {
+            if (states.Count == 0 || !HolesOn || Plugin.PaintOutOfShaderHoles == null || !Plugin.PaintOutOfShaderHoles.Value) return;
+            var cam = Camera.main;
+            Vector3 cp = cam != null ? cam.transform.position : Vector3.zero;
+            openSeen.Clear();
+            foreach (var kv in states)
+            {
+                var r = kv.Key;
+                if (r == null || !r.isVisible || kv.Value.Holes.Count == 0) continue;
+                foreach (var h in kv.Value.Holes)
+                {
+                    if (h.Bone == null) continue;
+                    Vector3 a = h.Bone.TransformPoint(h.A), b = h.Bone.TransformPoint(h.B), ab = b - a;
+                    if (ab.sqrMagnitude < 1e-8f) continue;
+                    Vector3 w = ab.normalized;
+                    float s = Mathf.Max(h.Stretch, 1f);
+                    float narrow = h.R / Mathf.Sqrt(s), rr = narrow * 0.7f;
+                    Vector3 u = h.Bone.TransformDirection(h.U); u = (u - w * Vector3.Dot(u, w)).normalized;
+                    Tube(list, cp, a, w, rr);
+                    if (s > 1.3f)
+                    {
+                        float off = h.R * Mathf.Sqrt(s) * 0.7f - rr;   // the long reach (0.7 of it, the torn edge's least) less the tube's own radius
+                        if (off > rr * 0.3f) { Tube(list, cp, a + u * off, w, rr); Tube(list, cp, a - u * off, w, rr); }
+                    }
+                }
+            }
+        }
+
+        static void Tube(List<(float d, Vector4 a, Vector4 b)> list, Vector3 cp, Vector3 at, Vector3 w, float rr)
+        {
+            // the same hole on another layer (or a hole inside a bigger one): one tube does
+            foreach (var o in openSeen)
+            {
+                Vector3 d = Vector3.ProjectOnPlane(new Vector3(o.x, o.y, o.z) - at, w);
+                if (d.magnitude + rr <= o.w * 1.15f) return;
+            }
+            openSeen.Add(new Vector4(at.x, at.y, at.z, rr));
+            Vector3 s0 = at - w * 0.04f, e = at + w * 0.4f;
+            list.Add(((at - cp).sqrMagnitude, new Vector4(s0.x, s0.y, s0.z, rr), new Vector4(e.x, e.y, e.z, 0f)));
+        }
+
         // every frame: holes and cuts to world space for the renderers drawn (also in shadows: isVisible counts shadow casting)
         internal static void Late()
         {

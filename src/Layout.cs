@@ -99,7 +99,7 @@ namespace Atsuko.BloodFlow
             Put("20. Tests and debug", "Test: splatter where you look", "Test: shape chart where you look", "Test: runs where you look",
                 "Test: pool where you look", "Debug: magenta boxes", "Log a summary every 30 seconds", "Test: hole where you look",
                 "Test: cut limb where you look", "Test delay (s)", "Hole size (m)", "Hole depth (share of its size)", "Laser aim (off hand)",
-                "Laser trigger does", "Settings copied from the old files", "Test: own body shader (look check)", "Test: shader holes instead of cuts", "Join shader holes that touch");
+                "Laser trigger does", "Settings copied from the old files", "Test: own body shader (look check)", "Test: shader holes instead of cuts", "Join shader holes that touch", "Keep wound paint out of shader holes");
         }
 
         // 1.1.2: settings moved between the new sections after 1.0.99: new section + key -> the section they had before
