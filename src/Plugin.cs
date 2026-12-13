@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.0")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.1")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -43,6 +43,8 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<KeyboardShortcut> RangeWeaponKey, RangeCleanKey, RangeDummyKey, RangeKillKey;   // 1.2.0 test range
         internal static ConfigEntry<bool> RangeMenuButton, RangeWeaponOnArrive, RangeStripDummy, RangeWorldMarks;
         internal static ConfigEntry<float> RangeAutoClean;
+        internal static ConfigEntry<bool> RangeLinesDummy;   // 1.2.1
+        internal static ConfigEntry<string> RangeLineColours;
         internal static ConfigEntry<bool> RoundVariety,SplashPools, OffViewTrickles, BehindWalls;
         internal static ConfigEntry<float> CorpseShadowFar, SmallGearFar, SmallGearSize;
         internal static ConfigEntry<bool> HideOccluded;
@@ -181,6 +183,8 @@ namespace Atsuko.BloodFlow
             RangeAutoClean = Config.Bind(Layout.S(W, "Test range clean up by itself after (s)"), "Test range clean up by itself after (s)", 20f, new ConfigDescription("1.2.0: this many seconds after the last hit the room cleans itself (blood, gore, a fresh dummy if hurt), so you can test again. Not while the hit designer window is open. 0 = never (use the clean up key).", new AcceptableValueRange<float>(0f, 120f)));
             RangeWeaponOnArrive = Config.Bind(Layout.S(W, "Test range weapon out on arrival"), "Test range weapon out on arrival", true, "1.2.0: your weapon comes out when you arrive in the test range.");
             RangeStripDummy = Config.Bind(Layout.S(W, "Test range dummy wears only clothes"), "Test range dummy wears only clothes", true, "1.2.0: the dummy has no armour, helmet, rig or backpack, so every hit reaches the body. Off: it keeps the gear it came with. Next dummy.");
+            RangeLinesDummy = Config.Bind(Layout.S(W, "Test range lines dummy"), "Test range lines dummy", true, "1.2.1: a second dummy stands on the right of the range. Every drop thrown from it draws a coloured line along its real flight (from where it left the body to where it landed, the same flight the mod works out), with a small cross where it landed. A key on the screen says which colour is what. The dummy on the left stays plain (only the blood). Off: one dummy in the middle.");
+            RangeLineColours = Config.Bind(Layout.S(W, "Test range line colours"), "Test range line colours", "What it leaves", new ConfigDescription("1.2.1: the lines of the lines dummy coloured by what the drop leaves where it lands (spatter, small drop, heavy drop, big splat, spatter with runs, gush) or by where it came from (entry squirt, exit spray, exit burst, under the hit, all-round drops, head blowout, ...). Live.", new AcceptableValueList<string>("What it leaves", "Where it came from")));
             RangeWorldMarks = Config.Bind(Layout.S(W, "Test range marks in the world"), "Test range marks in the world", false, "1.2.0: the coloured landing marks and flight paths of the hit designer are also drawn in the room itself (you see them while walking), not only in the window picture. Live.");
             KillDirOnly = Config.Bind(Layout.S(W, "Directional floor splats only from the killing blow"), "Directional floor splats only from the killing blow", false, "1.1.23 (tester: the floor round a hit is full of streaky splats; they were meant for kills and head blowouts): on = only blood from the shot that kills (and head blowouts) lands directional on the floor; every other hit leaves round splats and round drops there. Walls keep theirs. In Fika as a client the kill can be known up to a second late, so the floor blood of a hit may appear a little later. Works together with 'Directional splats on the floor'. Live.");
             RoundVariety = Config.Bind(Layout.S(W, "Varied turn and size for floor splats"), "Varied turn and size for floor splats", true, "0.14.41: round drop splats get any turn, floor impacts (heavy splats with spines) are turned up to 35 degrees off the way they flew, and both get a wider spread of sizes, so the floor round a body looks less repetitive. Off = old look.");

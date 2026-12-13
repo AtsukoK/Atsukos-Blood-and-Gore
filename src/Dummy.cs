@@ -21,77 +21,105 @@ namespace Atsuko.BloodFlow
     // (LocalPlayer.Create, as LocalGame.CreateBotByProfile) with no AI brain at all: it just stands. Its profile: a scav from the SPT
     // server (session.LoadBots); if that does not come back, a copy of your own profile (new id, no gear: only the clothes).
     // Gone: unregistered, disposed and back to the game's pool (as BaseLocalGame.CleanUp does with bots).
+    // 1.2.1: two dummies side by side: 0 = the plain one (left), 1 = the lines one (right: every drop thrown from it leaves a coloured
+    // line along its real flight, TestRoom.Flew). The designer's test hits go to the one picked (Target).
     internal static class Dummy
     {
-        internal static Player P;
-        internal static bool KillNext;          // the next damage kills (a killing blow test)
-        internal static bool Dirty;             // hit since it was put up
-        internal static string State = "none";
-        static bool spawning;
-        static float spawnStarted, killUntil;
-        static Profile baseProfile; static bool baseIsMine, serverTried;
+        internal static readonly Player[] Ps = new Player[2];
+        internal static readonly bool[] DirtyA = new bool[2];            // hit since it was put up
+        internal static readonly string[] States = { "none", "none" };
+        static readonly bool[] spawningA = new bool[2];
+        static readonly float[] spawnStartedA = new float[2];
+        internal static int Target;                                       // which one the designer's test hits go to
+        internal static bool KillNext;                                    // the next damage on the target kills (a killing blow test)
+        static float killUntil; static int killSlot = -1;
+        static Profile baseProfile; static bool baseIsMine;
+        static System.Threading.Tasks.Task<Profile> fetchTask;
         static int made;
-        static Vector3 stand; static bool hasStand;
 
-        internal static bool Alive => P != null && P.HealthController != null && P.HealthController.IsAlive;
+        internal static int Count => Plugin.RangeLinesDummy != null && Plugin.RangeLinesDummy.Value ? 2 : 1;
+        internal static Player P => Ps[Mathf.Clamp(Target, 0, 1)];
+        internal static bool Dirty { get => DirtyA[Target]; set => DirtyA[Target] = value; }
+        internal static string State => States[Target];
+        internal static bool Alive => AliveAt(Target);
+        internal static bool AliveAt(int i) => Ps[i] != null && Ps[i].HealthController != null && Ps[i].HealthController.IsAlive;
         internal static bool Can => Range.Active;
-        internal static bool Is(Player p) => p != null && P != null && p == P;
+        internal static int SlotOf(Player p) { if (p == null) return -1; for (int i = 0; i < 2; i++) if (Ps[i] == p) return i; return -1; }
+        internal static bool Is(Player p) => SlotOf(p) >= 0;
+        internal static string Name(int i) => i == 0 ? "plain dummy" : "lines dummy";
 
-        internal static void Tick(Vector3 standAt)
+        internal static void Tick()
         {
-            stand = standAt; hasStand = true;
-            if (P != null && P.gameObject == null) { P = null; State = "none"; }
-            if (P != null && Alive)
+            if (Target >= Count) Target = 0;
+            for (int i = 0; i < 2; i++)
             {
-                // keep it standing on its spot, facing the shooter (-z)
-                if ((P.Position - stand).sqrMagnitude > 0.35f * 0.35f) try { P.Teleport(stand, false); } catch { }
-                try { P.Rotation = new Vector2(180f, 0f); } catch { }
+                var p = Ps[i];
+                if (p != null && p.gameObject == null) { Ps[i] = null; States[i] = "none"; continue; }
+                if (i >= Count) { if (p != null) RemoveAt(i); continue; }
+                Vector3 st = TestRoom.StandOf(i);
+                if (p != null && AliveAt(i))
+                {
+                    // keep it standing on its spot, facing the shooter (-z)
+                    if ((p.Position - st).sqrMagnitude > 0.35f * 0.35f) try { p.Teleport(st, false); } catch { }
+                    try { p.Rotation = new Vector2(180f, 0f); } catch { }
+                }
+                if (spawningA[i] && Time.unscaledTime - spawnStartedA[i] > 30f) { spawningA[i] = false; States[i] = "putting it up took too long (log)"; }
             }
-            if (spawning && Time.unscaledTime - spawnStarted > 30f) { spawning = false; State = "putting up the dummy took too long (log)"; }
         }
 
-        internal static void Spawn()
+        // every dummy that should be there and is not: put up
+        internal static void EnsureAll()
         {
-            if (!Can) { State = "the dummy is in the test range (main menu: BLOOD TEST RANGE)"; return; }
-            if (spawning || P != null) return;
-            Go();
+            for (int i = 0; i < Count; i++) if (Ps[i] == null && States[i] == "none") SpawnAt(i);
         }
 
-        static async void Go()
+        internal static void Spawn() => SpawnAt(Target);
+
+        internal static void SpawnAt(int i)
         {
-            spawning = true; spawnStarted = Time.unscaledTime;
+            if (!Can) { States[i] = "the dummies are in the test range (main menu: BLOOD TEST RANGE)"; return; }
+            if (spawningA[i] || Ps[i] != null) return;
+            Go(i);
+        }
+
+        static async void Go(int i)
+        {
+            spawningA[i] = true; spawnStartedA[i] = Time.unscaledTime;
             try
             {
                 var gw = Singleton<GameWorld>.Instance;
-                if (gw == null || gw.MainPlayer == null) { State = "no game world"; return; }
-                if (baseProfile == null && !serverTried)
+                if (gw == null || gw.MainPlayer == null) { States[i] = "no game world"; return; }
+                if (baseProfile == null)
                 {
-                    serverTried = true;
-                    State = "getting a scav from the server...";
-                    baseProfile = await FromServer();
-                    baseIsMine = false;
+                    States[i] = "getting a scav from the server...";
+                    if (fetchTask == null) fetchTask = FromServer();
+                    var sp = await fetchTask;
+                    if (baseProfile == null)
+                    {
+                        if (sp != null) { baseProfile = sp; baseIsMine = false; }
+                        else { baseProfile = gw.MainPlayer.Profile; baseIsMine = true; }
+                    }
                 }
-                if (baseProfile == null) { baseProfile = gw.MainPlayer.Profile; baseIsMine = true; }
-                State = "putting up the dummy...";
+                States[i] = "putting it up...";
                 var prof = baseProfile.Clone();
                 prof.Id = MongoID.Generate(true).ToString();
                 if (baseIsMine || Plugin.RangeStripDummy.Value) Strip(prof);
                 await HideoutPlayer.UpdateHideoutBundles(prof, JobYieldPriority.Low);
-                if (!Range.Active) { State = "none"; return; }
-                Vector3 at = hasStand ? stand : TestRoom.Stand;
+                if (!Range.Active || i >= Count) { States[i] = "none"; return; }
+                Vector3 at = TestRoom.StandOf(i);
                 int id = 900 + (++made);
                 var lp = await LocalPlayer.Create(gw, id, at, Quaternion.Euler(0f, 180f, 0f), "Player", "", EPointOfView.ThirdPerson, prof, true,
                     EUpdateQueue.Update, Player.EUpdateMode.Auto, Player.EUpdateMode.Auto, AppEnvironment.Config.CharacterController.BotPlayerMode,
                     () => 1f, () => 1f, new DumbStatisticsManager(), ThirdPersonCustomizationFilter.Default, null, ELocalMode.TRAINING, false, true);
-                if (lp == null) { State = "the game made no body (log)"; return; }
-                if (!Range.Active) { P = lp; Remove(); return; }
-                P = lp; Dirty = false; KillNext = false;
+                if (lp == null) { States[i] = "the game made no body (log)"; return; }
+                Ps[i] = lp; DirtyA[i] = false;
+                if (!Range.Active || i >= Count) { RemoveAt(i); return; }
                 try { lp.Teleport(at, true); lp.Rotation = new Vector2(180f, 0f); } catch { }
-                State = "ready";
-                Plugin.Log.LogInfo($"[Blood & Gore] test range dummy up ({(baseIsMine ? "copy of your profile" : "scav from the server")}, {prof.Info?.Nickname})");
+                States[i] = "ready";
+                Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} up ({(baseIsMine ? "copy of your profile" : "scav from the server")}, {prof.Info?.Nickname})");
             }
-            catch (Exception e) { Plugin.Log.LogError("[Blood & Gore] test range dummy: " + e); State = "the dummy could not be put up (log)"; }
-            finally { spawning = false; }
+            catch (Exception e) { Plugin.Log.LogError($"[Blood & Gore] test range {Name(i)}: " + e); States[i] = "could not be put up (log)"; }
+            finally { spawningA[i] = false; }
         }
 
         static async System.Threading.Tasks.Task<Profile> FromServer()
@@ -103,12 +131,12 @@ namespace Atsuko.BloodFlow
                 if (s == null) return null;
                 var t = s.LoadBots(new List<CountTypeBotWave> { new CountTypeBotWave(1, WildSpawnType.assault, BotDifficulty.easy) });
                 var done = await System.Threading.Tasks.Task.WhenAny(t, System.Threading.Tasks.Task.Delay(12000));
-                if (done != t) { Plugin.Log.LogWarning("[Blood & Gore] test range: the server sent no scav in 12 s, the dummy is a copy of you"); return null; }
+                if (done != t) { Plugin.Log.LogWarning("[Blood & Gore] test range: the server sent no scav in 12 s, the dummies are copies of you"); return null; }
                 var arr = t.Result;
-                if (arr == null || arr.Length == 0 || arr[0] == null) { Plugin.Log.LogWarning("[Blood & Gore] test range: the server sent no scav, the dummy is a copy of you"); return null; }
+                if (arr == null || arr.Length == 0 || arr[0] == null) { Plugin.Log.LogWarning("[Blood & Gore] test range: the server sent no scav, the dummies are copies of you"); return null; }
                 return arr[0];
             }
-            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range: no scav from the server (" + e.GetBaseException().Message + "), the dummy is a copy of you"); return null; }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range: no scav from the server (" + e.GetBaseException().Message + "), the dummies are copies of you"); return null; }
         }
 
         // everything worn or carried off (the clothes are not items: they stay)
@@ -127,11 +155,13 @@ namespace Atsuko.BloodFlow
             Plugin.Log.LogInfo($"[Blood & Gore] test range dummy: {n} gear items taken off");
         }
 
-        // the dummy gone: out of the world, disposed, back to the pool; its blood registry entry freed
-        internal static void Remove()
+        internal static void Remove() { RemoveAt(0); RemoveAt(1); KillNext = false; }
+
+        // a dummy gone: out of the world, disposed, back to the pool; its blood registry entry freed
+        internal static void RemoveAt(int i)
         {
-            var p = P;
-            P = null; KillNext = false; Dirty = false; State = "none";
+            var p = Ps[i];
+            Ps[i] = null; DirtyA[i] = false; States[i] = "none";
             if (p == null) return;
             try { Bodies.Forget(p); } catch { }
             var gw = Singleton<GameWorld>.Instantiated ? Singleton<GameWorld>.Instance : null;
@@ -155,15 +185,22 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy to pool: " + e.Message); try { p.gameObject.SetActive(false); } catch { } }
         }
 
-        internal static void Reset() { P = null; spawning = false; KillNext = false; Dirty = false; State = "none"; baseProfile = null; serverTried = false; }
+        internal static void Reset()
+        {
+            for (int i = 0; i < 2; i++) { Ps[i] = null; spawningA[i] = false; DirtyA[i] = false; States[i] = "none"; }
+            KillNext = false; baseProfile = null; fetchTask = null; Target = 0;
+        }
 
         // ---------------- damage: none, unless this test kills ----------------
         internal static void DamagePre(ActiveHealthController __instance, ref float damage)
         {
-            if (P == null || __instance == null || __instance.Player != P) return;
-            Dirty = true; Range.Hit();
-            if (Range.KillArmed) { Range.KillArmed = false; killUntil = Time.time + 0.3f; }
-            damage = KillNext || Time.time < killUntil ? damage * 60f + 200f : 0f;
+            if (__instance == null) return;
+            int i = SlotOf(__instance.Player);
+            if (i < 0) return;
+            DirtyA[i] = true; Range.Hit();
+            if (Range.KillArmed) { Range.KillArmed = false; killUntil = Time.time + 0.3f; killSlot = i; }
+            bool kill = (KillNext && i == Target) || (Time.time < killUntil && i == killSlot);
+            damage = kill ? damage * 60f + 200f : 0f;
         }
 
         // ---------------- where to aim ----------------

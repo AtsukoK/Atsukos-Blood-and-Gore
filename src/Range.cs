@@ -77,8 +77,8 @@ namespace Atsuko.BloodFlow
             if (!Active) return;
 
             TestRoom.Ensure();
-            Dummy.Tick(TestRoom.Stand);
-            if (Dummy.P == null && Dummy.State == "none") Dummy.Spawn();
+            Dummy.Tick();
+            Dummy.EnsureAll();
             TestRoom.Tick();
 
             // fell out or was put back into the hideout by the game
@@ -146,7 +146,7 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { Plugin.Log.LogError("[Blood & Gore] test range: could not move you there: " + e); return; }
             Active = true; outsideSince = -1f; LastHit = -1f; KillArmed = false;
             TestRoom.ClearBlood();
-            Dummy.Spawn();
+            Dummy.EnsureAll();
             if (Plugin.RangeWeaponOnArrive.Value) weaponAt = Time.unscaledTime + 1.2f;
             Say("Blood test range", 3f);
             Plugin.Log.LogInfo($"[Blood & Gore] test range: in (room at {TestRoom.O})");
@@ -200,16 +200,17 @@ namespace Atsuko.BloodFlow
         internal static void Clean(bool byHand)
         {
             int n = TestRoom.ClearBlood();
-            bool fresh = Dummy.P != null && Dummy.Dirty;
-            if (fresh) NewDummy(); else if (Dummy.P == null && Dummy.State == "none") Dummy.Spawn();
+            bool fresh = false;
+            for (int i = 0; i < 2; i++) if (Dummy.Ps[i] != null && Dummy.DirtyA[i]) { Dummy.RemoveAt(i); fresh = true; }
+            Dummy.EnsureAll();
             KillArmed = false; LastHit = -1f;
             Say(byHand ? $"Cleaned up ({n} marks and pieces){(fresh ? ", fresh dummy" : "")}" : "The room cleaned itself");
         }
 
         internal static void NewDummy()
         {
-            try { if (Dummy.P != null) Dummy.Remove(); } catch { }
-            Dummy.Spawn();
+            try { Dummy.Remove(); } catch { }
+            Dummy.EnsureAll();
         }
 
         internal static void Hit() { LastHit = Time.unscaledTime; }
@@ -226,14 +227,33 @@ namespace Atsuko.BloodFlow
                 small = new GUIStyle(box) { fontSize = 15, alignment = TextAnchor.MiddleCenter };
             }
             string K(BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> k) => k == null || k.Value.MainKey == KeyCode.None ? "-" : k.Value.ToString();
-            string ds = Dummy.P == null ? Dummy.State : !Dummy.Alive ? "down" : KillArmed ? "<color=#ff6b6b>next hit kills</color>" : "does not die";
+            string D(int i) => Dummy.Ps[i] == null ? Dummy.States[i] : !Dummy.AliveAt(i) ? "down" : KillArmed ? "<color=#ff6b6b>next hit kills</color>" : "does not die";
+            string ds = Dummy.Count > 1 ? $"left (plain): {D(0)}   right (lines): {D(1)}" : $"dummy: {D(0)}";
             int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
             string clean = Plugin.RangeAutoClean.Value > 0f && LastHit > 0f ? $"  ·  cleans itself in {Mathf.Max(0f, Plugin.RangeAutoClean.Value - (Time.unscaledTime - LastHit)):0}s" : "";
-            string txt = $"<b>BLOOD TEST RANGE</b>   dummy: {ds}   ·   last hit: {floor + wall} marks{clean}\n" +
+            string txt = $"<b>BLOOD TEST RANGE</b>   {ds}   ·   {floor + wall} marks{clean}\n" +
                          $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeKillKey)} next hit kills";
-            GUI.Label(new Rect(12, 12, 760, 44), txt, box);
+            GUI.Label(new Rect(12, 12, 860, 44), txt, box);
+            DrawLegend(new Rect(Screen.width - 292, 12, 280, 0), true);
             if (Time.unscaledTime < noteUntil && Note.Length > 0)
                 GUI.Label(new Rect(Screen.width / 2f - 300f, Screen.height * 0.18f, 600, 34), Note, small);
+        }
+
+        // what the line colours mean (1.2.1), with counts; also used by the designer window
+        internal static void DrawLegend(Rect at, bool onlyLines)
+        {
+            var leg = TestRoom.Legend(onlyLines);
+            if (leg.Count == 0) return;
+            float h = 26 + leg.Count * 18;
+            GUI.Box(new Rect(at.x, at.y, at.width, h), "");
+            GUI.Label(new Rect(at.x + 8, at.y + 4, at.width - 16, 18), TestRoom.BySource ? "<b>Lines: where the drop came from</b>" : "<b>Lines: what the drop leaves</b>", new GUIStyle(GUI.skin.label) { richText = true, fontSize = 12 });
+            var st = new GUIStyle(GUI.skin.label) { fontSize = 12 };
+            for (int i = 0; i < leg.Count; i++)
+            {
+                var e = leg[i]; float y = at.y + 22 + i * 18;
+                var c0 = GUI.color; GUI.color = e.col; GUI.Label(new Rect(at.x + 8, y, 16, 18), "■", st); GUI.color = c0;
+                GUI.Label(new Rect(at.x + 24, y, at.width - 32, 18), $"{e.key}   {e.n}{(e.missed > 0 ? $" ({e.missed} did not land)" : "")}", st);
+            }
         }
 
         // ---------------- main menu button ----------------

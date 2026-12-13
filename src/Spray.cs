@@ -1249,11 +1249,22 @@ namespace Atsuko.BloodFlow
                     float at = f.T0 + t + dt * h.distance / len;
                     landings.Add(new Landing { Head = f.Head, Keep = f.Keep, At = at, P = h.point, N = h.normal, Dir = v.normalized, Size = f.Size, Kind = f.Kind, Hit = h.collider, Travel = (h.point - f.Origin).magnitude, Speed = v.magnitude, Main = f.Main, Big = f.Big, Drips = f.Drips, G = f.G, Burst = f.Burst, From = f.Origin });
                     Show(f, at);
+                    if (TestRoom.Recording && TestRoom.In(f.Origin)) TestRoom.Flew(f.P, f.V, at - f.T0, f.Origin, f.Kind == KStream ? "Gush" : SrcOf(f.Burst), MarkOf(f), true);   // 1.2.1
                     return;
                 }
                 p = np; v += g * dt; t += dt;
             }
             Show(f, f.T0 + t);
+            if (TestRoom.Recording && TestRoom.In(f.Origin)) TestRoom.Flew(f.P, f.V, t, f.Origin, f.Kind == KStream ? "Gush" : SrcOf(f.Burst), MarkOf(f), false);
+        }
+
+        // 1.2.1 test range lines: what a flight leaves where it lands
+        static string MarkOf(in Flight f)
+        {
+            if (f.Kind == KStream) return "Gush stream";
+            if (f.Main || f.Big > 0f) return "Big splat";
+            if (f.Kind == KSpatter) return f.Drips ? "Spatter with runs" : "Spatter";
+            return f.Size >= 0.012f ? "Heavy drop" : "Small drop";
         }
 
         // the flight drawn in the air (a heavy cluster as a few drops together)

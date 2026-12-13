@@ -25,7 +25,9 @@ namespace Atsuko.BloodFlow
         internal static string MatNote = "";
         const float Depth = 1500f;
         internal static Vector3 D => O + new Vector3(0f, 0f, 3f);                   // 1.2.0: the dummy's spot (far end of the range)
-        internal static Vector3 Stand => D + new Vector3(0f, 0.05f, 0f);           // where the dummy stands
+        // 1.2.1: two spots (plain dummy left, lines dummy right); one dummy stands in the middle
+        internal static Vector3 StandOf(int i) => D + new Vector3(Dummy.Count > 1 ? (i == 0 ? -1.3f : 1.3f) : 0f, 0.05f, 0f);
+        internal static Vector3 Stand => StandOf(Dummy.Target);                     // where the dummy the tests go to stands
         internal static Vector3 Muzzle => D + new Vector3(0f, 1.45f, -2.6f);        // where test rounds come from
         internal static bool Built => root != null;
         internal static bool Live;                         // the window is open: draw, record
@@ -54,7 +56,7 @@ namespace Atsuko.BloodFlow
             if (Cam == null) return;
             Pitch = Mathf.Clamp(Pitch, -10f, 88f); Dist = Mathf.Clamp(Dist, 0.6f, 6.5f);
             var rot = Quaternion.Euler(Pitch, Yaw, 0f);
-            Vector3 f = D + Focus;
+            Vector3 f = Stand - new Vector3(0f, 0.05f, 0f) + Focus;
             Vector3 pos = f - rot * Vector3.forward * Dist;
             // stay inside the room
             pos.x = Mathf.Clamp(pos.x, O.x - 3.35f, O.x + 3.35f); pos.z = Mathf.Clamp(pos.z, O.z - 7.1f, O.z + 5.35f); pos.y = Mathf.Clamp(pos.y, O.y + 0.1f, O.y + 3.35f);
@@ -188,7 +190,11 @@ namespace Atsuko.BloodFlow
         internal static void Tick()
         {
             if (root == null) return;
-            if (standIn != null) standIn.gameObject.SetActive(Dummy.P == null);
+            if (standIn != null)
+            {
+                standIn.gameObject.SetActive(Dummy.Ps[0] == null);
+                standIn.position = StandOf(0) + new Vector3(0f, 0.85f, 0f);
+            }
             if (Live && Cam != null)
             {
                 cb.Clear();
@@ -200,8 +206,7 @@ namespace Atsuko.BloodFlow
                 cb.ReleaseTemporaryRT(normalsId);
             }
             // 1.2.0: the marks also in the room itself (every camera) when asked for
-            bool world = Range.Active && Plugin.RangeWorldMarks.Value;
-            if (Live || world) DrawOverlays(world ? null : Cam);
+            DrawOverlays();
             Stats();
         }
 
@@ -214,7 +219,56 @@ namespace Atsuko.BloodFlow
         internal static bool ShowMarks = true, ShowPaths = true, ShowRings = true;
         internal static readonly List<(Vector3 c, float r, Color col)> Rings = new List<(Vector3, float, Color)>();
 
-        internal static void Clear() { Marks.Clear(); Count.Clear(); MsSum = MsPeak = 0; MsFrames = 0; dirty = true; }
+        internal static void Clear() { Marks.Clear(); Count.Clear(); Lines.Clear(); MsSum = MsPeak = 0; MsFrames = 0; dirty = true; }
+
+        // ---------------- 1.2.1: every drop's real flight ----------------
+        internal sealed class Line { public Vector3 P0, V0; public float T; public string Src, Mark; public bool Landed, OnLines; }
+        internal static readonly List<Line> Lines = new List<Line>();
+        internal static bool BySource => Plugin.RangeLineColours != null && Plugin.RangeLineColours.Value == "Where it came from";
+
+        // from Spray.Fly: thrown at p0 with v0, landed (or gave up) after t s, from a wound at origin
+        internal static void Flew(Vector3 p0, Vector3 v0, float t, Vector3 origin, string src, string mark, bool landed)
+        {
+            if (Lines.Count >= 4000 || t <= 0f) return;
+            bool on = Dummy.Count > 1 && Dummy.Ps[1] != null && Flat(origin, StandOf(1)) < 0.9f;
+            Lines.Add(new Line { P0 = p0, V0 = v0, T = t, Src = src, Mark = mark, Landed = landed, OnLines = on });
+            dirty = true;
+            Range.Hit();
+        }
+        static float Flat(Vector3 a, Vector3 b) { a.y = 0f; b.y = 0f; return (a - b).magnitude; }
+
+        internal static string KeyOf(Line l) => BySource ? l.Src : l.Mark;
+        internal static Color LineColor(Line l) => BySource ? ColorOf(l.Src) : MarkColor(l.Mark);
+        internal static Color MarkColor(string m)
+        {
+            switch (m)
+            {
+                case "Spatter": return new Color(1f, 0.85f, 0.2f);
+                case "Spatter with runs": return new Color(0.45f, 0.95f, 0.4f);
+                case "Small drop": return new Color(0.35f, 0.85f, 1f);
+                case "Heavy drop": return new Color(0.35f, 0.45f, 1f);
+                case "Big splat": return new Color(1f, 0.35f, 0.9f);
+                case "Gush stream": return new Color(1f, 0.3f, 0.3f);
+                default: return new Color(0.7f, 0.7f, 0.7f);
+            }
+        }
+
+        // what the colours mean, with how many lines of each (only the lines dummy's, or all)
+        internal static List<(string key, Color col, int n, int missed)> Legend(bool onlyLines)
+        {
+            var d = new Dictionary<string, (int n, int miss)>();
+            foreach (var l in Lines)
+            {
+                if (onlyLines && !l.OnLines) continue;
+                var k = KeyOf(l);
+                d.TryGetValue(k, out var c);
+                d[k] = (c.n + 1, c.miss + (l.Landed ? 0 : 1));
+            }
+            var r = new List<(string, Color, int, int)>();
+            foreach (var kv in d) r.Add((kv.Key, BySource ? ColorOf(kv.Key) : MarkColor(kv.Key), kv.Value.n, kv.Value.miss));
+            r.Sort((a, b) => b.Item3.CompareTo(a.Item3));
+            return r;
+        }
         internal static void StartHit() { HitAt = Time.time; MsSum = MsPeak = 0; MsFrames = 0; }
 
         internal static void Landed(Vector3 p, Vector3 n, Vector3 from, string src)
@@ -253,11 +307,14 @@ namespace Atsuko.BloodFlow
 
         // ---------------- overlays ----------------
         static Material lineMat;
-        static Mesh dotMesh, pathMesh, ringMesh;
+        static Mesh dotMesh, pathMesh, worldMesh, ringMesh;
         static bool dirty = true;
         static int ringsHash;
 
-        static void DrawOverlays(Camera to)
+        static int pathN, worldN;
+        static string lastMode; static bool lastWorldAll;
+
+        static void DrawOverlays()
         {
             if (lineMat == null)
             {
@@ -268,15 +325,20 @@ namespace Atsuko.BloodFlow
                 lineMat.SetInt("_Cull", (int)CullMode.Off); lineMat.SetInt("_ZWrite", 0); lineMat.SetInt("_ZTest", (int)CompareFunction.LessEqual);
                 dotMesh = new Mesh { name = "B&G room dots" }; dotMesh.MarkDynamic();
                 pathMesh = new Mesh { name = "B&G room paths" }; pathMesh.MarkDynamic();
+                worldMesh = new Mesh { name = "B&G lines dummy paths" }; worldMesh.MarkDynamic();
                 ringMesh = new Mesh { name = "B&G room rings" }; ringMesh.MarkDynamic();
             }
-            if (dirty) { BuildDots(); BuildPaths(); dirty = false; }
+            bool worldAll = Range.Active && Plugin.RangeWorldMarks.Value;
+            string mode = Plugin.RangeLineColours != null ? Plugin.RangeLineColours.Value : "";
+            if (mode != lastMode || worldAll != lastWorldAll) { lastMode = mode; lastWorldAll = worldAll; dirty = true; }
+            if (dirty) { BuildDots(); BuildPaths(worldAll); dirty = false; }
             int h = Rings.Count; foreach (var r in Rings) h = h * 31 + r.r.GetHashCode() + r.c.GetHashCode();
             if (h != ringsHash) { BuildRings(); ringsHash = h; }
             var big = new Bounds(O, Vector3.one * 100f);
-            if (ShowMarks && Marks.Count > 0) { dotMesh.bounds = big; Graphics.DrawMesh(dotMesh, Matrix4x4.identity, lineMat, 0, to); }
-            if (ShowPaths && Marks.Count > 0) { pathMesh.bounds = big; Graphics.DrawMesh(pathMesh, Matrix4x4.identity, lineMat, 0, to); }
-            if (ShowRings && Rings.Count > 0) { ringMesh.bounds = big; Graphics.DrawMesh(ringMesh, Matrix4x4.identity, lineMat, 0, to); }
+            if (ShowMarks && Marks.Count > 0 && (Live || worldAll)) { dotMesh.bounds = big; Graphics.DrawMesh(dotMesh, Matrix4x4.identity, lineMat, 0, worldAll ? null : Cam); }
+            if (Live && ShowPaths && pathN > 0) { pathMesh.bounds = big; Graphics.DrawMesh(pathMesh, Matrix4x4.identity, lineMat, 0, Cam); }
+            if (Range.Active && worldN > 0) { worldMesh.bounds = big; Graphics.DrawMesh(worldMesh, Matrix4x4.identity, lineMat, 0, null); }
+            if (Live && ShowRings && Rings.Count > 0) { ringMesh.bounds = big; Graphics.DrawMesh(ringMesh, Matrix4x4.identity, lineMat, 0, Cam); }
         }
 
         static void BuildDots()
@@ -295,28 +357,37 @@ namespace Atsuko.BloodFlow
             dotMesh.Clear(); dotMesh.indexFormat = IndexFormat.UInt32; dotMesh.SetVertices(v); dotMesh.SetColors(c); dotMesh.SetTriangles(t, 0);
         }
 
-        static void BuildPaths()
+        // the real flights (no drag in Spray.Fly: p0 + v0 t + g t^2 / 2), a small cross where each landed; the lines dummy's lines (or
+        // all with "marks in the world") go into the mesh drawn in the room itself, the rest only into the window picture
+        static void BuildPaths(bool worldAll)
         {
-            var v = new List<Vector3>(); var c = new List<Color>(); var idx = new List<int>();
-            int step = Marks.Count > 600 ? Marks.Count / 600 + 1 : 1;
-            for (int i = 0; i < Marks.Count; i += step)
+            var pv = new List<Vector3>(); var pc = new List<Color>(); var pi = new List<int>();
+            var wv = new List<Vector3>(); var wc = new List<Color>(); var wi = new List<int>();
+            Vector3 g = Physics.gravity;
+            foreach (var l in Lines)
             {
-                var m = Marks[i];
-                if (m.From == Vector3.zero || (m.From - m.P).sqrMagnitude < 0.0025f) continue;
-                var col = ColorOf(m.Src); col.a = 0.55f;
-                // a parabola-like arc: up a little and down onto the mark
-                Vector3 a = m.From, b = m.P; float len = (b - a).magnitude;
-                Vector3 ctrl = (a + b) * 0.5f + Vector3.up * Mathf.Clamp(len * 0.18f, 0.02f, 0.6f);
-                Vector3 prev = a;
-                for (int k = 1; k <= 10; k++)
+                bool w = worldAll || l.OnLines;
+                var v = w ? wv : pv; var c = w ? wc : pc; var idx = w ? wi : pi;
+                var col = LineColor(l); col.a = l.Landed ? 0.9f : 0.35f;
+                int segs = Mathf.Clamp(Mathf.CeilToInt(l.T / 0.04f), 2, 24);
+                Vector3 prev = l.P0;
+                for (int k = 1; k <= segs; k++)
                 {
-                    float u = k / 10f;
-                    Vector3 q = (1 - u) * (1 - u) * a + 2 * (1 - u) * u * ctrl + u * u * b;
+                    float t = l.T * k / segs;
+                    Vector3 q = l.P0 + l.V0 * t + 0.5f * t * t * g;
                     idx.Add(v.Count); v.Add(prev); c.Add(col); idx.Add(v.Count); v.Add(q); c.Add(col);
                     prev = q;
                 }
+                if (l.Landed)
+                {
+                    const float s = 0.015f;
+                    foreach (var a in new[] { Vector3.right, Vector3.up, Vector3.forward })
+                    { idx.Add(v.Count); v.Add(prev - a * s); c.Add(col); idx.Add(v.Count); v.Add(prev + a * s); c.Add(col); }
+                }
             }
-            pathMesh.Clear(); pathMesh.indexFormat = IndexFormat.UInt32; pathMesh.SetVertices(v); pathMesh.SetColors(c); pathMesh.SetIndices(idx.ToArray(), MeshTopology.Lines, 0);
+            pathMesh.Clear(); pathMesh.indexFormat = IndexFormat.UInt32; pathMesh.SetVertices(pv); pathMesh.SetColors(pc); pathMesh.SetIndices(pi.ToArray(), MeshTopology.Lines, 0);
+            worldMesh.Clear(); worldMesh.indexFormat = IndexFormat.UInt32; worldMesh.SetVertices(wv); worldMesh.SetColors(wc); worldMesh.SetIndices(wi.ToArray(), MeshTopology.Lines, 0);
+            pathN = pi.Count; worldN = wi.Count;
         }
 
         static void BuildRings()

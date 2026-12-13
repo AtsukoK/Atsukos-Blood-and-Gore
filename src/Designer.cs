@@ -161,7 +161,7 @@ namespace Atsuko.BloodFlow
             TestRoom.ClearBlood();
             if (Dummy.P == null || (freshDummy && Dummy.Dirty))
             {
-                Range.NewDummy();
+                if (Dummy.P != null) Dummy.RemoveAt(Dummy.Target);   // the range puts it up again (Dummy.EnsureAll)
                 wantFire = true; wantSame = same; waitUntil = Time.unscaledTime + 20f;
                 info = "Getting a fresh dummy...";
                 return;
@@ -537,6 +537,7 @@ namespace Atsuko.BloodFlow
                 else if (evt.type == EventType.ScrollWheel) { TestRoom.Dist += evt.delta.y * 0.12f; TestRoom.PlaceCam(); evt.Use(); }
             }
             GUI.Label(new Rect(pic.x + 6, pic.yMax - 18, pic.width, 18), "drag to turn, wheel to zoom", sHelp);
+            if (ShowPathsKey()) Range.DrawLegend(new Rect(pic.xMax - 250, pic.y + 6, 244, 0), false);   // 1.2.1
 
             GUILayout.BeginHorizontal();
             int nv = GUILayout.Toolbar(view, new[] { "Front", "Side", "Above", "Close", "Behind" }, GUILayout.Height(26));
@@ -546,6 +547,9 @@ namespace Atsuko.BloodFlow
             TestRoom.ShowMarks = GUILayout.Toggle(TestRoom.ShowMarks, "Colour by part");
             TestRoom.ShowPaths = GUILayout.Toggle(TestRoom.ShowPaths, "Flight paths");
             TestRoom.ShowRings = GUILayout.Toggle(TestRoom.ShowRings, "Reach rings");
+            bool bySrc = TestRoom.BySource;
+            bool nb = GUILayout.Toggle(bySrc, "Lines by where from");
+            if (nb != bySrc) Set(Plugin.RangeLineColours, nb ? "Where it came from" : "What it leaves");
             GUILayout.EndHorizontal();
 
             GUILayout.Space(4);
@@ -555,6 +559,12 @@ namespace Atsuko.BloodFlow
             { GUILayout.BeginHorizontal(); GUILayout.Label("Round", GUILayout.Width(48)); roundIx = GUILayout.Toolbar(roundIx, roundNames, GUILayout.Height(24)); GUILayout.EndHorizontal(); }
             GUILayout.BeginHorizontal();
             freshDummy = GUILayout.Toggle(freshDummy, "Fresh dummy for every test");
+            if (Dummy.Count > 1)
+            {
+                GUILayout.Label("Test hits go to", GUILayout.Width(92));
+                int nt = GUILayout.Toolbar(Dummy.Target, new[] { "Plain (left)", "Lines (right)" }, GUILayout.Height(22));
+                if (nt != Dummy.Target) { Dummy.Target = nt; TestRoom.PlaceCam(); }
+            }
             if (ev.T == Test.Blast) blastKills = GUILayout.Toggle(blastKills, "The blast kills");
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal(); GUILayout.Label("Speed", GUILayout.Width(48));
@@ -611,5 +621,7 @@ namespace Atsuko.BloodFlow
             }
             else GUILayout.Label("Get there from the main menu: BLOOD TEST RANGE (under HIDEOUT). Settings changed here in a raid work at once.", sSmall);
         }
+
+        static bool ShowPathsKey() => TestRoom.ShowPaths && TestRoom.Lines.Count > 0;
     }
 }
