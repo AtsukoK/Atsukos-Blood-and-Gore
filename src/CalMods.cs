@@ -116,37 +116,38 @@ namespace Atsuko.BloodFlow
         }
         internal static int ChangedCount(string cal) { Sync(); if (cal == null || !byCal.TryGetValue(cal, out var a)) return 0; int n = 0; foreach (var f in a) if (Mathf.Abs(f - 1f) > 1e-4f) n++; return n; }
         internal static IEnumerable<string> ChangedCalibres() { Sync(); return byCal.Keys.ToList(); }
-        internal static void ResetCalibre(string cal) { Sync(); if (cal != null && byCal.Remove(cal)) Write(); }
-        internal static void ResetAll() { Sync(); if (byCal.Count == 0) return; byCal.Clear(); Write(); }
+        internal static void ResetCalibre(string cal) { Sync(); if (cal != null && byCal.Remove(cal)) Write(); CalOwn.ResetCalibre(cal); }
+        internal static void ResetAll() { Sync(); CalOwn.ResetAll(); if (byCal.Count == 0) return; byCal.Clear(); Write(); }
+        // 1.2.20: x-master knobs + own settings
+        internal static int Total(string cal) => ChangedCount(cal) + CalOwn.Count(cal);
+        internal static IEnumerable<string> AllCalibres() => ChangedCalibres().Union(CalOwn.Calibres()).ToList();
         internal static void Copy(string from, string to)
         {
             Sync();
             if (from == null || to == null || from == to) return;
             if (byCal.TryGetValue(from, out var a)) byCal[to] = (float[])a.Clone(); else byCal.Remove(to);
             Write();
+            CalOwn.Copy(from, to);
         }
 
         // ---------------- the hit in progress ----------------
         internal static float[] Current;            // set by Blood.OnShot for the round that hit, cleared after the hit (Plugin.Hooks)
         internal static string CurrentCal;
         internal static float Now(int knob) => Current != null ? Current[knob] : 1f;
-        internal static void ForShot(EFT.Ballistics.Shot s)
+        internal static string CalOf(EFT.Ballistics.Shot s) { try { return (s?.Ammo?.Template as AmmoTemplate)?.Caliber; } catch { return null; } }
+        internal static void ForShot(EFT.Ballistics.Shot s) => Enter(CalOf(s));
+        // 1.2.20: the work of one calibre starts: its multipliers and its own settings (CalOwn) are in use until Done
+        internal static void Enter(string cal)
         {
-            Current = null; CurrentCal = null;
-            try
-            {
-                var cal = (s?.Ammo?.Template as AmmoTemplate)?.Caliber;
-                CurrentCal = cal;
-                Sync();
-                if (cal != null && byCal.TryGetValue(cal, out var a)) Current = a;
-            }
-            catch { }
+            CurrentCal = cal; Current = Arr(cal);
+            CalOwn.Use(cal);
         }
-        internal static void Done() { Current = null; CurrentCal = null; }
+        internal static float[] Arr(string cal) { if (cal == null) return null; Sync(); return byCal.TryGetValue(cal, out var a) ? a : null; }
+        internal static void Done() { Current = null; CurrentCal = null; CalOwn.Off(); }
         // Gore makes head blowouts a few frames after the hit: the last head hit's calibre is kept for them for 3 s
-        static float[] lastHead; static float lastHeadAt = -99f;
-        internal static void HeadHit() { lastHead = Current; lastHeadAt = Time.time; }
-        internal static float[] ForBurst(string src) => Current ?? (src == "Head blowout" && Time.time - lastHeadAt < 3f ? lastHead : null);
+        static string lastHead; static float lastHeadAt = -99f;
+        internal static void HeadHit() { lastHead = CurrentCal; lastHeadAt = Time.time; }
+        internal static string ForBurst(string src) => CurrentCal ?? (src == "Head blowout" && Time.time - lastHeadAt < 3f ? lastHead : null);
 
         // ---------------- calibre presets (files) ----------------
         static string Dir => Path.Combine(BepInEx.Paths.ConfigPath, "Atsuko.BloodAndGore calibre presets");
@@ -160,17 +161,20 @@ namespace Atsuko.BloodFlow
         {
             name = Clean(name);
             if (name.Length == 0) { var have = PresetNames(); int i = 1; while (have.Contains("Calibres " + i)) i++; name = "Calibres " + i; }
-            try { Sync(); Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, name + ".txt"), Serialize(byCal)); Status = $"calibre preset '{name}' saved"; }
+            try { Sync(); Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, name + ".txt"), Serialize(byCal) + "\n" + CalOwn.Text()); Status = $"calibre preset '{name}' saved"; }
             catch (Exception e) { Status = "could not save: " + e.Message; }
         }
         internal static void LoadPreset(string name)
         {
             try
             {
-                var v = File.ReadAllText(Path.Combine(Dir, Clean(name) + ".txt")).Trim();
-                var tmp = new Dictionary<string, float[]>(); Parse(v, tmp);
-                byCal.Clear(); foreach (var kv in tmp) byCal[kv.Key] = kv.Value;
-                Write(); Status = $"calibre preset '{name}' loaded ({tmp.Count} calibres with their own values)";
+                // 1.2.20: line 1 = the x-master knobs, line 2 = the own settings (older files have line 1 only)
+                var lines = File.ReadAllText(Path.Combine(Dir, Clean(name) + ".txt")).Replace("\r", "").Split('\n');
+                var tmp = new Dictionary<string, float[]>(); Parse(lines[0].Trim(), tmp);
+                Sync(); byCal.Clear(); foreach (var kv in tmp) byCal[kv.Key] = kv.Value;
+                Write();
+                CalOwn.Load(lines.Length > 1 ? lines[1].Trim() : "");
+                Status = $"calibre preset '{name}' loaded ({AllCalibres().Count()} calibres with their own values)";
             }
             catch (Exception e) { Status = "could not load: " + e.Message; }
         }

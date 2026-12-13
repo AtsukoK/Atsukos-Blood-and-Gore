@@ -43,7 +43,7 @@ namespace Atsuko.BloodFlow
     {
         public IPlayer P;
         public Transform Root;
-        public float CalPool = 1f;   // 1.2.18: pool size x of the calibre of its last hit (CalMods)
+        public float CalPool = 1f; public string Cal;   // 1.2.18: pool size x of the calibre of its last hit (CalMods)
         // 1.1.8: a creature that is not a player (Atsuko's UT Monsters): its renderers and colliders are given, its death is told
         public bool Foreign, ForeignDead;
         public Renderer[] FR;
@@ -500,12 +500,14 @@ namespace Atsuko.BloodFlow
                     if (dist > 3f && Vector3.Dot(to, fwd) < dist * cosA - 1.2f) { slow = true; offNow++; }
                 }
                 if (!slow && Sight.Hidden(b.Root, b.Root.position)) { slow = true; offNow++; }
+                CalMods.Enter(b.Cal);   // 1.2.20: the calibre of its last hit (own settings); Done after Tick (Blood.Tick)
                 try { if (World.Wounds != null) MoveWounds(b, now, slow); } catch (Exception e) { Blood.Fault("wet wounds", e); }
                 try { if (World.Flesh != null) Flesh.Move(b, now, slow); } catch (Exception e) { Blood.Fault("flesh wounds", e); }
                 try { if (World.CutEdges != null) CutEdge.Move(b, now, slow); } catch (Exception e) { Blood.Fault("cut edges", e); }
                 try { TickBody(b, now, far, slow && !far); }
                 catch (Exception e) { Blood.Fault("body", e); gone.Add(kv.Key); }
             }
+            CalMods.Done();
             OffScreen = offNow; if (offNow > OffScreenMost) OffScreenMost = offNow;
             foreach (var p in gone)
             {

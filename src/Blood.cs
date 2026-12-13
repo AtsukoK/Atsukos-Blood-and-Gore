@@ -107,12 +107,12 @@ namespace Atsuko.BloodFlow
             sw.Restart();
             cam = CamPos();
             // 0.14.16: time by part (the 30 s line): which part costs what
-            Part(0); try { Bodies.Tick(cam); } catch (Exception ex) { Fault("bodies", ex); }
+            Part(0); try { Bodies.Tick(cam); } catch (Exception ex) { Fault("bodies", ex); } finally { CalMods.Done(); }
             try { NeckSoak.Tick(); } catch (Exception ex) { Fault("neck soak", ex); }
             Part(11); try { CorpseLod.Tick(Bodies.All); } catch (Exception ex) { Fault("corpse detail", ex); }   // 1.0.79: own timer
             Part(1); try { Artery.Tick(cam); } catch (Exception ex) { Fault("arteries", ex); }
             Part(2); try { Gush.Tick(cam, Time.deltaTime); } catch (Exception ex) { Fault("gushes", ex); }
-            Part(3); try { Spray.Tick(cam); } catch (Exception ex) { Fault("spray", ex); }
+            Part(3); try { Spray.Tick(cam); } catch (Exception ex) { Fault("spray", ex); } finally { CalMods.Done(); }
             Part(4); try { Gush.Draw(cam); } catch (Exception ex) { Fault("gush ribbons", ex); }
             Part(5); try { Airborne.Draw(cam); } catch (Exception ex) { Fault("drops in the air", ex); }
             Part(6); try { Squib.Draw(cam); } catch (Exception ex) { Fault("wound bursts", ex); }
@@ -309,6 +309,7 @@ namespace Atsuko.BloodFlow
             if (TestRoom.In(hp)) { Spray.LastRoomHit = hp; Spray.LastRoomDir = dir; }
             CalMods.ForShot(s);   // 1.2.18 per-calibre multipliers for everything this hit makes
             body.CalPool = CalMods.Now(CalMods.K("pool"));
+            body.Cal = CalMods.CurrentCal;   // 1.2.20: its bleeding afterwards runs under this calibre's own settings
             if (bpc.BodyPartType == EBodyPart.Head) CalMods.HeadHit();
             float kIn = CalMods.Now(CalMods.K("entrysize")), kOut = CalMods.Now(CalMods.K("exitsize"));
             var col = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();

@@ -84,7 +84,7 @@ namespace Atsuko.BloodFlow
         static readonly Queue<Flight> flights = new Queue<Flight>();
         static readonly List<Run> runs = new List<Run>();
         static readonly List<PoolItem> pools = new List<PoolItem>();
-        static readonly Queue<(Vector3 o, Vector3 d, float e, float c, Transform ign, bool head, Body hb, int hn)> bursts = new Queue<(Vector3, Vector3, float, float, Transform, bool, Body, int)>();   // 1.1.23: + the hit it came from
+        static readonly Queue<(Vector3 o, Vector3 d, float e, float c, Transform ign, bool head, Body hb, int hn, string cal)> bursts = new Queue<(Vector3, Vector3, float, float, Transform, bool, Body, int, string)>();   // 1.2.20: + calibre   // 1.1.23: + the hit it came from
         static float nextRuns, nextPools;
         internal static int Bursts, Stains, Drops, RunsMade, Raycasts, Spatters, Smears, Fingers;
         static int mask, bodyMask;
@@ -671,7 +671,7 @@ namespace Atsuko.BloodFlow
         // blood out of the far side of a hit, flying on along the bullet's way: heavy clusters that land as dense spatter, and drops
         internal static void Burst(Vector3 origin, Vector3 dir, float energy, float cal, Transform ignore, bool head = false)
         {
-            if (bursts.Count < 16) bursts.Enqueue((origin, dir, energy, cal, ignore, head, HitBody, HitNo));
+            if (bursts.Count < 16) bursts.Enqueue((origin, dir, energy, cal, ignore, head, HitBody, HitNo, CalMods.CurrentCal));
         }
 
         // an arterial pump: a narrow stream of small drops
@@ -1551,8 +1551,9 @@ namespace Atsuko.BloodFlow
         static readonly float[] bAt = new float[BurstRing];
         static readonly string[] bSrc = new string[BurstRing];   // 1.1.26 hit designer: what threw it (Spray function)
         static readonly Vector3[] bDir = new Vector3[BurstRing];  // 1.2.5 flight paths: the shot's direction when it was thrown
-        static readonly float[][] bCal = new float[BurstRing][];  // 1.2.18: the calibre multipliers of the round that threw it (null = master)
-        static float[] CalOf(int id) { if (id == 0) return null; int k = id & (BurstRing - 1); return bId[k] == id ? bCal[k] : null; }
+        static readonly string[] bCal = new string[BurstRing];  // 1.2.18: the calibre of the round that threw it (null = master); 1.2.20: its name (multipliers + own settings)
+        static string CalNameOf(int id) { if (id == 0) return null; int k = id & (BurstRing - 1); return bId[k] == id ? bCal[k] : null; }
+        static float[] CalOf(int id) => CalMods.Arr(CalNameOf(id));
         internal static Vector3 ShotDir;                          // 1.2.5: set by the hit handlers (Blood.OnShot / OnKnife), cleared with HitBody
         internal static Vector3 LastRoomHit, LastRoomDir;         // 1.2.5: the last hit in the test range (path drawing starts there)
         static int NewBurst(string src)
@@ -1595,7 +1596,7 @@ namespace Atsuko.BloodFlow
                 var l = killWait[i];
                 if (Plugin.KillDirOnly.Value && KillState(l.Burst) == 1 && now - bAt[l.Burst & (BurstRing - 1)] <= wait) continue;
                 killWait.RemoveAt(i);
-                try { Land(l); } catch (System.Exception e) { Plugin.Log.LogWarning("[BloodFlow] kill wait landing: " + e.Message); }
+                try { CalMods.Enter(CalNameOf(l.Burst)); Land(l); } catch (System.Exception e) { Plugin.Log.LogWarning("[BloodFlow] kill wait landing: " + e.Message); } finally { CalMods.Done(); }
             }
         }
         // the floor landing of this burst may be directional ("only from the killing blow"; head blowout blood always may)
@@ -1970,7 +1971,7 @@ namespace Atsuko.BloodFlow
             for (int i = 0; i < 2 && bursts.Count > 0; i++)
             {
                 var b = bursts.Dequeue();
-                if (ScopeReach.Allowed(b.o, cam, max2)) { burstHead = b.head; var hb0 = HitBody; int hn0 = HitNo; HitBody = b.hb; HitNo = b.hn; try { DoBurst(b.o, b.d, b.e, b.c, b.ign); } finally { burstHead = false; HitBody = hb0; HitNo = hn0; } }
+                if (ScopeReach.Allowed(b.o, cam, max2)) { burstHead = b.head; var hb0 = HitBody; int hn0 = HitNo; HitBody = b.hb; HitNo = b.hn; try { CalMods.Enter(b.cal); DoBurst(b.o, b.d, b.e, b.c, b.ign); } finally { burstHead = false; HitBody = hb0; HitNo = hn0; CalMods.Done(); } }
             }
             TickKillWait();   // 1.1.23
             // flights are traced a few dozen a frame (the drops land a frame or two later than they would - not seen)
@@ -1983,8 +1984,11 @@ namespace Atsuko.BloodFlow
             for (int i = 0, nf = light ? 70 : 200; i < nf && flights.Count > 0; i++)   // 0.14.16 light: 70
             {
                 if (timed && i >= 20 && sprayWatch.Elapsed.TotalMilliseconds > half) { Spread++; break; }
-                Fly(flights.Dequeue()); flown++;
+                var fl = flights.Dequeue();
+                try { CalMods.Enter(CalNameOf(fl.Burst)); Fly(fl); } catch { CalMods.Done(); throw; }   // 1.2.20: under the calibre that threw it (switched only when it changes; Done after the loop)
+                flown++;
             }
+            CalMods.Done();
             if (curtainsDue.Count > 0) TickCurtains(now);
             if (flights.Count > 3000) flights.Clear();
             int done = 0;
@@ -1996,8 +2000,9 @@ namespace Atsuko.BloodFlow
                 if (timed && done >= 20 && sprayWatch.Elapsed.TotalMilliseconds > half) { Spread++; break; }
                 landings.RemoveAt(i);
                 done++;
-                if (ScopeReach.Allowed(l.P, cam, max2)) Land(l);
+                if (ScopeReach.Allowed(l.P, cam, max2)) try { CalMods.Enter(CalNameOf(l.Burst)); Land(l); } catch { CalMods.Done(); throw; }
             }
+            CalMods.Done();
             if (landings.Count > 3000) landings.RemoveRange(0, landings.Count - 3000);
             for (int i = 0; i < 2 && edgeChecks.Count > 0; i++) { var ec = edgeChecks.Dequeue(); if (ScopeReach.Allowed(ec.p, cam, max2)) EdgeCheck(ec.p, ec.n, ec.r); }
             TickDrips(now);

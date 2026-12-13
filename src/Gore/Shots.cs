@@ -17,6 +17,7 @@ namespace Atsuko.Gore
             public Player P; public Transform Bone; public Collider Col; public EBodyPart Part; public bool Neck, WasAlive;
             public Vector3 At, Dir, N;           // in the bone's space
             public float Strength, Due, Until, Energy; public int Tries, Frame, Pellets = 1;
+            public string Cal;   // 1.2.20: the round's calibre (its own settings when the gore is made)
             public int Auth, Seed, ForcedGate = 9;   // 1.0.33 Fika sync: GoreSync.Authority (3 = from the network), the decision's seed, the decider's paint gate
         }
 
@@ -33,10 +34,12 @@ namespace Atsuko.Gore
             try
             {
                 if (!Plugin.FromShots.Value || s == null || GoreSync.Headless) return;
+                Atsuko.BloodFlow.CalMods.ForShot(s);   // 1.2.20
                 if (!(s.HittedBallisticCollider is BodyPartCollider bpc)) { if (!GearHit(s)) PieceHit(s); return; }
                 Take(s, bpc);
             }
             catch (Exception e) { Plugin.Log.LogError("[Gore] hit: " + e.Message); }
+            finally { Atsuko.BloodFlow.CalMods.Done(); }
         }
 
         // 1.0.34 (tester: a head only burst once its helmet had been looted): a round can stop on a dead man's helmet / headset / mask
@@ -95,7 +98,7 @@ namespace Atsuko.Gore
                 string shooter = !string.IsNullOrEmpty(s.PlayerProfileID) ? s.PlayerProfileID : s.Player?.iPlayer?.ProfileId;
                 pending.Add(new Pending
                 {
-                    Auth = GoreSync.Authority(shooter),
+                    Auth = GoreSync.Authority(shooter), Cal = Atsuko.BloodFlow.CalMods.CurrentCal,
                     P = p, Bone = bone, Col = col, Part = bpc.BodyPartType,
                     Neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack,
                     At = bone.InverseTransformPoint(s.HitPoint), Dir = bone.InverseTransformDirection(dir), N = bone.InverseTransformDirection(s.HitNormal),
@@ -168,7 +171,7 @@ namespace Atsuko.Gore
         {
             bool limb = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm || d.Part == EBodyPart.LeftLeg || d.Part == EBodyPart.RightLeg;
             if (!limb || !Plugin.Dismember.Value) return;
-            owed.Add(new Pending { P = d.P, Bone = d.Bone, Part = d.Part, At = d.At, Dir = d.Dir, Strength = d.Strength, Energy = d.Energy, Seed = d.Seed ^ 0x5bd1e995, Until = Time.time + 1.5f, WasAlive = true });
+            owed.Add(new Pending { P = d.P, Bone = d.Bone, Part = d.Part, At = d.At, Dir = d.Dir, Strength = d.Strength, Energy = d.Energy, Seed = d.Seed ^ 0x5bd1e995, Until = Time.time + 1.5f, WasAlive = true, Cal = d.Cal });
         }
         static void OwedTick()
         {
@@ -183,6 +186,7 @@ namespace Atsuko.Gore
                 UnityEngine.Random.InitState(d.Seed == 0 ? 1 : d.Seed);
                 try
                 {
+                    Atsuko.BloodFlow.CalMods.Enter(d.Cal);   // 1.2.20
                     bool arm = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm;
                     float ease = Mathf.Max(0.01f, Plugin.DismemberEase.Value * (arm ? Plugin.ArmEase.Value : Plugin.LegEase.Value));
                     float lpunch = Punch(d.Energy, d.Strength);
@@ -197,7 +201,7 @@ namespace Atsuko.Gore
                     { if (++cuts <= 20) Plugin.Detail($"[Gore] limb off by {(big ? "a big round" : "the killing shot")} (owed from the living cut): {d.P.Profile?.Nickname} {d.Part}, punch {lpunch:0.00}"); }
                 }
                 catch (Exception e) { Plugin.Log.LogError("[Gore] owed limb: " + e); }
-                finally { UnityEngine.Random.state = st; }
+                finally { UnityEngine.Random.state = st; Atsuko.BloodFlow.CalMods.Done(); }
             }
         }
 
@@ -258,8 +262,8 @@ namespace Atsuko.Gore
             if (d.Seed == 0) d.Seed = UnityEngine.Random.Range(1, int.MaxValue);
             var st = UnityEngine.Random.state;
             UnityEngine.Random.InitState(d.Seed);
-            try { ApplyInner(d); }
-            finally { UnityEngine.Random.state = st; }
+            try { Atsuko.BloodFlow.CalMods.Enter(d.Cal); ApplyInner(d); }   // 1.2.20: under the round's calibre
+            finally { UnityEngine.Random.state = st; Atsuko.BloodFlow.CalMods.Done(); }
         }
 
         // a decision from another player's machine (GoreNet): the same hit, applied here
