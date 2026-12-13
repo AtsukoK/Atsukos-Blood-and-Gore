@@ -85,6 +85,7 @@ namespace Atsuko.BloodFlow
             new Ev { Id = "limb", Name = "Limb off", Sub = "an arm or leg comes away", St = new[] { "limbs", "art", "pieces", "floor" }, T = Test.Limb, Part = 5, Round = 3 },
             new Ev { Id = "blast", Name = "Explosion", Sub = "a blast next to the body", St = new[] { "xgore", "xblood", "pools", "pieces", "rag" }, T = Test.Blast, Part = 2, Round = 1 },
             new Ev { Id = "knife", Name = "Knife", Sub = "stab and slash", St = new[] { "entry", "art", "pools" }, T = Test.Knife, Part = 2, Round = 1 },
+            new Ev { Id = "pools", Name = "Walls, pools and ceiling", Sub = "runs, pool streaks, ceiling drips", St = new[] { "pools", "behind", "floor" }, T = Test.Kill, Part = 2, Round = 2 },
             new Ev { Id = "dead", Name = "Shot on the dead", Sub = "hits on a body already down", St = new[] { "entry", "pools", "goregen", "chest", "limbs" }, T = Test.Dead, Part = 2, Round = 1 },
         };
         static readonly Dictionary<string, Stage> stages = new Dictionary<string, Stage>();

@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.18")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.19")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -52,6 +52,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> RangeDummyTurn, ShotSide, ShotAbove, ShotDist;   // 1.2.4
         internal static ConfigEntry<KeyboardShortcut> RangeTurnLeftKey, RangeTurnRightKey;
         internal static ConfigEntry<string> FlightPathsCfg;   // 1.2.5 flight path editor
+        internal static ConfigEntry<float> PoolArms, PoolArmLen, PoolArmWidth, PoolVary, SplashArms, RunWidth, RunsPerSplat, RunChance, RunVary, CeilDrips, CeilDripSize, CeilDripTime, CeilSize;   // 1.2.19 pools, runs, ceiling
         internal static ConfigEntry<string> CalibreCfg;       // 1.2.18 per-calibre multipliers
         internal static ConfigEntry<KeyboardShortcut> PathDrawKey;
         internal static ConfigEntry<bool> RangeLeftMortal, RangeRightMortal;   // 1.2.7
@@ -156,6 +157,19 @@ namespace Atsuko.BloodFlow
             HitPools = Config.Bind(Layout.S(W, "New pool for new hits on the dead"), "New pool for new hits on the dead", true, "A dead body shot again bleeds a new (smaller) pool on the floor under the new wound (not right beside an earlier one; a few per body).");
             AroundAmount = Config.Bind(Layout.S(W, "All-round drops"), "All-round drops", 1f, new ConfigDescription("Every hit also throws a few small drops in all directions (they land as small dots and slashes all round the body). 0 = none.", new AcceptableValueRange<float>(0f, 3f)));
             PoolSize = Config.Bind(Layout.S(W, "Pool size"), "Pool size", 1f, new ConfigDescription("", new AcceptableValueRange<float>(0.3f, 2.5f)));
+            PoolArms = Config.Bind(Layout.S(W, "Pool streaks: how many"), "Pool streaks: how many", 4.5f, new ConfigDescription("1.2.19: about how many streaks run out of a pool under a body (each pool varies a little round this). The pool shader draws the 4 longest, so above 4 you get the longest of more tries. 0 = round pools with no streaks. Live for new pools.", new AcceptableValueRange<float>(0f, 8f)));
+            PoolArmLen = Config.Bind(Layout.S(W, "Pool streaks: length"), "Pool streaks: length", 1f, new ConfigDescription("1.2.19: how far the streaks run out of a pool (x; 1 = as before, 0.7-1.7 x the pool's size). They still stop at walls, steps up and edges. Live for new pools.", new AcceptableValueRange<float>(0.2f, 4f)));
+            PoolArmWidth = Config.Bind(Layout.S(W, "Pool streaks: width"), "Pool streaks: width", 1f, new ConfigDescription("1.2.19: how wide the pool streaks are (x). Live for new pools.", new AcceptableValueRange<float>(0.3f, 3f)));
+            PoolVary = Config.Bind(Layout.S(W, "Pool size variation"), "Pool size variation", 0f, new ConfigDescription("1.2.19: pools differ in size by up to this share either way (0.3 = 70-130 percent of their size). 0 = as before. Live for new pools.", new AcceptableValueRange<float>(0f, 0.8f)));
+            SplashArms = Config.Bind(Layout.S(W, "Small splash pools: streaks"), "Small splash pools: streaks", 1f, new ConfigDescription("1.2.19: the small pools heavy drops make where they land (Heavy drops land as small pools): how many streaks and how long they fling out (x). 0 = round. Live.", new AcceptableValueRange<float>(0f, 3f)));
+            RunWidth = Config.Bind(Layout.S(W, "Wall runs: thickness"), "Wall runs: thickness", 1f, new ConfigDescription("1.2.19: how thick the runs down walls are (x; 1 = thin lines of 3.5-8 mm). Live for new runs.", new AcceptableValueRange<float>(0.3f, 4f)));
+            RunsPerSplat = Config.Bind(Layout.S(W, "Wall runs: how many per big splat"), "Wall runs: how many per big splat", 1f, new ConfigDescription("1.2.19: big wall splats get 4-8 runs over them; this many times that. 0 = none from big splats. Live.", new AcceptableValueRange<float>(0f, 3f)));
+            RunChance = Config.Bind(Layout.S(W, "Wall runs: how often drops start one"), "Wall runs: how often drops start one", 1f, new ConfigDescription("1.2.19: the chance that a drop or stain on a wall starts a run (x; 3 = three times as often, at most always). Live.", new AcceptableValueRange<float>(0f, 3f)));
+            RunVary = Config.Bind(Layout.S(W, "Wall runs: length variation"), "Wall runs: length variation", 1f, new ConfigDescription("1.2.19: how different the run lengths are. 1 = as before (mostly short, a few long); 0 = all about the same length (about 10 cm x Run length); 2 = more very short and more very long. Live.", new AcceptableValueRange<float>(0f, 2f)));
+            CeilDrips = Config.Bind(Layout.S(W, "Ceiling drips: how many"), "Ceiling drips: how many", 1f, new ConfigDescription("1.2.19: blood on a ceiling drips onto the floor below: 1-3 drops per stain (x). 0 = none. Live.", new AcceptableValueRange<float>(0f, 4f)));
+            CeilDripSize = Config.Bind(Layout.S(W, "Ceiling drips: drop size"), "Ceiling drips: drop size", 1f, new ConfigDescription("1.2.19: size of the drops falling from the ceiling (x). Live.", new AcceptableValueRange<float>(0.3f, 3f)));
+            CeilDripTime = Config.Bind(Layout.S(W, "Ceiling drips: keep dripping for (s)"), "Ceiling drips: keep dripping for (s)", 6f, new ConfigDescription("1.2.19: drops fall from 0.8 s after the blood lands up to this long after. Longer = drips keep coming for a while. Live.", new AcceptableValueRange<float>(1f, 30f)));
+            CeilSize = Config.Bind(Layout.S(W, "Ceiling splat size"), "Ceiling splat size", 1f, new ConfigDescription("1.2.19: size of the splats and drops that land on ceilings (x; walls and floors keep theirs). Live.", new AcceptableValueRange<float>(0.3f, 3f)));
             PoolTime = Config.Bind(Layout.S(W, "Pool growth seconds"), "Pool growth seconds", 20f, new ConfigDescription("How long a pool takes to reach its full size.", new AcceptableValueRange<float>(5f, 300f)));
             PoolsFollow = Config.Bind(Layout.S(W, "Pools follow dragged bodies"), "Pools follow dragged bodies", true, "A dead body that is moved (also slowly: dragged, pushed) leaves drag marks on the ground, wide and dark out of its pool and thinning over a few metres, kept going while it still bleeds; its pool stops growing and a new one grows where it comes to rest.");
             Behind = Config.Bind(Layout.S(W, "Blood behind hits"), "Blood behind hits", true, "A dense spatter where the blood behind a hit lands: wall, floor or ceiling, also behind ragdolls. Spatters on walls run down.");

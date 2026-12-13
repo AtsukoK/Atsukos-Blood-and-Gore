@@ -233,6 +233,7 @@ namespace Atsuko.BloodFlow
         internal static PoolItem Pool(Vector3 c, Vector3 n, float maxR, bool flow, Transform ignore)
         {
             if (!World.Ready) return null;
+            if (flow && Plugin.PoolVary.Value > 0f) maxR *= Rand(1f - Plugin.PoolVary.Value, 1f + Plugin.PoolVary.Value);   // 1.2.19
             int id = World.NewId();
             // 1.0.28 (user: blood still ran up some ramps): the slope is measured from the ground round the pool, and the pool sits
             // a little downhill of where the blood lands (it runs that way), so less of it lies up the slope
@@ -347,7 +348,8 @@ namespace Atsuko.BloodFlow
         {
             Vector3 down = Downhill(p.FlowN.sqrMagnitude > 0.5f ? p.FlowN : p.N, out float slope);
             bool sloped = slope > 0.03f;
-            int n = Random.Range(3, 7);
+            int n = Mathf.Clamp(Mathf.RoundToInt(Plugin.PoolArms.Value * Rand(0.7f, 1.3f)), 0, 10);   // 1.2.19 (was 3-6)
+            if (n == 0) return;
             float baseAng = Rand(0f, 360f);
             World.Axes(p.N, 0f, out var ax, out _);
             for (int i = 0; i < n; i++)
@@ -355,9 +357,9 @@ namespace Atsuko.BloodFlow
                 Vector3 dir;
                 if (sloped) dir = Quaternion.AngleAxis(Rand(-70f, 70f) * (i == 0 ? 0.3f : 1f), p.N) * down;
                 else dir = Quaternion.AngleAxis(baseAng + i * 360f / n + Rand(-25f, 25f), p.N) * ax;
-                float maxLen = p.MaxR * Rand(0.7f, 1.7f) * Mathf.Clamp(1f + slope * 10f, 1f, 3.5f);
+                float maxLen = p.MaxR * Rand(0.7f, 1.7f) * Mathf.Clamp(1f + slope * 10f, 1f, 3.5f) * Plugin.PoolArmLen.Value;
                 if (sloped && i == 0) maxLen *= 1.4f;
-                var f = BuildFinger(p.C, p.N, dir, maxLen, Mathf.Max(0.02f, p.MaxR * Rand(0.13f, 0.24f)), ign);
+                var f = BuildFinger(p.C, p.N, dir, maxLen, Mathf.Max(0.02f, p.MaxR * Rand(0.13f, 0.24f) * Plugin.PoolArmWidth.Value), ign);
                 if (f == null) continue;
                 f.Delay = Rand(0.1f, 0.7f);
                 f.Id = World.NewId();
@@ -374,7 +376,8 @@ namespace Atsuko.BloodFlow
             Vector3 p = c, nn = n;
             f.Pts.Add(p); f.Ns.Add(nn); f.At.Add(0f);
             float len = 0f;
-            while (len < maxLen && f.Pts.Count < 10)
+            int maxPts = Mathf.Clamp(Mathf.CeilToInt(maxLen / 0.08f) + 2, 10, 40);   // 1.2.19: longer streaks get more points
+            while (len < maxLen && f.Pts.Count < maxPts)
             {
                 float step = Mathf.Min(0.08f, maxLen - len + 0.01f);
                 Vector3 down = Downhill(nn, out float slope);
@@ -1346,6 +1349,7 @@ namespace Atsuko.BloodFlow
                 return;
             }
             if (HoldForKill(ref l)) return;              // 1.1.23
+            if (l.N.y < -0.6f && Mathf.Abs(Plugin.CeilSize.Value - 1f) > 1e-3f) { l.Size *= Plugin.CeilSize.Value; if (l.Big > 0f) l.Big *= Plugin.CeilSize.Value; }   // 1.2.19
             // 1.2.18 per-calibre: floor / wall (and ceiling) splat amount and size
             if (l.Burst != 0 && !extraLanding)
             {
@@ -1487,7 +1491,8 @@ namespace Atsuko.BloodFlow
                 if (Plugin.Runs.Value && Mathf.Abs(n.y) < 0.4f)
                 {
                     // thin straight runs over the splat: long from its wet middle, short from its edge (user 2026-12-05)
-                    int k = Random.Range(4, 7 + 2 * Mathf.RoundToInt(l.Size));
+                    float kf = Random.Range(4, 7 + 2 * Mathf.RoundToInt(l.Size)) * Plugin.RunsPerSplat.Value;   // 1.2.19
+                    int k = Mathf.FloorToInt(kf) + (Random.value < kf - Mathf.Floor(kf) ? 1 : 0);
                     for (int i = 0; i < k; i++)
                     {
                         float ox = Rand(-0.65f, 0.65f), oy = Rand(-0.45f, 0.45f);
@@ -1700,13 +1705,14 @@ namespace Atsuko.BloodFlow
             World.Axes(n, p.Angle, out var right, out var fwd);
             fwd = -fwd;
             var arms = new float[8];
-            int na = Random.Range(2, 5);
+            float sa = Plugin.SplashArms.Value;   // 1.2.19 small splash pools: streak count and length x this
+            int na = Mathf.Clamp(Mathf.RoundToInt(Random.Range(2, 5) * sa), 0, 4);
             for (int i = 0; i < 4; i++)
             {
                 if (i >= na) { arms[i * 2] = 0f; arms[i * 2 + 1] = 0f; continue; }
                 Vector3 ad = Quaternion.AngleAxis(Rand(-75f, 75f) + (Random.value < 0.25f ? 180f : 0f), n) * along;
                 arms[i * 2] = Mathf.Atan2(Vector3.Dot(ad, fwd), Vector3.Dot(ad, right));
-                arms[i * 2 + 1] = r * Rand(1.0f, 1.5f);   // the pool box reaches 1.6 x maxR
+                arms[i * 2 + 1] = r * Rand(1.0f, 1.5f) * Mathf.Max(0.3f, sa);   // the pool box grows to the longest arm (World.PutPool)
             }
             p.Arms01 = new Vector4(arms[0], arms[1], arms[2], arms[3]);
             p.Arms23 = new Vector4(arms[4], arms[5], arms[6], arms[7]);
@@ -1799,16 +1805,19 @@ namespace Atsuko.BloodFlow
             if (!Plugin.Runs.Value || !World.Ready || chance <= 0f) return;
             if (Mathf.Abs(n.y) < 0.4f)
             {
-                if (Random.value < chance) StartRun(p, n, size, 0f, momentum);
+                if (Random.value < chance * Plugin.RunChance.Value) StartRun(p, n, size, 0f, momentum);   // 1.2.19 run chance
             }
-            else if (n.y < -0.6f && Random.value < chance + 0.3f)
+            else if (n.y < -0.6f && Plugin.CeilDrips.Value > 0f && Random.value < chance + 0.3f)
             {
                 if (!Ground(p + Vector3.down * 0.03f, 4f, null, out var h)) return;
-                int k = Random.Range(1, 4);
+                // 1.2.19: how many, how big and for how long (was 1-3 drops, 1-2 cm, 0.8-6 s)
+                float kf = Random.Range(1, 4) * Plugin.CeilDrips.Value;
+                int k = Mathf.Clamp(Mathf.FloorToInt(kf) + (Random.value < kf - Mathf.Floor(kf) ? 1 : 0), 0, 16);
+                float until = Mathf.Max(1f, Plugin.CeilDripTime.Value);
                 for (int i = 0; i < k; i++)
                 {
                     var off = Random.insideUnitCircle * 0.03f;
-                    DropFrom(p + new Vector3(off.x, 0f, off.y) - n * 0.004f, h.point + new Vector3(off.x, 0f, off.y), h.normal, Rand(0.01f, 0.02f), Rand(0.8f, 6f));
+                    DropFrom(p + new Vector3(off.x, 0f, off.y) - n * 0.004f, h.point + new Vector3(off.x, 0f, off.y), h.normal, Rand(0.01f, 0.02f) * Plugin.CeilDripSize.Value, Rand(0.8f, until));
                 }
             }
         }
@@ -1842,6 +1851,14 @@ namespace Atsuko.BloodFlow
             return r < 0.45f ? Rand(0.025f, 0.08f) : r < 0.75f ? Rand(0.08f, 0.2f) : r < 0.93f ? Rand(0.2f, 0.45f) : Rand(0.45f, 0.9f);
         }
         internal static int ShortRunsMade;
+        // 1.2.19 "Wall runs: length variation": 1 = the pick as is, 0 = all about 10 cm, 2 = spread further from 10 cm both ways
+        static float VaryRun(float pick)
+        {
+            float v = Plugin.RunVary.Value;
+            if (Mathf.Abs(v - 1f) < 1e-3f) return pick;
+            const float med = 0.1f;
+            return Mathf.Clamp(med * Mathf.Pow(pick / med, v), 0.02f, 1.6f);
+        }
 
         static Run StartRun(Vector3 p, Vector3 n, float size, float width = 0f, Vector3 momentum = default, float lenMul = 1f, float minLen = 0.05f, float wantLen = -1f)
         {
@@ -1852,7 +1869,7 @@ namespace Atsuko.BloodFlow
             if (width <= 0f && Crowded(p, n, down)) return null;
             recentRuns.Add((p, n, Time.time));
             if (recentRuns.Count > 200) recentRuns.RemoveAt(0);
-            float want = wantLen > 0f ? wantLen : RunPick() * Plugin.RunLength.Value * Mathf.Clamp(size / 0.06f, 0.5f, 1.6f) * lenMul;
+            float want = wantLen > 0f ? wantLen : VaryRun(RunPick()) * Plugin.RunLength.Value * Mathf.Clamp(size / 0.06f, 0.5f, 1.6f) * lenMul;
             if (Plugin.ShortRuns.Value && wantLen <= 0f) { want = Mathf.Max(want, 0.025f); minLen = Mathf.Min(minLen, 0.02f); }   // 1.0.105: a few cm is fine
             float ok = 0f;
             bool wallEnded = false;
@@ -1882,7 +1899,7 @@ namespace Atsuko.BloodFlow
             var r = new Run
             {
                 P = p, N = n, Down = down, Len = ok,
-                W = width > 0f ? width : Rand(0.0035f, 0.008f) * Mathf.Clamp(size / 0.05f, 0.7f, 1.5f),   // thin straight lines (user 2026-12-05; was 8-18 mm)
+                W = (width > 0f ? width : Rand(0.0035f, 0.008f) * Mathf.Clamp(size / 0.05f, 0.7f, 1.5f)) * Plugin.RunWidth.Value,   // thin straight lines (user 2026-12-05; was 8-18 mm); 1.2.19 thickness
                 Start = Time.time, Dur = ok / (Rand(0.18f, 0.45f) * Plugin.FlowSpeed.Value * (Mathf.Abs(n.y) < 0.7f ? Plugin.WallRunSpeed.Value : 1f)),   // 0.14.15 wall runs slower
                 DripAtEnd = wallEnded, Id = id, Tile = World.RandomTile(World.Runs),
             };
