@@ -24,10 +24,11 @@ namespace Atsuko.Gore
         static readonly Vector4[] A = new Vector4[MaxHoles], B = new Vector4[MaxHoles], C = new Vector4[MaxHoles];
         static MaterialPropertyBlock mpb;
         static float nextScan;
+        static readonly HashSet<int> swept = new HashSet<int>();   // 1.1.13: bodies the look check has gone over
         static readonly int _DecalsTex = Shader.PropertyToID("_DecalsTex"), _DecalPower = Shader.PropertyToID("_DecalPower"),
             _HoleA = Shader.PropertyToID("_HoleA"), _HoleB = Shader.PropertyToID("_HoleB"), _HoleC = Shader.PropertyToID("_HoleC"), _HoleCount = Shader.PropertyToID("_HoleCount");
         internal static int Swapped => original.Count;
-        internal static int HoleCount;
+        internal static int HoleCount, SwappedOnHit;
 
         // 1.1.12: the shader holes switch alone is enough (the look check only for comparing the look: holes off, look check on/off)
         static bool Wanted => Plugin.BodyShader != null && (Plugin.BodyCopyTest != null && Plugin.BodyCopyTest.Value || Plugin.ShaderHoles != null && Plugin.ShaderHoles.Value);
@@ -36,16 +37,21 @@ namespace Atsuko.Gore
         {
             if (Plugin.BodyShader == null) return;
             if (!Wanted) { if (original.Count > 0) RestoreAll(); return; }
+            // 1.1.13 (log: the 2 s sweep over every body cost 2.6-4 ms, and bodies are only known from their first hit, so every first
+            // hit was still a mesh cut): shader holes swap the renderer the moment it is cut (TryHole). The sweep is only for the look
+            // check, and looks at each body once, one body a frame
+            if (Plugin.BodyCopyTest == null || !Plugin.BodyCopyTest.Value) return;
             if (Time.time < nextScan) return;
-            nextScan = Time.time + 2f;
-            int n = 0;
+            nextScan = Time.time + 0.05f;
             foreach (var b in Atsuko.BloodFlow.Bodies.All)
             {
-                if (b == null || b.Gone) continue;
+                if (b == null || b.Gone || !swept.Add(b.Root.GetInstanceID())) continue;
+                int n = 0;
                 foreach (var r in b.Root.GetComponentsInChildren<Renderer>(true))
                     if (r != null && !original.ContainsKey(r) && Swap(r)) n++;
+                if (n > 0) Plugin.Detail($"[Gore] body copy: {n} renderer(s) swapped for the look check ({original.Count} in all, {copies.Count} materials)");
+                break;
             }
-            if (n > 0) Plugin.Log.LogInfo($"[Gore] body copy: {n} renderer(s) swapped to the own copy ({original.Count} in all, {copies.Count} materials)");
         }
 
         static bool Swap(Renderer r)
@@ -99,6 +105,7 @@ namespace Atsuko.Gore
             }
             original.Clear();
             holes.Clear();
+            swept.Clear();
             Plugin.Log.LogInfo($"[Gore] body copy: {n} renderer(s) given their game material back (shader holes there are gone)");
         }
 
@@ -114,7 +121,14 @@ namespace Atsuko.Gore
         // instead of a mesh cut: a capsule from just outside the surface (at + n * outside) to a little under it
         internal static bool TryHole(SkinnedMeshRenderer s, Vector3 at, Vector3 n, float r, float outside)
         {
-            if (!Wanted || Plugin.ShaderHoles == null || !Plugin.ShaderHoles.Value || s == null || !IsSwapped(s)) return false;
+            if (!Wanted || Plugin.ShaderHoles == null || !Plugin.ShaderHoles.Value || s == null) return false;
+            // 1.1.13: swapped right now if it is not yet (or the game gave it a material of its own again)
+            if (!IsSwapped(s))
+            {
+                original.Remove(s);
+                if (!Swap(s)) return false;   // not the copied shader: the mesh cut as before
+                SwappedOnHit++;
+            }
             // 1.1.12: a mesh the hole does not reach (the head on a chest hit came in by its box) gets nothing (and no mesh cut either)
             float reachR = r * 1.25f + 0.02f;
             if (s.bounds.SqrDistance(at) > reachR * reachR && s.bounds.SqrDistance(at - n * 0.03f) > reachR * reachR) return true;
