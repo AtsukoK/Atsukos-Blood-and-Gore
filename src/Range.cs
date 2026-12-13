@@ -114,6 +114,8 @@ namespace Atsuko.BloodFlow
             if (Pressed(Plugin.RangeWeaponKey, "test range weapon")) Weapon(!WeaponOut);
             if (Pressed(Plugin.RangeCleanKey, "test range clean up")) Clean(true);
             if (Pressed(Plugin.RangeDummyKey, "test range new dummy")) NewDummy();
+            if (Pressed(Plugin.RangeTurnLeftKey, "test range turn left")) Turn(-15f);
+            if (Pressed(Plugin.RangeTurnRightKey, "test range turn right")) Turn(15f);
             if (Pressed(Plugin.RangeWallCloserKey, "test range wall closer")) MoveWall(-0.25f);
             if (Pressed(Plugin.RangeWallFurtherKey, "test range wall further")) MoveWall(0.25f);
             if (Pressed(Plugin.RangeKillKey, "test range next hit kills")) { KillArmed = !KillArmed; Say(KillArmed ? "Next hit on the dummy kills" : "Dummy does not die again"); }
@@ -218,6 +220,14 @@ namespace Atsuko.BloodFlow
 
         internal static void Hit() { LastHit = Time.unscaledTime; }
 
+        // 1.2.4: the dummies turned in 15 degree steps (wraps round)
+        internal static void Turn(float by)
+        {
+            float t = Mathf.Repeat(Plugin.RangeDummyTurn.Value + by + 180f, 360f) - 180f;
+            Plugin.RangeDummyTurn.Value = Mathf.Round(t / 15f) * 15f;
+            Say($"Dummies turned {Plugin.RangeDummyTurn.Value:0} degrees", 2f);
+        }
+
         // 1.2.2: 0 = no movable wall; steps of 25 cm, 0.25 .. 6 m
         internal static void MoveWall(float by)
         {
@@ -243,7 +253,7 @@ namespace Atsuko.BloodFlow
             int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
             string clean = Plugin.RangeAutoClean.Value > 0f && LastHit > 0f ? $"  ·  cleans itself in {Mathf.Max(0f, Plugin.RangeAutoClean.Value - (Time.unscaledTime - LastHit)):0}s" : "";
             string txt = $"<b>BLOOD TEST RANGE</b>   {ds}   ·   {floor + wall} marks{clean}\n" +
-                         $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeKillKey)} next hit kills   {K(Plugin.RangeWallCloserKey)}/{K(Plugin.RangeWallFurtherKey)} wall closer/further ({(TestRoom.WallDist > 0.05f ? $"{TestRoom.WallDist:0.00} m" : "off")})";
+                         $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeKillKey)} next hit kills   {K(Plugin.RangeTurnLeftKey)}/{K(Plugin.RangeTurnRightKey)} turn ({Plugin.RangeDummyTurn.Value:0}°)   {K(Plugin.RangeWallCloserKey)}/{K(Plugin.RangeWallFurtherKey)} wall closer/further ({(TestRoom.WallDist > 0.05f ? $"{TestRoom.WallDist:0.00} m" : "off")})";
             GUI.Label(new Rect(12, 12, 860, 44), txt, box);
             DrawLegend(new Rect(Screen.width - 292, 12, 280, 0), true);
             if (Time.unscaledTime < noteUntil && Note.Length > 0)

@@ -42,7 +42,40 @@ namespace Atsuko.BloodFlow
         static readonly string[] partNames = { "Head", "Neck", "Chest", "Belly", "Arm", "Leg" };
         static readonly EBodyPartColliderType[] parts = { EBodyPartColliderType.HeadCommon, EBodyPartColliderType.NeckFront, EBodyPartColliderType.RibcageUp,
             EBodyPartColliderType.RibcageLow, EBodyPartColliderType.RightUpperArm, EBodyPartColliderType.RightThigh };
-        static readonly string[] roundNames = { "9x19", "5.45", "7.62x39", "7.62x54R", ".338", "12ga buck" };
+        // 1.2.4: every caliber in the game (Dummy.Rounds); the load per caliber (-1 = its default)
+        static readonly Dictionary<string, int> loadFor = new Dictionary<string, int>();
+        static bool roundsMapped, showRounds;
+        static Vector2 roundScroll;
+        static int LoadIx { get { var r = CurRound; return r != null && loadFor.TryGetValue(r.Cal, out var l) ? l : -1; } }
+        static Dummy.Round CurRound => Dummy.Rounds.Count > 0 ? Dummy.Rounds[Mathf.Clamp(roundIx, 0, Dummy.Rounds.Count - 1)] : null;
+        static string RoundLabel()
+        {
+            var r = CurRound; var a = Dummy.Load(roundIx, LoadIx);
+            if (r == null || a == null) return "?";
+            return $"{r.Name}  {a.ShortName ?? a.Name}";
+        }
+        static void PickRound(int i)
+        {
+            Dummy.LoadRounds();
+            if (Dummy.Rounds.Count == 0) return;
+            roundIx = (i % Dummy.Rounds.Count + Dummy.Rounds.Count) % Dummy.Rounds.Count;
+        }
+        static void PickLoad(int by)
+        {
+            var r = CurRound; if (r == null || r.Loads.Count == 0) return;
+            int cur = LoadIx < 0 ? r.Default : LoadIx;
+            loadFor[r.Cal] = ((cur + by) % r.Loads.Count + r.Loads.Count) % r.Loads.Count;
+        }
+
+        // a test round at a part: from where the shot angle settings say, through the part
+        static string ShootAt(EBodyPartColliderType t)
+        {
+            var c = Dummy.Part(t);
+            Vector3 aim = c != null ? c.bounds.center : TestRoom.Stand + Vector3.up * 1.2f;
+            Vector3 from = TestRoom.MuzzleFor(aim);
+            TestRoom.ShotA = from; TestRoom.ShotB = aim; TestRoom.HasShot = true;
+            return Dummy.Shoot(roundIx, LoadIx, from, aim);
+        }
         static readonly Ev[] events =
         {
             new Ev { Id = "body", Name = "Body shot", Sub = "a round into a living body", St = new[] { "entry", "spray", "behind", "floor", "art", "look", "goregen", "chest" }, T = Test.Shot, Part = 2, Round = 1 },
@@ -183,14 +216,12 @@ namespace Atsuko.BloodFlow
                 return;
             }
             Dummy.Dirty = true;
-            Vector3 from = TestRoom.Muzzle;
-            Vector3 Aim(EBodyPartColliderType t) { var c = Dummy.Part(t); return c != null ? c.bounds.center : TestRoom.Stand + Vector3.up * 1.2f; }
             switch (ev.T)
             {
                 case Test.Shot:
-                    err = Dummy.Shoot(roundIx, from, Aim(part)); break;
+                    err = ShootAt(part); break;
                 case Test.Kill:
-                    Dummy.KillNext = true; err = Dummy.Shoot(roundIx, from, Aim(part)); After(0.8f, () => Dummy.KillNext = false); break;
+                    Dummy.KillNext = true; err = ShootAt(part); After(0.8f, () => Dummy.KillNext = false); break;
                 case Test.Knife:
                     err = Dummy.Knife(part, TestRoom.Stand + new Vector3(0.1f, 1.2f, -0.7f)); break;
                 case Test.Blast:
@@ -204,26 +235,27 @@ namespace Atsuko.BloodFlow
                         else if (lh != null && lh.BoxedValue is float lf) n = Mathf.RoundToInt(lf) + 1;
                         n = Mathf.Clamp(n, 1, 10);
                         var lp = part == EBodyPartColliderType.RightUpperArm || part == EBodyPartColliderType.RightThigh ? part : EBodyPartColliderType.RightThigh;
-                        for (int i = 0; i < n; i++) { int k = i; After(0.22f * k, () => { var e2 = Dummy.Shoot(roundIx, from, Aim(lp)); if (e2 != null) info = e2; }); }
+                        for (int i = 0; i < n; i++) { int k = i; After(0.22f * k, () => { var e2 = ShootAt(lp); if (e2 != null) info = e2; }); }
                         break;
                     }
                 case Test.Dead:
                     if (Dummy.Alive)
                     {
-                        Dummy.KillNext = true; err = Dummy.Shoot(roundIx, from, Aim(EBodyPartColliderType.RibcageUp));
+                        Dummy.KillNext = true; err = ShootAt(EBodyPartColliderType.RibcageUp);
                         After(0.6f, () => Dummy.KillNext = false);
-                        After(2.2f, () => { TestRoom.StartHit(); var e2 = Dummy.Shoot(roundIx, from, Aim(part)); if (e2 != null) info = e2; });
+                        After(2.2f, () => { TestRoom.StartHit(); var e2 = ShootAt(part); if (e2 != null) info = e2; });
                     }
-                    else err = Dummy.Shoot(roundIx, from, Aim(part));
+                    else err = ShootAt(part);
                     break;
             }
-            info = err ?? $"{ev.Name}: {roundNames[roundIx]} at the {partNames[partIx].ToLower()}, hit {seed}{(same ? " (same again)" : "")}";
+            info = err ?? $"{ev.Name}: {RoundLabel()} at the {partNames[partIx].ToLower()}, hit {seed}{(same ? " (same again)" : "")}";
         }
 
         // no dummy (Fika client): the spray part of a body hit thrown at the stand-in
         static void SprayOnly()
         {
-            float punch = new[] { 0.7f, 1f, 1.15f, 1.35f, 1.7f, 1.2f }[roundIx];
+            var la = Dummy.Load(roundIx, LoadIx);
+            float punch = la != null ? Mathf.Clamp(la.Damage * Mathf.Max(1, la.ProjectileCount) / 55f, 0.6f, 2f) : 1f;
             float energy = Mathf.Clamp01(0.8f * punch), sz = Plugin.SizeByPower.Value ? 0.715f * punch : 1f;
             Vector3 dir = Vector3.forward, hp = TestRoom.Stand + new Vector3(0f, 1.25f, -0.12f), ep = hp + dir * 0.24f;
             try
@@ -244,6 +276,16 @@ namespace Atsuko.BloodFlow
         static void Rings()
         {
             TestRoom.Rings.Clear();
+            // 1.2.4: the next test shot drawn in the picture (dashed: where it starts)
+            var evv = events[evIx];
+            if (Range.Active && (evv.T == Test.Shot || evv.T == Test.Kill || evv.T == Test.Dead || evv.T == Test.Limb))
+            {
+                var pt = evv.T == Test.Limb ? (parts[partIx] == EBodyPartColliderType.RightUpperArm || parts[partIx] == EBodyPartColliderType.RightThigh ? parts[partIx] : EBodyPartColliderType.RightThigh) : parts[partIx];
+                var pc = Dummy.Part(pt);
+                Vector3 aim = pc != null ? pc.bounds.center : TestRoom.Stand + Vector3.up * 1.2f;
+                TestRoom.ShotA = TestRoom.MuzzleFor(aim); TestRoom.ShotB = aim; TestRoom.HasShot = true;
+            }
+            else TestRoom.HasShot = false;
             var ev = events[evIx];
             Vector3 c = TestRoom.Stand;
             void Ring(string key, Color col) { if (byKey.TryGetValue(key, out var e) && e.BoxedValue is float r && r > 0f) TestRoom.Rings.Add((c, r, col)); }
@@ -365,7 +407,7 @@ namespace Atsuko.BloodFlow
             {
                 bool on = !showAll && !showChanged && search.Length == 0 && i == evIx;
                 if (GUILayout.Button(events[i].Name + "\n<size=11>" + events[i].Sub + "</size>", on ? sEvOn : sEv, GUILayout.MinHeight(46)))
-                { evIx = i; showAll = showChanged = false; search = ""; partIx = events[i].Part; roundIx = events[i].Round; if (events[i].Id == "blow") { view = 3; TestRoom.View(3); } }
+                { evIx = i; showAll = showChanged = false; search = ""; partIx = events[i].Part; PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(events[i].Round, 0, Dummy.Legacy.Length - 1)])); if (events[i].Id == "blow") { view = 3; TestRoom.View(3); } }
             }
             GUILayout.Space(10);
             GUILayout.Label("Everything", sHead);
@@ -556,7 +598,46 @@ namespace Atsuko.BloodFlow
             GUILayout.Label("Test: " + ev.Name, sHead);
             GUILayout.BeginHorizontal(); GUILayout.Label("Where", GUILayout.Width(48)); partIx = GUILayout.Toolbar(partIx, partNames, GUILayout.Height(24)); GUILayout.EndHorizontal();
             if (ev.T != Test.Blast && ev.T != Test.Knife)
-            { GUILayout.BeginHorizontal(); GUILayout.Label("Round", GUILayout.Width(48)); roundIx = GUILayout.Toolbar(roundIx, roundNames, GUILayout.Height(24)); GUILayout.EndHorizontal(); }
+            {
+                if (!roundsMapped) { Dummy.LoadRounds(); if (Dummy.Rounds.Count > 0) { roundsMapped = true; PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(ev.Round, 0, Dummy.Legacy.Length - 1)])); } }
+                GUILayout.BeginHorizontal(); GUILayout.Label("Round", GUILayout.Width(48));
+                if (GUILayout.Button("<", GUILayout.Width(24), GUILayout.Height(22))) PickRound(roundIx - 1);
+                GUILayout.Label(CurRound != null ? CurRound.Name : "(no ammo list yet)", sHead, GUILayout.Width(150));
+                if (GUILayout.Button(">", GUILayout.Width(24), GUILayout.Height(22))) PickRound(roundIx + 1);
+                if (GUILayout.Button(showRounds ? "close list" : $"all {Dummy.Rounds.Count} calibers", GUILayout.Height(22))) showRounds = !showRounds;
+                GUILayout.EndHorizontal();
+                if (showRounds && Dummy.Rounds.Count > 0)
+                {
+                    roundScroll = GUILayout.BeginScrollView(roundScroll, GUILayout.Height(110));
+                    int pick = GUILayout.SelectionGrid(roundIx, Dummy.Rounds.Select(r => r.Name).ToArray(), 4, GUILayout.Height(Mathf.Ceil(Dummy.Rounds.Count / 4f) * 22f));
+                    GUILayout.EndScrollView();
+                    if (pick != roundIx) { PickRound(pick); showRounds = false; }
+                }
+                var ld = Dummy.Load(roundIx, LoadIx);
+                GUILayout.BeginHorizontal(); GUILayout.Label("Load", GUILayout.Width(48));
+                if (GUILayout.Button("<", GUILayout.Width(24), GUILayout.Height(22))) PickLoad(-1);
+                GUILayout.Label(ld != null ? $"{ld.ShortName ?? ld.Name}   damage {ld.Damage:0}{(ld.ProjectileCount > 1 ? $" x{ld.ProjectileCount}" : "")}, pen {ld.PenetrationPower:0}, {ld.InitialSpeed:0} m/s" : "-", sSmall);
+                if (GUILayout.Button(">", GUILayout.Width(24), GUILayout.Height(22))) PickLoad(1);
+                GUILayout.EndHorizontal();
+            }
+            // 1.2.4: where the test round comes from, and how the dummies stand
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Shot from side {Plugin.ShotSide.Value:0}°", GUILayout.Width(132));
+            float ns = Mathf.Round(GUILayout.HorizontalSlider(Plugin.ShotSide.Value, -180f, 180f, GUILayout.Width(110), GUILayout.Height(20)) / 5f) * 5f;
+            if (Mathf.Abs(ns - Plugin.ShotSide.Value) > 0.1f) Set(Plugin.ShotSide, ns);
+            GUILayout.Label($"above {Plugin.ShotAbove.Value:0}°", GUILayout.Width(74));
+            float na = Mathf.Round(GUILayout.HorizontalSlider(Plugin.ShotAbove.Value, -40f, 75f, GUILayout.Width(90), GUILayout.Height(20)) / 5f) * 5f;
+            if (Mathf.Abs(na - Plugin.ShotAbove.Value) > 0.1f) Set(Plugin.ShotAbove, na);
+            GUILayout.Label($"{Plugin.ShotDist.Value:0.0} m", GUILayout.Width(44));
+            float nd = Mathf.Round(GUILayout.HorizontalSlider(Plugin.ShotDist.Value, 0.5f, 8f, GUILayout.Width(80), GUILayout.Height(20)) * 10f) / 10f;
+            if (Mathf.Abs(nd - Plugin.ShotDist.Value) > 0.01f) Set(Plugin.ShotDist, nd);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"Dummies turned {Plugin.RangeDummyTurn.Value:0}°", GUILayout.Width(132));
+            float nt2 = Mathf.Round(GUILayout.HorizontalSlider(Plugin.RangeDummyTurn.Value, -180f, 180f, GUILayout.Width(200), GUILayout.Height(20)) / 15f) * 15f;
+            if (Mathf.Abs(nt2 - Plugin.RangeDummyTurn.Value) > 0.1f) Set(Plugin.RangeDummyTurn, nt2);
+            if (GUILayout.Button("Face me", GUILayout.Height(20))) Set(Plugin.RangeDummyTurn, 0f);
+            GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
             freshDummy = GUILayout.Toggle(freshDummy, "Fresh dummy for every test");
             GUILayout.EndHorizontal();

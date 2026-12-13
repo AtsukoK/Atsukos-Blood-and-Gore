@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.3")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.4")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -48,6 +48,8 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> RangeWallDist;   // 1.2.2
         internal static ConfigEntry<string> RangeWallBehind;
         internal static ConfigEntry<KeyboardShortcut> RangeWallCloserKey, RangeWallFurtherKey;
+        internal static ConfigEntry<float> RangeDummyTurn, ShotSide, ShotAbove, ShotDist;   // 1.2.4
+        internal static ConfigEntry<KeyboardShortcut> RangeTurnLeftKey, RangeTurnRightKey;
         internal static ConfigEntry<bool> RoundVariety,SplashPools, OffViewTrickles, BehindWalls;
         internal static ConfigEntry<float> CorpseShadowFar, SmallGearFar, SmallGearSize;
         internal static ConfigEntry<bool> HideOccluded;
@@ -192,7 +194,13 @@ RangeWallDist = Config.Bind(Layout.S(W, "Test range wall behind the dummies (m)"
             RangeWallBehind = Config.Bind(Layout.S(W, "Test range wall behind which dummy"), "Test range wall behind which dummy", "Both dummies", new ConfigDescription("1.2.2: the movable wall goes across the whole range, or only behind one dummy (the other then has the far wall 6.6 m behind, to compare both at once). Live.", new AcceptableValueList<string>("Both dummies", "Left dummy only", "Right dummy only")));
             RangeWallCloserKey = Config.Bind(Layout.S(W, "Test range wall closer key"), "Test range wall closer key", new KeyboardShortcut(KeyCode.PageDown), "1.2.2: in the test range, the movable wall 25 cm closer to the dummies (down to none). None = off.");
             RangeWallFurtherKey = Config.Bind(Layout.S(W, "Test range wall further key"), "Test range wall further key", new KeyboardShortcut(KeyCode.PageUp), "1.2.2: in the test range, the movable wall 25 cm further from the dummies (up to 6 m). None = off.");
-                        RangeWorldMarks = Config.Bind(Layout.S(W, "Test range marks in the world"), "Test range marks in the world", false, "1.2.0: the coloured landing marks and flight paths of the hit designer are also drawn in the room itself (you see them while walking), not only in the window picture. Live.");
+            RangeDummyTurn = Config.Bind(Layout.S(W, "Test range dummy turn (degrees)"), "Test range dummy turn (degrees)", 0f, new ConfigDescription("1.2.4: how the dummies stand: 0 = facing you, 90 = their right side to you, 180 = their back to you. Live; also with the turn keys in the range.", new AcceptableValueRange<float>(-180f, 180f)));
+            RangeTurnLeftKey = Config.Bind(Layout.S(W, "Test range turn dummy left key"), "Test range turn dummy left key", new KeyboardShortcut(KeyCode.Home), "1.2.4: in the test range, turns the dummies 15 degrees one way. None = off.");
+            RangeTurnRightKey = Config.Bind(Layout.S(W, "Test range turn dummy right key"), "Test range turn dummy right key", new KeyboardShortcut(KeyCode.End), "1.2.4: in the test range, turns the dummies 15 degrees the other way. None = off.");
+            ShotSide = Config.Bind(Layout.S(W, "Test shot from the side (degrees)"), "Test shot from the side (degrees)", 0f, new ConfigDescription("1.2.4: where the hit designer's test rounds come from, round the dummy: 0 = from the front (your side of the range), 90 / -90 = from its sides, 180 = from behind. Your own shots come from wherever you stand.", new AcceptableValueRange<float>(-180f, 180f)));
+            ShotAbove = Config.Bind(Layout.S(W, "Test shot from above (degrees)"), "Test shot from above (degrees)", 0f, new ConfigDescription("1.2.4: the test rounds come down at this angle (0 = level, 45 = from high up, negative = from below).", new AcceptableValueRange<float>(-40f, 75f)));
+            ShotDist = Config.Bind(Layout.S(W, "Test shot distance (m)"), "Test shot distance (m)", 2.6f, new ConfigDescription("1.2.4: how far from the dummy the test rounds start (they start closer when a wall is in the way).", new AcceptableValueRange<float>(0.5f, 8f)));
+            RangeWorldMarks = Config.Bind(Layout.S(W, "Test range marks in the world"), "Test range marks in the world", false, "1.2.0: the coloured landing marks and flight paths of the hit designer are also drawn in the room itself (you see them while walking), not only in the window picture. Live.");
             KillDirOnly = Config.Bind(Layout.S(W, "Directional floor splats only from the killing blow"), "Directional floor splats only from the killing blow", false, "1.1.23 (tester: the floor round a hit is full of streaky splats; they were meant for kills and head blowouts): on = only blood from the shot that kills (and head blowouts) lands directional on the floor; every other hit leaves round splats and round drops there. Walls keep theirs. In Fika as a client the kill can be known up to a second late, so the floor blood of a hit may appear a little later. Works together with 'Directional splats on the floor'. Live.");
             RoundVariety = Config.Bind(Layout.S(W, "Varied turn and size for floor splats"), "Varied turn and size for floor splats", true, "0.14.41: round drop splats get any turn, floor impacts (heavy splats with spines) are turned up to 35 degrees off the way they flew, and both get a wider spread of sizes, so the floor round a body looks less repetitive. Off = old look.");
             FleshAmbient = Config.Bind(Layout.S(W, "Flesh wound ambient light"), "Flesh wound ambient light", 1f, new ConfigDescription("0.14.41: how much of the scene ambient light (light probes) a flesh wound on a body gets. The wound now covers the light under it, so the face or cloth below no longer shows through. 0 = a plain grey ambient instead of the scene light.", new AcceptableValueRange<float>(0f, 3f)));

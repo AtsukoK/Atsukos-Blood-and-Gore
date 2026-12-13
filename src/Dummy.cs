@@ -59,9 +59,14 @@ namespace Atsuko.BloodFlow
                 Vector3 st = TestRoom.StandOf(i);
                 if (p != null && AliveAt(i))
                 {
-                    // keep it standing on its spot, facing the shooter (-z)
+                    // keep it standing on its spot, facing the shooter (-z) turned by the setting. 1.2.4: the body itself is turned
+                    // too (the game turns the body only when the look is far off it, so new dummies stood any way)
                     if ((p.Position - st).sqrMagnitude > 0.35f * 0.35f) try { p.Teleport(st, false); } catch { }
-                    try { p.Rotation = new Vector2(180f, 0f); } catch { }
+                    float yaw = 180f + (Plugin.RangeDummyTurn != null ? Plugin.RangeDummyTurn.Value : 0f);
+                    var q = Quaternion.Euler(0f, yaw, 0f);
+                    try { p.Rotation = new Vector2(yaw, 0f); } catch { }
+                    try { p.MovementContext._myTransformRotation = q; } catch { }
+                    try { p.Transform.rotation = q; } catch { }
                 }
                 if (spawningA[i] && Time.unscaledTime - spawnStartedA[i] > 30f) { spawningA[i] = false; States[i] = "putting it up took too long (log)"; }
             }
@@ -236,31 +241,71 @@ namespace Atsuko.BloodFlow
             return null;
         }
 
-        // ---------------- rounds ----------------
-        static readonly Dictionary<string, string> ammoFor = new Dictionary<string, string>();
-        internal static readonly string[] Calibers = { "Caliber9x19PARA", "Caliber545x39", "Caliber762x39", "Caliber762x54R", "Caliber86x70", "Caliber12g" };
+        // ---------------- rounds (1.2.4: every caliber in the game, every load) ----------------
+        internal sealed class Round { public string Cal, Name; public List<AmmoTemplate> Loads = new List<AmmoTemplate>(); public int Default; }
+        internal static List<Round> Rounds = new List<Round>();
         static string explosiveTpl;
+        // the six rounds of 1.1.26 (the events' defaults point at these)
+        internal static readonly string[] Legacy = { "Caliber9x19PARA", "Caliber545x39", "Caliber762x39", "Caliber762x54R", "Caliber86x70", "Caliber12g" };
 
-        static string AmmoTpl(string caliber)
+        static readonly Dictionary<string, string> names = new Dictionary<string, string>
         {
-            if (ammoFor.TryGetValue(caliber, out var id)) return id;
-            id = null;
+            { "Caliber86x70", ".338 Lapua (8.6x70)" }, { "Caliber127x99", ".50 BMG (12.7x99)" }, { "Caliber127x33", ".50 AE" },
+            { "Caliber1143x23ACP", ".45 ACP" }, { "Caliber9x19PARA", "9x19" }, { "Caliber556x45NATO", "5.56x45" }, { "Caliber762x35", ".300 BLK (7.62x35)" },
+            { "Caliber366TKM", ".366 TKM" }, { "Caliber12g", "12 gauge" }, { "Caliber20g", "20 gauge" }, { "Caliber23x75", "23x75 (KS-23)" },
+            { "Caliber9x33R", ".357 Magnum" }, { "Caliber127x55", "12.7x55" }, { "Caliber68x51", "6.8x51" }, { "Caliber9x18PM", "9x18 PM" },
+            { "Caliber9x18PMM", "9x18 PM" }, { "Caliber762x25TT", "7.62x25 TT" }, { "Caliber9x21", "9x21" }, { "Caliber57x28", "5.7x28" }, { "Caliber46x30", "4.6x30" },
+            { "Caliber762x51", "7.62x51" }, { "Caliber762x54R", "7.62x54R" }, { "Caliber762x39", "7.62x39" }, { "Caliber545x39", "5.45x39" }, { "Caliber9x39", "9x39" },
+        };
+        internal static string Pretty(string cal)
+        {
+            if (cal == null) return "?";
+            if (names.TryGetValue(cal, out var n)) return n;
+            string c = cal.StartsWith("Caliber") ? cal.Substring(7) : cal;
+            var m = System.Text.RegularExpressions.Regex.Match(c, @"^(\d+)x(\d+)(.*)$");
+            if (m.Success)
+            {
+                string a = m.Groups[1].Value;
+                if (a.Length >= 2) a = a.Substring(0, a.Length == 4 ? 2 : 1) + "." + a.Substring(a.Length == 4 ? 2 : 1);
+                return a + "x" + m.Groups[2].Value + (m.Groups[3].Value.Length > 0 ? " " + m.Groups[3].Value : "");
+            }
+            return c;
+        }
+
+        internal static void LoadRounds()
+        {
+            if (Rounds.Count > 0) return;
             try
             {
-                var f = Singleton<ItemFactory>.Instance;
-                AmmoTemplate pick = null;
-                foreach (var kv in f.ItemTemplates)
+                var by = new Dictionary<string, Round>();
+                foreach (var kv in Singleton<ItemFactory>.Instance.ItemTemplates)
                 {
-                    if (!(kv.Value is AmmoTemplate a) || a.Caliber != caliber || a.HasGrenaderComponent) continue;
-                    if (caliber == "Caliber12g" && a.ProjectileCount < 2) continue;   // buckshot
-                    if (pick == null || a.Damage > pick.Damage) pick = a;
+                    if (!(kv.Value is AmmoTemplate a) || string.IsNullOrEmpty(a.Caliber) || a.HasGrenaderComponent || a.Damage <= 0f) continue;
+                    if (!by.TryGetValue(a.Caliber, out var r)) by[a.Caliber] = r = new Round { Cal = a.Caliber, Name = Pretty(a.Caliber) };
+                    r.Loads.Add(a);
                 }
-                id = pick?._id.ToString();
-                if (pick != null) Plugin.Log.LogInfo($"[Blood & Gore] hit designer round for {caliber}: {pick.Name} (damage {pick.Damage}, pen {pick.PenetrationPower}, {pick.InitialSpeed} m/s)");
+                foreach (var r in by.Values)
+                {
+                    r.Loads.Sort((x, y) => (y.Damage * Mathf.Max(1, y.ProjectileCount)).CompareTo(x.Damage * Mathf.Max(1, x.ProjectileCount)));
+                    // the default load: the hardest-hitting one (12 gauge: buckshot, as before)
+                    r.Default = 0;
+                    if (r.Cal == "Caliber12g") { int b = r.Loads.FindIndex(x => x.ProjectileCount >= 2); if (b >= 0) r.Default = b; }
+                    else { int b = r.Loads.FindIndex(x => x.ProjectileCount <= 1); if (b >= 0) r.Default = b; }
+                }
+                Rounds = by.Values.OrderBy(r => r.Loads[r.Default].Damage * Mathf.Max(1, r.Loads[r.Default].ProjectileCount)).ToList();
+                Plugin.Log.LogInfo($"[Blood & Gore] test range: {Rounds.Count} calibers, {Rounds.Sum(r => r.Loads.Count)} loads");
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] ammo list: " + e.Message); }
-            ammoFor[caliber] = id;
-            return id;
+        }
+
+        internal static int IndexOf(string cal) { LoadRounds(); return Mathf.Max(0, Rounds.FindIndex(r => r.Cal == cal)); }
+        internal static AmmoTemplate Load(int roundIx, int loadIx)
+        {
+            LoadRounds();
+            if (Rounds.Count == 0) return null;
+            var r = Rounds[Mathf.Clamp(roundIx, 0, Rounds.Count - 1)];
+            if (r.Loads.Count == 0) return null;
+            return r.Loads[loadIx < 0 ? r.Default : Mathf.Clamp(loadIx, 0, r.Loads.Count - 1)];
         }
 
         static Ammo MakeAmmo(string tpl)
@@ -271,13 +316,13 @@ namespace Atsuko.BloodFlow
         }
 
         // a real round from 'from' through 'to'; buckshot fires its pellets
-        internal static string Shoot(int caliberIx, Vector3 from, Vector3 to)
+        internal static string Shoot(int roundIx, int loadIx, Vector3 from, Vector3 to)
         {
             var gw = Singleton<GameWorld>.Instance;
             if (gw == null) return "no game world";
-            string cal = Calibers[Mathf.Clamp(caliberIx, 0, Calibers.Length - 1)];
-            var ammo = MakeAmmo(AmmoTpl(cal));
-            if (ammo == null) return "no round found for " + cal;
+            var tpl = Load(roundIx, loadIx);
+            var ammo = tpl != null ? MakeAmmo(tpl._id.ToString()) : null;
+            if (ammo == null) return "no round found";
             string who = gw.MainPlayer != null ? gw.MainPlayer.ProfileId : null;
             Vector3 dir = (to - from).normalized;
             try

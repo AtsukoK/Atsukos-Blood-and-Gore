@@ -28,7 +28,22 @@ namespace Atsuko.BloodFlow
         // 1.2.1: two spots (plain dummy left, lines dummy right); one dummy stands in the middle
         internal static Vector3 StandOf(int i) => D + new Vector3(Dummy.Count > 1 ? (i == 0 ? -1.3f : 1.3f) : 0f, 0.05f, 0f);
         internal static Vector3 Stand => StandOf(Dummy.Target);                     // where the dummy the tests go to stands
-        internal static Vector3 Muzzle => D + new Vector3(0f, 1.45f, -2.6f);        // where test rounds come from
+        internal static Vector3 Muzzle => MuzzleFor(Stand + new Vector3(0f, 1.4f, 0f));   // where test rounds come from
+
+        // 1.2.4: the test round's start for an aim point, from the shot angle settings; stops short of a wall / the floor in the way
+        internal static int RoomMask;
+        internal static Vector3 MuzzleFor(Vector3 aim)
+        {
+            float side = Plugin.ShotSide != null ? Plugin.ShotSide.Value : 0f, up = Plugin.ShotAbove != null ? Plugin.ShotAbove.Value : 0f;
+            float dist = Plugin.ShotDist != null ? Plugin.ShotDist.Value : 2.6f;
+            Vector3 dir = Quaternion.Euler(up, side, 0f) * Vector3.back;   // from the aim point towards the shooter
+            if (RoomMask != 0 && Physics.Raycast(aim, dir, out var h, dist, RoomMask, QueryTriggerInteraction.Ignore))
+                return h.point - dir * 0.12f;
+            return aim + dir * dist;
+        }
+
+        // the test shot drawn in the picture (from where it starts, through the aim point)
+        internal static bool HasShot; internal static Vector3 ShotA, ShotB;
         internal static bool Built => root != null;
         internal static bool Live;                         // the window is open: draw, record
         internal static bool Recording => root != null && (Live || Range.Active);
@@ -85,11 +100,37 @@ namespace Atsuko.BloodFlow
             root = new GameObject("Blood & Gore test room");
             root.transform.position = O;
             int ballistic = PickLayer(), walk = LayerMask.NameToLayer("LowPolyCollider");
+            RoomMask = (1 << ballistic) | (walk >= 0 ? 1 << walk : 0);
+            // 1.2.4: bodies fell through the floor: a ragdoll is on the Deadbody layer; when that layer ignores both our layers the room
+            // gets a third set of colliders on a layer it does hit
+            extraLayer = -1;
+            int dead = LayerMask.NameToLayer("Deadbody");
+            string ragNote = "no Deadbody layer";
+            if (dead >= 0)
+            {
+                bool hb = !Physics.GetIgnoreLayerCollision(dead, ballistic), hw = walk >= 0 && !Physics.GetIgnoreLayerCollision(dead, walk);
+                if (!hb && !hw)
+                {
+                    foreach (var nm in new[] { "Terrain", "Default", "HighPolyCollider", "LowPolyCollider", "TransparentCollider" })
+                    { int l = LayerMask.NameToLayer(nm); if (l >= 0 && l != dead && !Physics.GetIgnoreLayerCollision(dead, l)) { extraLayer = l; break; } }
+                    if (extraLayer < 0)
+                        for (int l = 0; l < 32; l++)
+                        {
+                            string ln = LayerMask.LayerToName(l);
+                            if (l == dead || string.IsNullOrEmpty(ln) || ln.Contains("Player") || ln.Contains("Trigger") || Physics.GetIgnoreLayerCollision(dead, l)) continue;
+                            extraLayer = l; break;
+                        }
+                }
+                var hits = new List<string>();
+                for (int l = 0; l < 32; l++) { string ln = LayerMask.LayerToName(l); if (!string.IsNullOrEmpty(ln) && !Physics.GetIgnoreLayerCollision(dead, l)) hits.Add(ln); }
+                ragNote = $"Deadbody hits the bullet layer {hb}, the walk layer {hw}, extra layer {(extraLayer >= 0 ? LayerMask.LayerToName(extraLayer) : "none")}; Deadbody collides with: {string.Join(", ", hits)}";
+            }
+            Plugin.Log.LogInfo("[Blood & Gore] test room bodies: " + ragNote);
             var floorMat = MakeMat(new Color(0.55f, 0.55f, 0.53f));
             var wallMat = MakeMat(new Color(0.68f, 0.67f, 0.64f));
             // 1.2.0: a walkable range (the player arrives at z -4.6, the dummy stands at z 3): 7 m wide, 13 m long, 3.6 m high
             // 1.2.2: 4 m longer behind the dummies (far wall 6.6 m behind them) for the movable wall
-            Box3("floor", new Vector3(0f, -0.1f, 1.05f), new Vector3(7.4f, 0.2f, 17.3f), floorMat, ballistic, walk);
+            Box3("floor", new Vector3(0f, -0.5f, 1.05f), new Vector3(7.4f, 1.0f, 17.3f), floorMat, ballistic, walk);   // 1.2.4: 1 m thick
             Box3("ceiling", new Vector3(0f, 3.7f, 1.05f), new Vector3(7.4f, 0.2f, 17.3f), wallMat, ballistic, walk);
             Box3("back wall", new Vector3(0f, 1.8f, 9.6f), new Vector3(7.4f, 3.8f, 0.2f), wallMat, ballistic, walk);
             Box3("front wall", new Vector3(0f, 1.8f, -7.5f), new Vector3(7.4f, 3.8f, 0.2f), wallMat, ballistic, walk);
@@ -176,11 +217,20 @@ namespace Atsuko.BloodFlow
                 w.layer = walkLayer;
                 walkGo = w;
             }
+            if (extraLayer >= 0 && extraLayer != layer && extraLayer != walkLayer)
+            {
+                var x = new GameObject(name + " (bodies)");
+                x.transform.SetParent(walkGo != null ? walkGo.transform : go.transform, false);   // moves with it (the movable wall)
+                x.transform.localPosition = Vector3.zero; x.transform.localRotation = Quaternion.identity; x.transform.localScale = Vector3.one;
+                x.AddComponent<BoxCollider>();
+                x.layer = extraLayer;
+            }
             return go;
         }
 
         // ---------------- 1.2.2: the movable wall ----------------
         static GameObject movVis, movWalk;
+        static int extraLayer = -1;
         static string wallKey = "";
         internal static float WallDist => Plugin.RangeWallDist != null ? Plugin.RangeWallDist.Value : 0f;
 
@@ -373,12 +423,13 @@ namespace Atsuko.BloodFlow
             if (mode != lastMode || worldAll != lastWorldAll) { lastMode = mode; lastWorldAll = worldAll; dirty = true; }
             if (dirty) { BuildDots(); BuildPaths(worldAll); dirty = false; }
             int h = Rings.Count; foreach (var r in Rings) h = h * 31 + r.r.GetHashCode() + r.c.GetHashCode();
+            if (HasShot) h = h * 31 + ShotA.GetHashCode() * 7 + ShotB.GetHashCode();
             if (h != ringsHash) { BuildRings(); ringsHash = h; }
             var big = new Bounds(O, Vector3.one * 100f);
             if (ShowMarks && Marks.Count > 0 && (Live || worldAll)) { dotMesh.bounds = big; Graphics.DrawMesh(dotMesh, Matrix4x4.identity, lineMat, 0, worldAll ? null : Cam); }
             if (Live && ShowPaths && pathN > 0) { pathMesh.bounds = big; Graphics.DrawMesh(pathMesh, Matrix4x4.identity, lineMat, 0, Cam); }
             if (Range.Active && worldN > 0) { worldMesh.bounds = big; Graphics.DrawMesh(worldMesh, Matrix4x4.identity, lineMat, 0, null); }
-            if (Live && ShowRings && Rings.Count > 0) { ringMesh.bounds = big; Graphics.DrawMesh(ringMesh, Matrix4x4.identity, lineMat, 0, Cam); }
+            if (Live && (ShowRings && Rings.Count > 0 || HasShot)) { ringMesh.bounds = big; Graphics.DrawMesh(ringMesh, Matrix4x4.identity, lineMat, 0, Cam); }
         }
 
         static void BuildDots()
@@ -443,6 +494,15 @@ namespace Atsuko.BloodFlow
                     if (k % 2 == 1) { idx.Add(v.Count); v.Add(prev); c.Add(r.col); idx.Add(v.Count); v.Add(q); c.Add(r.col); }
                     prev = q;
                 }
+            }
+            if (HasShot)
+            {
+                // the test shot: dashed from its start, solid through the aim point and 1 m on
+                var sc = new Color(1f, 1f, 0.55f, 0.95f);
+                Vector3 d = (ShotB - ShotA); float len = d.magnitude; if (len > 0.01f) d /= len;
+                for (float t = 0f; t < len; t += 0.16f) { idx.Add(v.Count); v.Add(ShotA + d * t); c.Add(sc); idx.Add(v.Count); v.Add(ShotA + d * Mathf.Min(len, t + 0.08f)); c.Add(sc); }
+                idx.Add(v.Count); v.Add(ShotB); c.Add(sc); idx.Add(v.Count); v.Add(ShotB + d * 1f); c.Add(sc);
+                idx.Add(v.Count); v.Add(ShotA - Vector3.up * 0.05f); c.Add(sc); idx.Add(v.Count); v.Add(ShotA + Vector3.up * 0.05f); c.Add(sc);
             }
             ringMesh.Clear(); ringMesh.SetVertices(v); ringMesh.SetColors(c); ringMesh.SetIndices(idx.ToArray(), MeshTopology.Lines, 0);
         }
