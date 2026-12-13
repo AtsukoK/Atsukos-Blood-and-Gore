@@ -66,7 +66,7 @@ namespace Atsuko.BloodFlow
         }
 
         // normal distance or the scope's
-        internal static bool Allowed(Vector3 p, Vector3 cam, float max2) => (p - cam).sqrMagnitude < max2 || Far(p);
+        internal static bool Allowed(Vector3 p, Vector3 cam, float max2) => (p - cam).sqrMagnitude < max2 || Far(p) || TestRoom.In(p);   // 1.1.25 + the test room
 
         static void Keep(Vector3 p, float now)
         {

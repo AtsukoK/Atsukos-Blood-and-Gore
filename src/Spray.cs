@@ -1837,7 +1837,7 @@ namespace Atsuko.BloodFlow
         static Vector3 camNow;
         static readonly System.Diagnostics.Stopwatch sprayWatch = new System.Diagnostics.Stopwatch();
         internal static int Spread;   // 1.0.52: frames where flights / landings were left for the next frame by the time budget
-        static bool LightFarAt(Vector3 p) => Plugin.LightMode.Value && (p - camNow).sqrMagnitude > Plugin.LightFar.Value * Plugin.LightFar.Value;
+        static bool LightFarAt(Vector3 p) => Plugin.LightMode.Value && (p - camNow).sqrMagnitude > Plugin.LightFar.Value * Plugin.LightFar.Value && !TestRoom.In(p);
 
         internal static void Tick(Vector3 cam)
         {

@@ -87,7 +87,7 @@ namespace Atsuko.BloodFlow
                 var c = list[i];
                 float k = (now - c.T0) / c.Life;
                 if (k >= 1f) { list.RemoveAt(i); continue; }
-                if (k < 0f || (c.P - cam).sqrMagnitude > 40f * 40f) continue;
+                if (k < 0f || ((c.P - cam).sqrMagnitude > 40f * 40f && !TestRoom.In(c.P))) continue;
                 var inf = new Vector4(k, c.Seed, c.Pts, c.Ripple ? 1f : 0f);
                 int b = vs.Count;
                 if (c.Ripple)

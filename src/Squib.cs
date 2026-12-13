@@ -95,7 +95,7 @@ namespace Atsuko.BloodFlow
                 Vector3 pos = s.P + s.V * ((1f - Mathf.Exp(-5f * sec)) / 5f) + 0.25f * Physics.gravity * sec * sec;
                 float e = 1f - (1f - t) * (1f - t) * (1f - t);
                 float half = s.Size * Mathf.Lerp(s.Grow, 1f, Mathf.Min(1f, e * 1.4f));
-                Vector3 view = pos - cam; float dist = view.magnitude;
+                Vector3 view = pos - TestRoom.Eye(pos, cam); float dist = view.magnitude;
                 if (dist < 0.05f || dist > 60f) continue;
                 view /= dist;
                 Vector3 r, u;

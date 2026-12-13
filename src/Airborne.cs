@@ -89,7 +89,7 @@ namespace Atsuko.BloodFlow
                     v = d.V0 * e + 0.4f * g * t;
                 }
                 else { p = d.P0 + d.V0 * t + 0.5f * g * t * t; v = d.V0 + g * t; }
-                if ((p - cam).sqrMagnitude > 45f * 45f) continue;
+                if ((p - cam).sqrMagnitude > 45f * 45f && !TestRoom.In(p)) continue;
                 float w = d.W * sz, sp = v.magnitude;
                 float len = d.S > 0f ? Mathf.Min(w + sp * d.S, w * 40f) : Mathf.Min(w + sp * 0.004f, w * 6f);   // stretched by its speed (a gush's drops: long)
                 var r = sp > 0.01f ? Quaternion.LookRotation(v / sp) : Quaternion.identity;

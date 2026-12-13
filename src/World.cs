@@ -82,6 +82,33 @@ namespace Atsuko.BloodFlow
 
         internal static bool Ready => R != null && Stains != null;
         internal static int NewId() => ids++;
+        // 1.1.25 test room: every decal mesh the game draws (ours + its own), for a camera the game does not draw decals into
+        internal static IEnumerable<KeyValuePair<Material, DeferredDecalRenderer.ManagedMesh>> AllMeshes() => meshes ?? (IEnumerable<KeyValuePair<Material, DeferredDecalRenderer.ManagedMesh>>)new Dictionary<Material, DeferredDecalRenderer.ManagedMesh>();
+        // 1.1.25 test room: every decal of ours inside the box drawn as nothing and its slot given back (the room's Clear)
+        internal static int ClearIn(Bounds b)
+        {
+            int n = 0;
+            foreach (var k in all)
+                for (int c = 0; c < k.Meshes.Length; c++)
+                {
+                    var m = k.Meshes[c];
+                    if (m == null || m.Vertices == null) continue;
+                    bool any = false;
+                    for (int i = 0; i < k.ChunkSize; i++)
+                    {
+                        int s = c * k.ChunkSize + i, v0 = i * 24;
+                        if (s >= k.Cap || v0 + 24 > m.Vertices.Length) break;
+                        var p = m.Vertices[v0];
+                        if (p == Vector3.zero || !b.Contains(p)) continue;
+                        for (int j = 1; j < 24; j++) m.Vertices[v0 + j] = p;
+                        if (k.Owner[s] != 0) { k.Owner[s] = 0; k.Live--; }
+                        if (k.MH != null && s < k.MH.Length) k.MH[s] = 0f;
+                        any = true; n++;
+                    }
+                    if (any) { k.ChunkDirty[c] = true; k.Dirty = true; k.NextUpload = 0f; }
+                }
+            return n;
+        }
 
         internal static bool Init(Effects fx)
         {

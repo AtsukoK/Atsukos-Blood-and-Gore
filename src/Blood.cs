@@ -60,6 +60,7 @@ namespace Atsuko.BloodFlow
 
         static void Reset()
         {
+            TestRoom.Reset();   // 1.1.25
             World.Clear();
             BodyPaint.Clear();
             Bodies.Reset();
@@ -118,6 +119,7 @@ namespace Atsuko.BloodFlow
             Part(8); try { Crown.Draw(cam); } catch (Exception ex) { Fault("landing splashes", ex); }
             Part(9); try { BodyPaint.Pump(); } catch (Exception ex) { Fault("body paint", ex); }
             Part(10); try { World.Flush(); } catch (Exception ex) { Fault("world upload", ex); }
+            try { TestRoom.Tick(); } catch (Exception ex) { Fault("test room", ex); }   // 1.1.25
             Part(-1);
             sw.Stop();
             double ms = sw.Elapsed.TotalMilliseconds;

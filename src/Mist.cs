@@ -91,7 +91,7 @@ namespace Atsuko.BloodFlow
                 // thrown out, stops within half a second (air drag on a fine mist), then drifts slowly up (0.14.4)
                 Vector3 pos = m.P + m.V * ((1f - Mathf.Exp(-6f * sec)) / 6f) + Vector3.up * 0.035f * sec;
                 float half = Mathf.Lerp(m.S0, m.S1, 1f - Mathf.Pow(1f - Mathf.Min(1f, t * 1.6f), 2.2f));
-                Vector3 view = pos - cam; float dist = view.magnitude;
+                Vector3 view = pos - TestRoom.Eye(pos, cam); float dist = view.magnitude;
                 if (dist < 0.1f || dist > 70f) continue;
                 view /= dist;
                 Vector3 r, u;
