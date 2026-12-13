@@ -288,6 +288,9 @@ namespace Atsuko.BloodFlow
                 var go = UnityEngine.Object.Instantiate(hb.gameObject, hb.transform.parent);
                 go.name = "Blood & Gore test range button";
                 go.transform.SetSiblingIndex(hb.transform.GetSiblingIndex() + 1);
+                // 1.2.5: not in the menu's layout (it lay on top of HIDEOUT): placed left of it by Mirror every frame
+                var le = go.GetComponent<UnityEngine.UI.LayoutElement>() ?? go.AddComponent<UnityEngine.UI.LayoutElement>();
+                le.ignoreLayout = true;
                 var b = go.GetComponent<DefaultUIButton>();
                 int fs = 0;
                 try
@@ -312,6 +315,16 @@ namespace Atsuko.BloodFlow
         {
             internal GameObject Target;
             void OnEnable() { if (Target != null) Target.SetActive(Plugin.RangeMenuButton.Value); }
+            void LateUpdate()
+            {
+                if (Target == null || !Target.activeSelf) return;
+                var hr = transform as RectTransform; var tr = Target.transform as RectTransform;
+                if (hr == null || tr == null) return;
+                tr.anchorMin = hr.anchorMin; tr.anchorMax = hr.anchorMax; tr.pivot = hr.pivot;
+                tr.sizeDelta = hr.sizeDelta; tr.localScale = hr.localScale;
+                float w = hr.rect.width > 1f ? hr.rect.width : 200f;
+                tr.anchoredPosition = hr.anchoredPosition - new Vector2(w + 14f, 0f);
+            }
             void OnDisable() { if (Target != null) Target.SetActive(false); }
         }
     }
