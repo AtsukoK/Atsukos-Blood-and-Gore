@@ -90,6 +90,14 @@ namespace Atsuko.BloodFlow
             {
                 try { rbs = deadRbs[i] = p.GetComponentsInChildren<Rigidbody>(true); } catch { rbs = deadRbs[i] = new Rigidbody[0]; }
             }
+            // 1.2.9: no tunnelling: continuous collision checks on the dummy's ragdoll and no part faster than 9 m/s (a killing hit
+            // threw parts fast enough to pass the floor between two physics steps)
+            foreach (var rb in rbs)
+            {
+                if (rb == null) continue;
+                if (!deadLogged[i]) { try { rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative; } catch { } }
+                if (!rb.isKinematic && rb.velocity.sqrMagnitude > 81f) rb.velocity = rb.velocity.normalized * 9f;
+            }
             if (!deadLogged[i])
             {
                 deadLogged[i] = true;

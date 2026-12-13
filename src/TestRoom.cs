@@ -130,12 +130,14 @@ namespace Atsuko.BloodFlow
             var wallMat = MakeMat(new Color(0.68f, 0.67f, 0.64f));
             // 1.2.0: a walkable range (the player arrives at z -4.6, the dummy stands at z 3): 7 m wide, 13 m long, 3.6 m high
             // 1.2.2: 4 m longer behind the dummies (far wall 6.6 m behind them) for the movable wall
-            Box3("floor", new Vector3(0f, -0.5f, 1.05f), new Vector3(7.4f, 1.0f, 17.3f), floorMat, ballistic, walk);   // 1.2.4: 1 m thick
-            Box3("ceiling", new Vector3(0f, 3.7f, 1.05f), new Vector3(7.4f, 0.2f, 17.3f), wallMat, ballistic, walk);
-            Box3("back wall", new Vector3(0f, 1.8f, 9.6f), new Vector3(7.4f, 3.8f, 0.2f), wallMat, ballistic, walk);
-            Box3("front wall", new Vector3(0f, 1.8f, -7.5f), new Vector3(7.4f, 3.8f, 0.2f), wallMat, ballistic, walk);
-            Box3("left wall", new Vector3(-3.6f, 1.8f, 1.05f), new Vector3(0.2f, 3.8f, 17.3f), wallMat, ballistic, walk);
-            Box3("right wall", new Vector3(3.6f, 1.8f, 1.05f), new Vector3(0.2f, 3.8f, 17.3f), wallMat, ballistic, walk);
+            // 1.2.9: every side grown outward (same inner faces): a ragdoll thrown by a killing hit went through the 1 m floor / 0.2 m walls
+            // in one physics step (user video: bounce, then through the floor to the wall)
+            Box3("floor", new Vector3(0f, -3f, 1.05f), new Vector3(13.2f, 6f, 23.1f), floorMat, ballistic, walk);
+            Box3("ceiling", new Vector3(0f, 6.6f, 1.05f), new Vector3(13.2f, 6f, 23.1f), wallMat, ballistic, walk);
+            Box3("back wall", new Vector3(0f, 1.8f, 12.5f), new Vector3(13.2f, 3.8f, 6f), wallMat, ballistic, walk);
+            Box3("front wall", new Vector3(0f, 1.8f, -10.4f), new Vector3(13.2f, 3.8f, 6f), wallMat, ballistic, walk);
+            Box3("left wall", new Vector3(-6.5f, 1.8f, 1.05f), new Vector3(6f, 3.8f, 23.1f), wallMat, ballistic, walk);
+            Box3("right wall", new Vector3(6.5f, 1.8f, 1.05f), new Vector3(6f, 3.8f, 23.1f), wallMat, ballistic, walk);
             // the movable wall behind the dummies (TestRoom.PlaceWall: distance and which dummy from the settings)
             movVis = Box3("movable wall", Vector3.zero, Vector3.one, MakeMat(new Color(0.62f, 0.64f, 0.66f)), ballistic, walk, out movWalk);
             wallKey = "";
