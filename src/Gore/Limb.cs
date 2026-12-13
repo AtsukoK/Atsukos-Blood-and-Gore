@@ -210,8 +210,9 @@ namespace Atsuko.Gore
             // a plain hole: skin and cloth only (no red cup), the meat inside shows; an exit the same
             if (full) return true;
             float r = Plugin.ShotHole.Value * strength;
-            if (!Cutter.HoleNear(b, at, 1.2f) && !NearGash(ins, at, 0.03f)) Cutter.Hole(p, at, n, hitBone, r, false, 0.014f, 0.1f, true, false);
-            if (exits && !Cutter.HoleNear(b, ep, 1.2f) && !NearGash(ins, ep, 0.03f)) Cutter.Hole(p, ep, en, hitBone, r * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, strength)), false, 0.014f, 0.1f, true, false);
+            // 1.1.9: beside a hole: torn longer toward the hit (Cutter.PlainHole)
+            if (!NearGash(ins, at, 0.03f)) Cutter.PlainHole(p, b, at, n, hitBone, r, true);
+            if (exits && !NearGash(ins, ep, 0.03f)) Cutter.PlainHole(p, b, ep, en, hitBone, r * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, strength)), true);
             return true;
         }
 

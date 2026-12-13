@@ -44,7 +44,9 @@ namespace Atsuko.Gore
         internal static ConfigEntry<bool> KeepCutData;
         internal static ConfigEntry<float> GearReach;
         internal static ConfigEntry<bool> FromShots, Dismember, SolidHead, HoleRim, InsidePaint, InsidesWhole, MoreGuts, RibMeat, CleanCuts, HeadFull, SyncGore, HelmetShootOff, HalfOn, HalfRagdoll, UpperOn, DeadBlasts, LimbInsides, LimbGashes, BlastOpens, BlastGibs, HeadPop, CutThrough;
-        internal static ConfigEntry<int> LimbGashMax, ChestOpenings;
+        internal static ConfigEntry<int> LimbGashMax, ChestOpenings, LobeMax, HoleExtMax;
+        internal static ConfigEntry<bool> WoundLobes;
+        internal static ConfigEntry<float> LobeEdge;
         internal static ConfigEntry<bool> HeadThrough;
         internal static ConfigEntry<float> HeadThroughChance, ThroughSize;
         internal static ConfigEntry<int> HeadFlaps, HeadSpurts, MaxHoles, MaxGibs, TorsoHits, RibHits, LimbHits;
@@ -212,6 +214,11 @@ namespace Atsuko.Gore
             MaxHoles = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Holes per body"), "Holes per body", 40, new ConfigDescription("After this many, hits make no new holes on that body. 1.0.73: up to 120 (holes cost little frame time once made).", new AcceptableValueRange<int>(2, 120)));
             LimbGashMax = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Gashes per limb"), "Gashes per limb", 6, new ConfigDescription("1.0.73: open gashes (muscle to the bone) one arm or leg piece can have; later hits on it make holes only. At most 32 (1.0.75; the muscle shader shows 32 per limb piece).", new AcceptableValueRange<int>(1, 32)));
             ChestOpenings = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Chest openings per body"), "Chest openings per body", 16, new ConfigDescription("1.0.75: open chest wounds (ribs and organs showing) one body can have; later chest hits widen the nearest one or make holes only. At most 32 (the shader limit, was 8).", new AcceptableValueRange<int>(1, 32)));
+            // 1.1.9 (user: shots close together only made one hole bigger): wounds reach toward each hit instead of only widening round their centre
+            WoundLobes = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Wounds reach toward hits"), "Wounds reach toward hits", true, "1.1.9: a hit near the edge of an opening (chest / belly, head) adds a lobe there: a smaller opening overlapping it, so the wound tears toward where you shoot (ragged, not a growing circle). Once a wound has its lobes, a hit outside it starts a new wound on that spot (up to the openings per body). Plain holes get extensions the same way. Off: openings only widen round their centre (1.1.8).");
+            LobeEdge = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Wound reach: off-centre share"), "Wound reach: off-centre share", 0.5f, new ConfigDescription("1.1.9: how far from a wound's middle (share of its radius) a hit must land to make a lobe there; nearer the middle it widens and deepens the wound as before.", new AcceptableValueRange<float>(0.1f, 1.2f)));
+            LobeMax = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Wound reach: lobes per wound"), "Wound reach: lobes per wound", 3, new ConfigDescription("1.1.9: lobes one chest / belly or head opening can grow; past it the next hit beside it starts a new wound.", new AcceptableValueRange<int>(1, 8)));
+            HoleExtMax = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Plain holes: extensions per hole"), "Plain holes: extensions per hole", 2, new ConfigDescription("1.1.9: a hit beside a bullet hole (that made no new hole before) tears it longer this many times; then the next hit there makes a new hole, which can be torn longer again. 0 = as before. Each extension is one more cut (a little frame time).", new AcceptableValueRange<int>(0, 6)));
             const string Gi = "Gore 4. Gibs";
             MaxGibs = Config.Bind(Atsuko.BloodFlow.Layout.S(Gi, "Pieces at most"), "Pieces at most", 150, new ConfigDescription("Flying / lying skull pieces, brain and meat chunks at once; the oldest go first.", new AcceptableValueRange<int>(10, 200)));
             GibLife = Config.Bind(Atsuko.BloodFlow.Layout.S(Gi, "Pieces last (s)"), "Pieces last (s)", 180f, new ConfigDescription("", new AcceptableValueRange<float>(10f, 900f)));

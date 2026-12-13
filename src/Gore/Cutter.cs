@@ -24,6 +24,7 @@ namespace Atsuko.Gore
         public readonly Dictionary<Transform, Limb.Ins> Limbs = new Dictionary<Transform, Limb.Ins>();   // 1.0.30: meat + bone inside hit limbs
         // holes so far: bone + local point + radius (a new hit inside one makes no new hole)
         public readonly List<(Transform bone, Vector3 local, float r)> Holes = new List<(Transform, Vector3, float)>();
+        public readonly Dictionary<int, int> HoleRoot = new Dictionary<int, int>(), HoleExt = new Dictionary<int, int>();   // 1.1.9: extensions
         // 1.0.29: the plain holes' flesh bowls, so an opening made over / beside them takes them away (red impact holes on the cut, user)
         public readonly List<(GameObject go, float r)> Bowls = new List<(GameObject, float)>();
         public float NextGore;
@@ -1141,6 +1142,43 @@ namespace Atsuko.Gore
                 b.Made.Remove(go); UnityEngine.Object.Destroy(go); b.Bowls.RemoveAt(i); n++;
             }
             return n;
+        }
+
+        // 1.1.9: a plain bullet hole, or (a hit beside one, which made nothing before) the hole torn longer toward it: a smaller hole
+        // overlapping its edge, "Plain holes: extensions per hole" times; after that a hit past its edge makes a new hole on that spot
+        // (which can be torn longer again). limb = the limbs' kind of plain hole. True when something was cut.
+        internal static bool PlainHole(Player p, GoreBody b, Vector3 at, Vector3 n, Transform bone, float r, bool limb)
+        {
+            Vector3 Cut(Vector3 x, float rr) => limb ? Hole(p, x, n, bone, rr, false, 0.014f, 0.1f, true, false) : Hole(p, x, n, bone, rr);
+            int i = -1; float best = float.MaxValue;
+            for (int k = 0; k < b.Holes.Count; k++)
+            {
+                var h0 = b.Holes[k];
+                if (h0.bone == null) continue;
+                float d = (h0.bone.TransformPoint(h0.local) - at).sqrMagnitude, lim = h0.r * 1.2f;
+                if (d < lim * lim && d < best) { best = d; i = k; }
+            }
+            if (i < 0) { Cut(at, r); return true; }
+            if (!Plugin.WoundLobes.Value || Plugin.HoleExtMax.Value <= 0) return false;
+            var h = b.Holes[i];
+            Vector3 c = h.bone.TransformPoint(h.local), nn = n.sqrMagnitude > 1e-6f ? n.normalized : Vector3.up;
+            Vector3 v = at - c; v -= nn * Vector3.Dot(v, nn);
+            float off = v.magnitude;
+            if (off <= Plugin.LobeEdge.Value * h.r || off < 0.003f) return false;   // in the hole itself: nothing, as before
+            int root = b.HoleRoot.TryGetValue(i, out var rt) ? rt : i;
+            int used = b.HoleExt.TryGetValue(root, out var u) ? u : 0;
+            int idx = b.Holes.Count;
+            if (used < Plugin.HoleExtMax.Value)
+            {
+                float er = Mathf.Clamp(r, h.r * 0.55f, h.r * 0.85f);
+                Vector3 ec = c + v / off * Mathf.Min(off, h.r * 0.9f + er * 0.3f);
+                Cut(ec, er);
+                if (b.Holes.Count > idx) { b.HoleRoot[idx] = root; b.HoleExt[root] = used + 1; }
+                Plugin.Detail($"[Gore] hole torn longer ({used + 1}/{Plugin.HoleExtMax.Value}) on {p.Profile?.Nickname}: r {er:0.000} beside r {h.r:0.000}");
+                return true;
+            }
+            if (off > h.r * 0.8f) { Cut(at, r); Plugin.Detail($"[Gore] hole used up its extensions on {p.Profile?.Nickname}: a new hole beside it"); return true; }
+            return false;
         }
 
         internal static bool HoleNear(GoreBody b, Vector3 at, float share)

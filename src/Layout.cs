@@ -61,6 +61,7 @@ namespace Atsuko.BloodFlow
                 "Painted torn edge round openings (cut mode)", "Torn edge width", "Opening blood run length", "Meat round the ribcage (cut mode)",
                 "Fuller insides (cut mode)", "First opening size (m)", "Paint then cut: opens at depth", "Paint then cut: limbs open at depth", "Paint then cut: limb paint counted within (m)", "Paint then cut: paint stops at",
                 "Paint then cut: big rounds cut at once from", "Big rounds cut living targets at once", "Chest openings per body",
+                "Wounds reach toward hits", "Wound reach: off-centre share", "Wound reach: lobes per wound", "Plain holes: extensions per hole",
                 "Insides of holes drawn up to (m)", "Cut through bulky gear", "Bulky gear reach (m)");
             Put("14. Gore: head", "Head opens from (strength)", "Head opening size (m)", "Head: whole head can explode",
                 "Head: whole head explodes from round power", "Head: whole head explode throws the skull and brain models",

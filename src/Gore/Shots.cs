@@ -521,8 +521,9 @@ namespace Atsuko.Gore
             if (ptc) return;   // 1.0.31: paint then cut: small hits are Blood Flow's painted wounds, no plain holes
             float r = Plugin.ShotHole.Value * d.Strength;
             // 1.0.29 (user: red impact holes on the cuts): no plain hole within 6 cm of a torso opening
-            if (!Cutter.HoleNear(b, at, 1.2f) && !Torso.NearPit(b, at, 0.06f)) { Cutter.Hole(d.P, at, n, d.Bone, r); made++; }
-            if (exits && !Cutter.HoleNear(b, ep, 1.2f) && !Torso.NearPit(b, ep, 0.06f)) { Cutter.Hole(d.P, ep, en, d.Bone, r * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, d.Strength))); made++; }   // big rounds: big exits
+            // 1.1.9: beside a hole: torn longer toward the hit (Cutter.PlainHole)
+            if (!Torso.NearPit(b, at, 0.06f) && Cutter.PlainHole(d.P, b, at, n, d.Bone, r, false)) made++;
+            if (exits && !Torso.NearPit(b, ep, 0.06f) && Cutter.PlainHole(d.P, b, ep, en, d.Bone, r * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, d.Strength)), false)) made++;   // big rounds: big exits
         }
     }
 }

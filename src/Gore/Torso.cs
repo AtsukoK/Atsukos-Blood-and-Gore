@@ -32,7 +32,16 @@ namespace Atsuko.Gore
             public int Grows;   // 1.0.37b: hits that grew it (real pieces come out every "Pieces out every" of them)
             public int Hits;   // 1.0.11: hits taken since it opened (it only starts growing after "Wound grows after" of them)
             public Vector3 EndW => CentreW + Bone.TransformDirection(Dir).normalized * Depth;
+            public readonly List<Lobe> Lobes = new List<Lobe>();   // 1.1.9: where it reached toward off-centre hits
         }
+
+        // 1.1.9: a smaller opening overlapping a wound, made by a hit near its edge (the wound tears toward the hits)
+        internal sealed class Lobe
+        {
+            public Vector3 Centre; public float R, SkinR, Depth; public GameObject Lip;   // Centre on the skin, in the wound's bone space
+        }
+
+        static int Tunnels(Open o) { int n = 0; foreach (var t in o.Pits) n += 1 + t.Lobes.Count; return n; }
 
         static readonly string[] spine = { "Pelvis", "Spine1", "Spine2", "Spine3" };
 
@@ -223,12 +232,30 @@ namespace Atsuko.Gore
                 float d = (a0 + dd * k - at).sqrMagnitude, lim = Mathf.Max(c.R, c.SkinR) + 0.08f;   // 1.0.20: along its line
                 if (d < lim * lim && d < td) { td = d; t = c; }
             }
+            // 1.1.9: also on its lobes
+            foreach (var c in o.Pits)
+            {
+                if (c.Bone == null) continue;
+                Vector3 dd = InW(c).normalized;
+                foreach (var l in c.Lobes)
+                {
+                    Vector3 a0 = c.Bone.TransformPoint(l.Centre);
+                    float k = Mathf.Clamp(Vector3.Dot(at - a0, dd), -0.03f, Mathf.Max(l.Depth, 0.15f));
+                    float d = (a0 + dd * k - at).sqrMagnitude, lim = Mathf.Max(l.R, l.SkinR) + 0.04f;
+                    if (d < lim * lim && d < td) { td = d; t = c; }
+                }
+            }
             if (t == null)
             {
                 if (o.Pits.Count >= Plugin.ChestOpenings.Value) return false;
                 t = NewPit(p, o, hitBone, at, dir, r);
             }
             float ease = Mathf.Max(0.1f, Plugin.CutEase.Value);
+            if (Plugin.WoundLobes.Value && t.Bone != null)
+            {
+                int done = Reach(p, b, o, t, hitBone, at, dir, power, ease);
+                if (done != 0) return done > 0;
+            }
             // 1.0.11 (user: blew the insides away before getting a look): an opening first takes "Wound grows after (hits in one place)"
             // hits (/ ease) that only splash it, so the ribs and organs can be seen; only then each hit shoots it wider and deeper
             t.Hits++;
@@ -308,6 +335,86 @@ namespace Atsuko.Gore
             return true;
         }
 
+        // 1.1.9: a hit off a wound's middle. 0 = not off-centre (carve as before), 1 = handled (a lobe made / grown, or a new wound),
+        // -1 = nothing to do here (no room: the caller falls back to the old ways)
+        static int Reach(Player p, GoreBody b, Open o, Pit t, Transform hitBone, Vector3 at, Vector3 dir, float power, float ease)
+        {
+            Vector3 inw = InW(t).normalized, c0 = t.CentreW;
+            Vector3 v = at - c0, perp = v - inw * Vector3.Dot(v, inw);
+            float off = perp.magnitude, wr = Mathf.Max(t.R, t.SkinR * 0.8f);
+            if (off <= Plugin.LobeEdge.Value * wr || off < 0.008f) return 0;
+            Vector3 side = perp / off;
+
+            // a hit on one of its lobes: that lobe grows (up to the wound's own size)
+            Lobe near = null; float nd = float.MaxValue;
+            foreach (var l in t.Lobes)
+            {
+                Vector3 lc = t.Bone.TransformPoint(l.Centre), lv = at - lc, lp = lv - inw * Vector3.Dot(lv, inw);
+                float d = lp.magnitude;
+                if (d < Mathf.Max(l.SkinR, l.R) * 0.75f && d < nd) { nd = d; near = l; }
+            }
+            if (near != null)
+            {
+                float before = near.R;
+                near.R = Mathf.Min(near.R + Plugin.PitStep.Value * Plugin.CutScale.Value * Mathf.Clamp(power, 0.6f, 2.5f) * ease * 0.7f, Mathf.Max(t.R, before));
+                near.Depth = Mathf.Min(near.Depth + Plugin.PitStep.Value * 1.5f * Mathf.Clamp(power, 0.6f, 2.5f) * ease, Mathf.Max(t.Thick * 0.8f, 0.06f));
+                Vector3 lc = t.Bone.TransformPoint(near.Centre);
+                if (near.R / 0.8f > near.SkinR * 1.15f)
+                {
+                    float nr = Mathf.Min(near.R / 0.8f, 0.16f);
+                    Cutter.Hole(p, lc, -inw, t.Bone, nr, true, 0.03f, 0.1f, false, false);
+                    if (near.Lip != null) Object.Destroy(near.Lip);
+                    near.Lip = Cutter.LastHole; near.SkinR = nr;
+                    Blood.CutEdge(p, t.Bone, lc, -inw, nr);
+                }
+                ApplyCuts(o);
+                Gibs.Spawn(Gibs.Kind.Meat, lc + Random.insideUnitSphere * 0.02f, (-inw * 0.7f + Vector3.up * 0.3f) * Random.Range(1f, 2.5f) * power + Random.insideUnitSphere * 0.5f, Random.Range(0.25f, 0.4f));
+                Blood.ClearFlesh(p, t.Bone, lc, near.SkinR * 1.1f);
+                Cutter.ClearBowls(b, lc, near.SkinR);
+                Plugin.Detail($"[Gore] torso lobe grown on {p.Profile?.Nickname}: r {before:0.000} -> {near.R:0.000}, depth {near.Depth:0.00}");
+                return 1;
+            }
+
+            // a new lobe at the edge, reaching toward the hit (overlapping the wound, so the opening is one torn shape)
+            if (t.Lobes.Count < Plugin.LobeMax.Value && Tunnels(o) < Clip.Slots)
+            {
+                float lr = Mathf.Clamp(t.R * Random.Range(0.6f, 0.8f), 0.015f, Mathf.Max(t.Max, 0.02f));
+                float skinR = Mathf.Min(lr / 0.8f, 0.16f);
+                float reach = Mathf.Min(off, Mathf.Max(t.SkinR, t.R) * 0.95f + skinR * 0.35f);
+                Vector3 lc = c0 + side * reach;
+                Vector3 got = Cutter.Hole(p, lc, -inw, t.Bone, skinR, true, 0.03f, 0.1f, false, false);
+                var lobe = new Lobe { Centre = t.Bone.InverseTransformPoint(got), R = lr, SkinR = skinR, Depth = Mathf.Max(t.Depth * 0.7f, 0.05f), Lip = Cutter.LastHole };
+                t.Lobes.Add(lobe);
+                Blood.CutEdge(p, t.Bone, got, -inw, skinR);
+                Blood.ClearFlesh(p, t.Bone, got, skinR * 1.1f);
+                Cutter.ClearBowls(b, got, skinR);
+                ApplyCuts(o);
+                for (int i = 0; i < 2; i++)
+                    Gibs.Spawn(i == 0 ? Gibs.Kind.Meat : Gibs.Kind.Bone, got + Random.insideUnitSphere * 0.02f, (-inw * 0.7f + Vector3.up * 0.3f).normalized * Random.Range(1.2f, 3f) * power + Random.insideUnitSphere * 0.6f, i == 0 ? Random.Range(0.25f, 0.4f) : Random.Range(0.1f, 0.2f));
+                Plugin.Detail($"[Gore] torso lobe {t.Lobes.Count}/{Plugin.LobeMax.Value} on {p.Profile?.Nickname}: r {lr:0.000} at {reach:0.000} m off the wound's middle (wound r {t.R:0.000})");
+                return 1;
+            }
+
+            // its lobes are used up: a hit past what it covers starts a new wound right there (which can reach out again)
+            float covered = Mathf.Max(t.SkinR, t.R);
+            foreach (var l in t.Lobes)
+            {
+                Vector3 lc = t.Bone.TransformPoint(l.Centre), lv = at - lc;
+                float d = (lv - inw * Vector3.Dot(lv, inw)).magnitude;
+                if (d < l.SkinR) { covered = float.MaxValue; break; }
+            }
+            if (off > covered && o.Pits.Count < Plugin.ChestOpenings.Value && Tunnels(o) < Clip.Slots)
+            {
+                Vector3 outN = -dir.normalized;
+                if (OpenAt(p, b, hitBone, at, outN, dir, power))
+                {
+                    Plugin.Detail($"[Gore] torso: wound full of lobes on {p.Profile?.Nickname}, new wound beside it ({o.Pits.Count} wounds)");
+                    return 1;
+                }
+            }
+            return 0;   // inside it (or no room): widen / deepen it as before
+        }
+
         // 1.0.9: is this point on (or just round) one of the body's torso wounds
         internal static bool NearPit(GoreBody b, Vector3 at, float margin)
         {
@@ -323,6 +430,13 @@ namespace Atsuko.Gore
                 float k = Mathf.Clamp(Vector3.Dot(at - a, d), -0.03f, len);
                 float lim = Mathf.Max(t.R, t.SkinR) + margin;
                 if ((a + d * k - at).sqrMagnitude < lim * lim) return true;
+                foreach (var l in t.Lobes)   // 1.1.9
+                {
+                    Vector3 la = t.Bone.TransformPoint(l.Centre);
+                    float lk = Mathf.Clamp(Vector3.Dot(at - la, d), -0.03f, Mathf.Max(l.Depth, 0.15f));
+                    float ll = Mathf.Max(l.R, l.SkinR) + margin * 0.5f;
+                    if ((la + d * lk - at).sqrMagnitude < ll * ll) return true;
+                }
             }
             return false;
         }
@@ -397,7 +511,13 @@ namespace Atsuko.Gore
         static void ApplyCuts(Open o)
         {
             tunnels.Clear();
-            foreach (var t in o.Pits) if (t.Bone != null) tunnels.Add((t.CentreW, t.EndW, t.R));
+            foreach (var t in o.Pits)
+            {
+                if (t.Bone == null) continue;
+                tunnels.Add((t.CentreW, t.EndW, t.R));
+                Vector3 inw = InW(t).normalized;
+                foreach (var l in t.Lobes) { Vector3 lc = t.Bone.TransformPoint(l.Centre); tunnels.Add((lc, lc + inw * l.Depth, l.R)); }   // 1.1.9
+            }
             if (true)   // 1.0.37b: also with the setting off (the pieces leave whole, never cut away = no hollow body)
             {
                 // 1.0.17/1.0.19: the wound grows and tunnels as usual, but only through the lining (so the ribs and organs show); the ribs and organs are never clipped
@@ -428,6 +548,16 @@ namespace Atsuko.Gore
                     float rad = Mathf.Min(c - 0.04f, pr + 0.06f + p.Depth * 0.3f);
                     Vector3 l = t.InverseTransformPoint(p.CentreW + InW(p).normalized * c);
                     keeps[n++] = new Vector4(l.x, l.y, l.z, rad / sc);
+                    // 1.1.9: each lobe holds the lining behind it too (else the body's hollow shows through it)
+                    foreach (var lb in p.Lobes)
+                    {
+                        if (n >= Clip.Slots) break;
+                        float lpr = Mathf.Max(lb.R, lb.SkinR * 0.8f);
+                        float lcd = Mathf.Max(lpr + 0.1f, lb.Depth * 0.6f + 0.05f);
+                        float lrad = Mathf.Min(lcd - 0.04f, lpr + 0.06f + lb.Depth * 0.3f);
+                        Vector3 ll = t.InverseTransformPoint(p.Bone.TransformPoint(lb.Centre) + InW(p).normalized * lcd);
+                        keeps[n++] = new Vector4(ll.x, ll.y, ll.z, lrad / sc);
+                    }
                 }
                 for (int i = n; i < Clip.Slots; i++) keeps[i] = Vector4.zero;
                 o.Lining.GetPropertyBlock(keepBlock);

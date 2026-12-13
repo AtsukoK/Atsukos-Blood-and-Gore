@@ -49,7 +49,12 @@ namespace Atsuko.Gore
             public float Crater;                      // how far the brain / lining are shot away round it (grows with more hits)
             public GameObject Lip;
             public float Keep;                        // the solid head: how far round it the head's pieces are drawn
+            public Opening Parent;                    // 1.1.9: a lobe of this opening (a hit near its edge)
+            public int LobeCount;                     // 1.1.9: lobes / reaches made from it
         }
+
+        // 1.1.9: openings that are not lobes (the per-head limits count these)
+        static int MainCount(Open o) { int n = 0; foreach (var h in o.Openings) if (h.Parent == null) n++; return n; }
 
         // is 'at' on / near an opening of this head (a small entry hole there would only clutter it)?
         internal static bool NearOpening(GoreBody b, Vector3 at, float share)
@@ -132,6 +137,13 @@ namespace Atsuko.Gore
                 if (d < best) { best = d; op = h; }
             }
             bool grow = op != null && (best < op.R * 1.6f + 0.01f || o.Openings.Count >= 4);
+            // 1.1.9: an off-centre hit reaches the opening toward it (its own skin cut there, kept as its own ball); once it has reached
+            // "lobes per wound" times, a hit past its edge starts a new opening on that spot
+            if (grow && Plugin.WoundLobes.Value && best < op.R * 1.6f + 0.01f && best > Plugin.LobeEdge.Value * op.R)
+            {
+                if (op.LobeCount < Plugin.LobeMax.Value) op.LobeCount++;
+                else if (o.Openings.Count < 4 && best > op.R) grow = false;
+            }
             o.Holes++;
             Vector3 skin = Cutter.Hole(p, at, outN, head, grow ? r0 * 0.8f : r0, false, 0.014f, 0.1f, true, false);
             AddSkin(o, skin, grow ? r0 * 0.8f : r0);
@@ -354,7 +366,10 @@ namespace Atsuko.Gore
                 float gap = d - o.Skin[i].w - r;
                 if (gap < nd) { nd = gap; near = i; }
             }
-            if (near >= 0 && (nd < -0.5f * r || o.Skin.Count >= 8))
+            bool merge = Plugin.WoundLobes.Value
+                ? near >= 0 && (o.Skin.Count >= 8 || ((Vector3)o.Skin[near] - l).magnitude * rs + r <= o.Skin[near].w * 1.15f)
+                : near >= 0 && (nd < -0.5f * r || o.Skin.Count >= 8);
+            if (merge)
             {
                 var h = o.Skin[near];
                 float d = ((Vector3)h - l).magnitude * rs;
@@ -478,12 +493,35 @@ namespace Atsuko.Gore
                 float d = Vector3.Distance(o.Root.TransformPoint(h.Local), at);
                 if (d < best) { best = d; op = h; }
             }
-            bool grow = op != null && (best < op.R * 1.8f || o.Openings.Count >= 3);
+            bool grow = op != null && (best < op.R * 1.8f || (Plugin.WoundLobes.Value ? MainCount(o) : o.Openings.Count) >= 3);
+            // 1.1.9: near an opening but off its middle: a lobe there (a smaller opening overlapping it: the hole tears toward the hit);
+            // its lobes used up, a hit past its edge starts a new opening on that spot (3 at most), which can grow lobes again
+            bool lobe = false;
+            if (grow && Plugin.WoundLobes.Value && best < op.R * 1.8f && best > Plugin.LobeEdge.Value * op.R && o.Openings.Count < Clip.Slots)
+            {
+                var root = op.Parent ?? op;
+                if (root.LobeCount < Plugin.LobeMax.Value) { lobe = true; grow = false; }
+                else if (MainCount(o) < 3 && best > op.R) grow = false;
+            }
             o.Holes++;
             Vector3 mid;
             float r;
             int most = 99;
-            if (grow)
+            if (lobe)
+            {
+                var root = op.Parent ?? op;
+                r = Mathf.Max(0.02f, root.R * UnityEngine.Random.Range(0.6f, 0.8f));
+                // on the edge, toward the hit (overlapping, so it reads as one torn opening)
+                Vector3 oc = o.Root.TransformPoint(op.Local);
+                Vector3 at2 = oc + (at - oc).normalized * Mathf.Min(best, op.R * 0.95f + r * 0.35f);
+                Vector3 skin = Cutter.Hole(p, at2, (at2 - o.Root.position).normalized, head, r, true);
+                var lb = new Opening { Local = o.Root.InverseTransformPoint(skin), R = r, Lip = Cutter.LastHole, Parent = root, Crater = r * 1.05f };
+                o.Openings.Add(lb);
+                root.LobeCount++;
+                mid = skin;
+                most = UnityEngine.Random.Range(1, 3);
+            }
+            else if (grow)
             {
                 // chipped, not re-torn (a re-torn bigger lip made a big dark ring, 2026-12-04): the scalp opening stays, the crater
                 // inside goes a little deeper, one or two skull pieces near the hit come off
@@ -533,7 +571,7 @@ namespace Atsuko.Gore
                 Vector3 v = (dir.normalized * 0.6f + outDir * 0.4f).normalized * UnityEngine.Random.Range(1.5f, 4.5f) * power + UnityEngine.Random.insideUnitSphere * 1.2f;
                 Gibs.Spawn(i % 3 == 2 ? Gibs.Kind.Meat : Gibs.Kind.Brain, at + outDir * 0.02f + UnityEngine.Random.insideUnitSphere * 0.02f, v, i % 3 == 2 ? UnityEngine.Random.Range(0.3f, 0.5f) : UnityEngine.Random.Range(0.45f, 0.75f));
             }
-            Plugin.Detail($"[Gore] head {(grow ? "opening grown" : "opened")} on {p.Profile?.Nickname}: r {r:0.000} ({o.Openings.Count} openings), skull pieces off {flew} ({o.Pieces.Count} left), chunks {chunks}, axes {(Known ? "learned" : "guessed")}");
+            Plugin.Detail($"[Gore] head {(lobe ? "opening reached (lobe)" : grow ? "opening grown" : "opened")} on {p.Profile?.Nickname}: r {r:0.000} ({o.Openings.Count} openings), skull pieces off {flew} ({o.Pieces.Count} left), chunks {chunks}, axes {(Known ? "learned" : "guessed")}");
         }
     }
 }
