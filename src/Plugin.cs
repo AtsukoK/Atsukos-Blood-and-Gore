@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.1.22")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.1.23")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -38,7 +38,8 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<bool> OffScreenSlow, CurvedRuns, ShaderRuns, TestRuns, TestPool, WetWounds, DebugBoxes, KeepWoundsRoundOpenings;
         internal static ConfigEntry<bool> SmoothStreams, WoundsByEnergy, Gushes, Ooze, HeadWounds, BlastWounds, VisibleDrops, Mist, EdgeDrips, FleshWounds, HitPools, Enabled, Wounds, Trickles, Pools, Spray, Runs, Drips, DripsSelf, FloorImpacts, OwnShapes, Report, ExitAlways, Behind, PoolsFollow, Arterial, TestNow, TestShapes, GameWall, StreakTurn, HfxPictures, HfxDecalsOff, Squibs, OwnStamps, MediumSplats, FlipStamps, MistClouds, SpreadingSplats, Splashes, EdgeRuns, DarkenGameBlood, ReplaceGameBlood, LightMode, SizeByPower, HeadPourNeck, BloodDries, OpenPlumeMist, OpenBigSplat, FeetRose, HeadWallSplat, HeadKeepSize, CollarSoak, HeadSideSplats;
         internal static ConfigEntry<float> PaintFrameMs, SprayFrameMs, OffScreenAngle, BlastWallBlood, GushTime, OozeTime, BlastAmount, DropSize, SquirtChance, WoundSize, PoolSize, PoolTime, SprayAmount, SprayReach, RunLength, BleedTime, MaxDistance, SpatterSize, Brightness, FlowSpeed, ArterialPower, ArterialChance, AroundAmount, FleshAmount, SquibSize, MistSize, MistBrightness, SplashSize, HeadFountain, HeadSpray, UnderSplat, LowerWall, DripChance, FloorSplatSize, OpenFloorSplats, HeadFloorSplat, HeadBigSplats, BlastSplats, WallRunSpeed, LightFar, MinPunch, AllSize, SpatterShrink, SpatterFarSize, SpatterFarAt, BigSplatReach, DropFarSize, OpenPlume, OpenPlumeExits, OpenFan, AngledSize, SpurtSpeed, SpurtTime, FleshAmbient, NeckSoakAmount, HeadWallReach;
-        internal static ConfigEntry<bool> RoundVariety, SplashPools, OffViewTrickles, BehindWalls;
+        internal static ConfigEntry<bool> KillDirOnly;   // 1.1.23
+        internal static ConfigEntry<bool> RoundVariety,SplashPools, OffViewTrickles, BehindWalls;
         internal static ConfigEntry<float> CorpseShadowFar, SmallGearFar, SmallGearSize;
         internal static ConfigEntry<bool> HideOccluded;
         internal static ConfigEntry<float> HideMinDist, HideLookAhead, HideDelay, HideSideReach;
@@ -167,6 +168,7 @@ namespace Atsuko.BloodFlow
             SlantAt = Config.Bind(Layout.S(W, "Spatter turns directional below this squareness"), "Spatter turns directional below this squareness", 0.85f, new ConfigDescription("1.0.4: a spatter cluster hitting more slanted than this (1 = dead on) uses the directional spray pictures instead of round drop clusters. 0 = never.", new AcceptableValueRange<float>(0f, 0.99f)));
             FloorDirectional = Config.Bind(Layout.S(W, "Directional splats on the floor"), "Directional splats on the floor", 1f, new ConfigDescription("1.1.22 (tester: the floor round a hit is full of streaky splats): the share of floor blood that may land directional (tails, spines and streaks along the way it flew: floor impact pictures, directional spray, angled drops, slashes). The rest lands as round splats and round drops. 1 = as before, 0 = every splat and drop on the floor is round. Walls keep theirs. Live.", new AcceptableValueRange<float>(0f, 1f)));
             FloorAmount = Config.Bind(Layout.S(W, "Floor blood from hits (amount)"), "Floor blood from hits (amount)", 1f, new ConfigDescription("1.1.22 (tester: the floor looks a bit too much when someone gets hit): the share of the splats and drops thrown by hits (and head bursts) that are kept when they land on a floor. 1 = all (as before), 0.5 = half, 0 = none. Pools, drips and gushes are not touched; walls keep all theirs. Live.", new AcceptableValueRange<float>(0f, 1f)));
+            KillDirOnly = Config.Bind(Layout.S(W, "Directional floor splats only from the killing blow"), "Directional floor splats only from the killing blow", false, "1.1.23 (tester: the floor round a hit is full of streaky splats; they were meant for kills and head blowouts): on = only blood from the shot that kills (and head blowouts) lands directional on the floor; every other hit leaves round splats and round drops there. Walls keep theirs. In Fika as a client the kill can be known up to a second late, so the floor blood of a hit may appear a little later. Works together with 'Directional splats on the floor'. Live.");
             RoundVariety = Config.Bind(Layout.S(W, "Varied turn and size for floor splats"), "Varied turn and size for floor splats", true, "0.14.41: round drop splats get any turn, floor impacts (heavy splats with spines) are turned up to 35 degrees off the way they flew, and both get a wider spread of sizes, so the floor round a body looks less repetitive. Off = old look.");
             FleshAmbient = Config.Bind(Layout.S(W, "Flesh wound ambient light"), "Flesh wound ambient light", 1f, new ConfigDescription("0.14.41: how much of the scene ambient light (light probes) a flesh wound on a body gets. The wound now covers the light under it, so the face or cloth below no longer shows through. 0 = a plain grey ambient instead of the scene light.", new AcceptableValueRange<float>(0f, 3f)));
             SpurtSpeed = Config.Bind(Layout.S(W, "Head burst spurt speed"), "Head burst spurt speed", 1.8f, new ConfigDescription("0.14.36: how fast the short extra spurts out of a bursting head (Atsuko's Gore) are thrown, next to an arterial jet. Higher = a faster, harder flick (and the drops land farther).", new AcceptableValueRange<float>(0.2f, 4f)));
@@ -352,6 +354,7 @@ namespace Atsuko.BloodFlow
             if (!Plugin.Enabled.Value) return;
             try { Blood.OnShot(info, playerHitInfo); }
             catch (Exception e) { Blood.Fault("hit", e); }
+            finally { Spray.HitBody = null; }   // 1.1.23
         }
 
         internal static void Knife(DamageInfo info)
@@ -359,6 +362,7 @@ namespace Atsuko.BloodFlow
             if (!Plugin.Enabled.Value) return;
             try { Blood.OnKnife(info); }
             catch (Exception e) { Blood.Fault("knife", e); }
+            finally { Spray.HitBody = null; }   // 1.1.23
         }
 
         internal static void EffectsAwake(Effects __instance)

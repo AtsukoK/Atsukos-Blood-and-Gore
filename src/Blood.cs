@@ -299,6 +299,7 @@ namespace Atsuko.BloodFlow
             var body = Bodies.Get(p);
             if (body == null) return;
             hits++;
+            body.HitSeq++; Spray.HitBody = body; Spray.HitNo = body.HitSeq;   // 1.1.23: the bursts below belong to this hit (cleared in Hooks)
             var col = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();
             var bone = col != null ? col.transform : bpc.transform;
             bool neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack;
@@ -393,6 +394,7 @@ namespace Atsuko.BloodFlow
             if (fx == null || body == null || anchor == null) return;
             if (!Near(hp)) return;
             hits++;
+            body.HitSeq++; Spray.HitBody = body; Spray.HitNo = body.HitSeq;   // 1.1.23 (cleared by the caller, GoreApi)
             dir = dir.sqrMagnitude > 1e-6f ? dir.normalized : -hn;
             if (hn.sqrMagnitude < 0.01f) hn = -dir;
             punch = Mathf.Max(Mathf.Clamp(punch, 0.4f, 2.2f), Plugin.MinPunch.Value);
@@ -482,6 +484,7 @@ namespace Atsuko.BloodFlow
             var body = Bodies.Get(p);
             if (body == null) return;
             hits++;
+            body.HitSeq++; Spray.HitBody = body; Spray.HitNo = body.HitSeq;   // 1.1.23: the bursts below belong to this hit (cleared in Hooks)
             var col = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();
             Bodies.AddWound(body, col != null ? col.transform : bpc.transform, hp, hn, false, 0.8f);
             // a cut: a short line of small stamps across the swing

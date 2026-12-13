@@ -100,6 +100,8 @@ namespace Atsuko.BloodFlow
                 "Test: pool where you look", "Debug: magenta boxes", "Log a summary every 30 seconds", "Test: hole where you look",
                 "Test: cut limb where you look", "Test delay (s)", "Hole size (m)", "Hole depth (share of its size)", "Laser aim (off hand)",
                 "Laser trigger does", "Settings copied from the old files", "Test: own body shader (look check)", "Test: shader holes instead of cuts", "Shots inside a shader hole grow it", "Join shader holes that touch", "Keep wound paint out of shader holes");
+            // 1.1.23 (user): testers' requests, on their own tab for now
+            Put("21. Special requests", "Directional floor splats only from the killing blow");
         }
 
         // 1.1.2: settings moved between the new sections after 1.0.99: new section + key -> the section they had before

@@ -101,6 +101,7 @@ namespace Atsuko.Gore
         {
             try { if (body is Atsuko.BloodFlow.Body b && !b.Gone) Atsuko.BloodFlow.Blood.OnCreature(b, anchor, at, normal, dir, punch, head, exitAnchor, exitAt, exitNormal); }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] creature hit: " + e.Message); }
+            finally { Atsuko.BloodFlow.Spray.HitBody = null; }   // 1.1.23
         }
 
         public static void CreatureDied(object body)

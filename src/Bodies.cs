@@ -55,6 +55,7 @@ namespace Atsuko.BloodFlow
         public Collider[] Cols = new Collider[0];
         float colsAt = -99f;
         public bool Dead, PoolMade;
+        public int HitSeq, KillHit = -1;   // 1.1.23: hits counted; the last one before it died (Spray "only from the killing blow")
         public bool LightFar;           // 0.14.16 Light mode: farther than Light mode distance (no new trickles)
         public float NextIdle;          // 0.14.18: a still body (dead > 6 s, not moving, nothing trickling): next update
         public Vector3 IdleP;           // where its probe bone was at the last update
@@ -526,7 +527,7 @@ namespace Atsuko.BloodFlow
                 bool alive = b.Foreign ? !b.ForeignDead : (hc == null || hc.IsAlive);
                 if (!alive && !b.Dead)
                 {
-                    b.Dead = true; b.DeadAt = now;
+                    b.Dead = true; b.DeadAt = now; b.KillHit = b.HitSeq;
                     b.ForgetColliders();
                     b.SettlePos = b.Centre(); b.SettleAt = now;
                     foreach (var w in b.W) w.BleedUntil = Mathf.Max(w.BleedUntil, now + Rand(50f, 100f) * Plugin.BleedTime.Value);
