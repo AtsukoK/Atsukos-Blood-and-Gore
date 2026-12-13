@@ -1394,7 +1394,8 @@ namespace Atsuko.BloodFlow
                 if (flyHits.IsCreated) flyHits.Dispose();
                 var left = new List<FlyAsk>(flyAsks); flyAsks.Clear(); flyCmdList.Clear();
                 flyResolving = true;
-                try { foreach (var a in left) FlyFrom(a.F, a.F.P, a.F.V, 0f, 0); } finally { flyResolving = false; }
+                try { foreach (var a in left) { CalMods.Enter(CalNameOf(a.F.Burst)); FlyFrom(a.F, a.F.P, a.F.V, 0f, 0); } }   // 1.2.20 calibre scope, as in Tick
+                finally { flyResolving = false; CalMods.Done(); }
             }
         }
 
@@ -1412,6 +1413,7 @@ namespace Atsuko.BloodFlow
                 {
                     try
                     {
+                        CalMods.Enter(CalNameOf(a.F.Burst));   // 1.2.20 calibre scope: resolved under the calibre that threw it, as in Tick
                         var f = a.F; float dt = a.Dt;
                         Vector3 p = f.P, v = f.V; float t = 0f; bool done = false;
                         for (int k = 0; k < a.Steps; k++)
@@ -1440,6 +1442,7 @@ namespace Atsuko.BloodFlow
                 if (flyHits.IsCreated) flyHits.Dispose();
                 flyAsks.Clear(); flyCmdList.Clear();
                 flyResolving = false;
+                CalMods.Done();
             }
         }
 

@@ -1,5 +1,5 @@
 # Branch perf-offthread (2026-12-14): main-thread work moved off
-BUILT ONLY in this worktree, not installed, untested. Based on main 2f36c1e (1.2.19); main has moved on (1.2.20+), so rebase/merge before installing. No version bump yet.
+BUILT ONLY in this worktree, not installed, untested. Rebased on main 10d9cc0 (1.2.22). Batched drops are resolved under their calibre scope (CalMods.Enter/Done in Spray.Late and its fallback). No version bump yet.
 
 Log basis (1.1.19-1.1.21 raids): mod avg 0.7-1.7 ms/frame, spikes 5-14 ms; wound hole writes up to 6.9 ms main thread (first write, not kept), 1.4-2.8 kept; spray+landings up to 3.9 ms; one limb cut 80 ms (piece 75, 1 skin: likely a GC).
 
