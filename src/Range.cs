@@ -1,0 +1,277 @@
+using System;
+using System.Reflection;
+using System.Threading.Tasks;
+using Comfort.Common;
+using EFT;
+using EFT.Hideout;
+using EFT.UI;
+using HarmonyLib;
+using UnityEngine;
+
+namespace Atsuko.BloodFlow
+{
+    // 1.2.0 test range: the hit designer's room lives under the HIDEOUT. Main menu "BLOOD TEST RANGE" opens the hideout and walks you
+    // into the room; the hideout keeps working as it is (inventory, stash, gear). The weapon comes out the way the hideout shooting
+    // range does it (HideoutPlayerOwner.EnterShootingRange: a copy of your gear, ammo not used up). A dummy (Dummy.cs) stands at the
+    // far end and does not die unless "next hit kills" is on; after the last hit the room cleans itself.
+    internal static class Range
+    {
+        internal static bool Wanted;            // the menu button was pressed: go to the range when the hideout is up
+        internal static bool Active;            // the player is in the range
+        internal static float LastHit = -1f;    // unscaled time of the last hit on the dummy / blood in the room
+        internal static bool KillArmed;         // the next hit on the dummy kills
+        internal static string Note = "";
+        static float wantedAt, nextTry, fpSince = -1f, weaponAt = -1f, outsideSince = -1f, noteUntil;
+        static Vector3 backPos; static bool hasBack;
+        static HideoutPlayerOwner owner;
+
+        internal static bool InHideout => Singleton<GameWorld>.Instantiated && Singleton<GameWorld>.Instance is HideoutGameWorld;
+        internal static HideoutPlayer HP => InHideout ? Singleton<GameWorld>.Instance.MainPlayer as HideoutPlayer : null;
+        internal static HideoutPlayerOwner Owner
+        {
+            get
+            {
+                if (owner == null && InHideout) try { owner = UnityEngine.Object.FindObjectOfType<HideoutPlayerOwner>(); } catch { }
+                return owner;
+            }
+        }
+        internal static Vector3 Arrive => TestRoom.O + new Vector3(0f, 0.15f, -4.6f);
+        internal static bool WeaponOut { get { try { var o = Owner; return o != null && o.InShootingRange; } catch { return false; } } }
+
+        static void Say(string s, float secs = 4f) { Note = s; noteUntil = Time.unscaledTime + secs; }
+
+        // ---------------- every frame ----------------
+        internal static void Tick()
+        {
+            if (Wanted && Time.unscaledTime - wantedAt > 180f) Wanted = false;   // the hideout never came up
+            if (!InHideout)
+            {
+                if (Active) { Active = false; Plugin.Log.LogInfo("[Blood & Gore] test range: left with the hideout"); }
+                owner = null; hasBack = false;
+                return;
+            }
+            var hp = HP; var ow = Owner;
+            if (hp == null || ow == null) return;
+
+            if (Wanted && !Active)
+            {
+                if (!ow.FirstPersonMode)
+                {
+                    fpSince = -1f;
+                    if (Time.unscaledTime >= nextTry)
+                    {
+                        nextTry = Time.unscaledTime + 3f;
+                        try
+                        {
+                            var ov = UnityEngine.Object.FindObjectOfType<HideoutScreenOverlay>();
+                            if (ov != null && ov.isActiveAndEnabled) ov.EnterHideoutMode();
+                        }
+                        catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range: walk mode: " + e.Message); }
+                    }
+                    return;
+                }
+                if (fpSince < 0f) fpSince = Time.unscaledTime;
+                if (Time.unscaledTime - fpSince < 1.2f) return;
+                Enter();
+            }
+            if (!Active) return;
+
+            TestRoom.Ensure();
+            Dummy.Tick(TestRoom.Stand);
+            if (Dummy.P == null && Dummy.State == "none") Dummy.Spawn();
+            TestRoom.Tick();
+
+            // fell out or was put back into the hideout by the game
+            Vector3 pos = hp.Position;
+            if (pos.y < TestRoom.O.y - 4f && TestRoom.In(new Vector3(pos.x, TestRoom.O.y + 1f, pos.z))) { try { hp.Teleport(Arrive, true); } catch { } }
+            if (ow.FirstPersonMode && !TestRoom.In(pos))
+            {
+                if (outsideSince < 0f) outsideSince = Time.unscaledTime;
+                else if (Time.unscaledTime - outsideSince > 2f) { Plugin.Log.LogInfo("[Blood & Gore] test range: the player is back in the hideout"); Gone(); return; }
+            }
+            else outsideSince = -1f;
+
+            if (weaponAt > 0f && Time.unscaledTime >= weaponAt) { weaponAt = -1f; Weapon(true); }
+            try { if (ow.InShootingRange && !hp.IsUpdateHideoutPlayerInventoryInProgress) ow.DecidePatrolStatus(); } catch { }
+
+            Keys();
+
+            float ac = Plugin.RangeAutoClean.Value;
+            if (ac > 0f && LastHit > 0f && !Designer.Open && Time.unscaledTime - LastHit > ac) { LastHit = -1f; Clean(false); }
+        }
+
+        static bool Pressed(BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> k, string what)
+        {
+            if (k == null || k.Value.MainKey == KeyCode.None || !k.Value.IsDown()) return false;
+            KeyGate.Hook();
+            return !KeyGate.Swallow(what);
+        }
+
+        static void Keys()
+        {
+            if (Designer.Open) return;
+            if (Pressed(Plugin.RangeWeaponKey, "test range weapon")) Weapon(!WeaponOut);
+            if (Pressed(Plugin.RangeCleanKey, "test range clean up")) Clean(true);
+            if (Pressed(Plugin.RangeDummyKey, "test range new dummy")) NewDummy();
+            if (Pressed(Plugin.RangeKillKey, "test range next hit kills")) { KillArmed = !KillArmed; Say(KillArmed ? "Next hit on the dummy kills" : "Dummy does not die again"); }
+        }
+
+        // ---------------- going in and out ----------------
+        internal static void Press()
+        {
+            Wanted = true; wantedAt = Time.unscaledTime; nextTry = 0f; fpSince = -1f;
+            Plugin.Log.LogInfo("[Blood & Gore] test range: asked for (main menu)");
+        }
+
+        // from the designer window while in the hideout
+        internal static void GoNow()
+        {
+            if (!InHideout) { Say("The test range is under the hideout: use BLOOD TEST RANGE in the main menu"); return; }
+            if (Active) return;
+            Press();
+        }
+
+        static void Enter()
+        {
+            var hp = HP;
+            Wanted = false; fpSince = -1f;
+            try { TestRoom.Ensure(); }
+            catch (Exception e) { Plugin.Log.LogError("[Blood & Gore] test range: room could not be built: " + e); return; }
+            backPos = hp.Position; hasBack = true;
+            try
+            {
+                hp.Teleport(Arrive, true);
+                hp.MovementContext.Rotation = new Vector2(0f, 0f);
+            }
+            catch (Exception e) { Plugin.Log.LogError("[Blood & Gore] test range: could not move you there: " + e); return; }
+            Active = true; outsideSince = -1f; LastHit = -1f; KillArmed = false;
+            TestRoom.ClearBlood();
+            Dummy.Spawn();
+            if (Plugin.RangeWeaponOnArrive.Value) weaponAt = Time.unscaledTime + 1.2f;
+            Say("Blood test range", 3f);
+            Plugin.Log.LogInfo($"[Blood & Gore] test range: in (room at {TestRoom.O})");
+        }
+
+        // back to where you were in the hideout
+        internal static void Leave()
+        {
+            if (!Active) return;
+            Weapon(false);
+            var hp = HP;
+            Gone();
+            if (hp != null && hasBack) try { hp.Teleport(backPos, true); } catch { }
+            Plugin.Log.LogInfo("[Blood & Gore] test range: back to the hideout");
+        }
+
+        static void Gone()
+        {
+            Active = false; weaponAt = -1f; KillArmed = false; LastHit = -1f;
+            try { TestRoom.ClearBlood(); } catch { }
+            try { Dummy.Remove(); } catch { }
+        }
+
+        // the hideout is closing: our dummy is not the game's, so it is taken away here
+        internal static void SessionEndPre()
+        {
+            try { Dummy.Remove(); } catch { }
+            Active = false; Wanted = false; owner = null; hasBack = false;
+        }
+
+        // ---------------- actions ----------------
+        internal static void Weapon(bool on)
+        {
+            var ow = Owner; var hp = HP;
+            if (ow == null || hp == null) return;
+            try
+            {
+                if (hp.IsUpdateHideoutPlayerInventoryInProgress) { Say("Wait: the weapon is still coming / going"); return; }
+                if (on && !ow.InShootingRange) { ow.EnterShootingRange(); Say("Weapon out (a copy of your gear: ammo is not used up)"); }
+                else if (!on && ow.InShootingRange) { Watch(ow.ExitShootingRange(), "putting the weapon away"); Say("Weapon away: change gear in the inventory, then take it out again"); }
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range weapon: " + e.Message); }
+        }
+
+        static void Watch(Task t, string what)
+        {
+            if (t == null) return;
+            t.ContinueWith(x => { if (x.IsFaulted) Plugin.Log.LogWarning($"[Blood & Gore] test range {what}: {x.Exception?.GetBaseException().Message}"); });
+        }
+
+        internal static void Clean(bool byHand)
+        {
+            int n = TestRoom.ClearBlood();
+            bool fresh = Dummy.P != null && Dummy.Dirty;
+            if (fresh) NewDummy(); else if (Dummy.P == null && Dummy.State == "none") Dummy.Spawn();
+            KillArmed = false; LastHit = -1f;
+            Say(byHand ? $"Cleaned up ({n} marks and pieces){(fresh ? ", fresh dummy" : "")}" : "The room cleaned itself");
+        }
+
+        internal static void NewDummy()
+        {
+            try { if (Dummy.P != null) Dummy.Remove(); } catch { }
+            Dummy.Spawn();
+        }
+
+        internal static void Hit() { LastHit = Time.unscaledTime; }
+
+        // ---------------- on screen while walking (the window closed) ----------------
+        static GUIStyle box, small;
+        internal static void OnGUI()
+        {
+            if (!Active || Designer.Open) return;
+            if (box == null)
+            {
+                box = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 13, richText = true, padding = new RectOffset(10, 10, 6, 6) };
+                box.normal.textColor = new Color(0.92f, 0.92f, 0.9f);
+                small = new GUIStyle(box) { fontSize = 15, alignment = TextAnchor.MiddleCenter };
+            }
+            string K(BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> k) => k == null || k.Value.MainKey == KeyCode.None ? "-" : k.Value.ToString();
+            string ds = Dummy.P == null ? Dummy.State : !Dummy.Alive ? "down" : KillArmed ? "<color=#ff6b6b>next hit kills</color>" : "does not die";
+            int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
+            string clean = Plugin.RangeAutoClean.Value > 0f && LastHit > 0f ? $"  ·  cleans itself in {Mathf.Max(0f, Plugin.RangeAutoClean.Value - (Time.unscaledTime - LastHit)):0}s" : "";
+            string txt = $"<b>BLOOD TEST RANGE</b>   dummy: {ds}   ·   last hit: {floor + wall} marks{clean}\n" +
+                         $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeKillKey)} next hit kills";
+            GUI.Label(new Rect(12, 12, 760, 44), txt, box);
+            if (Time.unscaledTime < noteUntil && Note.Length > 0)
+                GUI.Label(new Rect(Screen.width / 2f - 300f, Screen.height * 0.18f, 600, 34), Note, small);
+        }
+
+        // ---------------- main menu button ----------------
+        internal static void MenuAwakePost(MenuScreen __instance)
+        {
+            try
+            {
+                if (Plugin.RangeMenuButton == null || !Plugin.RangeMenuButton.Value) return;
+                var hb = __instance._hideoutButton;
+                if (hb == null) return;
+                var go = UnityEngine.Object.Instantiate(hb.gameObject, hb.transform.parent);
+                go.name = "Blood & Gore test range button";
+                go.transform.SetSiblingIndex(hb.transform.GetSiblingIndex() + 1);
+                var b = go.GetComponent<DefaultUIButton>();
+                int fs = 0;
+                try
+                {
+                    var hl = AccessTools.Field(typeof(DefaultUIButton), "_headerLabel")?.GetValue(b);
+                    var fp = hl?.GetType().GetProperty("fontSize", BindingFlags.Public | BindingFlags.Instance);
+                    if (fp != null) fs = Mathf.RoundToInt(Convert.ToSingle(fp.GetValue(hl)));
+                }
+                catch { }
+                b.SetRawText("BLOOD TEST RANGE", fs > 0 ? fs : 26);
+                var menu = __instance;
+                b.OnClick.AddListener(() => { Press(); menu.Click(EMenuType.Hideout); });
+                hb.gameObject.AddComponent<Mirror>().Target = go;
+                go.SetActive(hb.gameObject.activeSelf);
+                Plugin.Log.LogInfo("[Blood & Gore] test range button added to the main menu");
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range menu button: " + e.Message); }
+        }
+
+        // on the game's hideout button: our button is shown exactly when it is
+        internal sealed class Mirror : MonoBehaviour
+        {
+            internal GameObject Target;
+            void OnEnable() { if (Target != null) Target.SetActive(Plugin.RangeMenuButton.Value); }
+            void OnDisable() { if (Target != null) Target.SetActive(false); }
+        }
+    }
+}

@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.1.26")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.0")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -40,6 +40,9 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> PaintFrameMs, SprayFrameMs, OffScreenAngle, BlastWallBlood, GushTime, OozeTime, BlastAmount, DropSize, SquirtChance, WoundSize, PoolSize, PoolTime, SprayAmount, SprayReach, RunLength, BleedTime, MaxDistance, SpatterSize, Brightness, FlowSpeed, ArterialPower, ArterialChance, AroundAmount, FleshAmount, SquibSize, MistSize, MistBrightness, SplashSize, HeadFountain, HeadSpray, UnderSplat, LowerWall, DripChance, FloorSplatSize, OpenFloorSplats, HeadFloorSplat, HeadBigSplats, BlastSplats, WallRunSpeed, LightFar, MinPunch, AllSize, SpatterShrink, SpatterFarSize, SpatterFarAt, BigSplatReach, DropFarSize, OpenPlume, OpenPlumeExits, OpenFan, AngledSize, SpurtSpeed, SpurtTime, FleshAmbient, NeckSoakAmount, HeadWallReach;
         internal static ConfigEntry<bool> KillDirOnly;   // 1.1.23
         internal static ConfigEntry<KeyboardShortcut> HitDesignerKey;   // 1.1.25
+        internal static ConfigEntry<KeyboardShortcut> RangeWeaponKey, RangeCleanKey, RangeDummyKey, RangeKillKey;   // 1.2.0 test range
+        internal static ConfigEntry<bool> RangeMenuButton, RangeWeaponOnArrive, RangeStripDummy, RangeWorldMarks;
+        internal static ConfigEntry<float> RangeAutoClean;
         internal static ConfigEntry<bool> RoundVariety,SplashPools, OffViewTrickles, BehindWalls;
         internal static ConfigEntry<float> CorpseShadowFar, SmallGearFar, SmallGearSize;
         internal static ConfigEntry<bool> HideOccluded;
@@ -169,7 +172,16 @@ namespace Atsuko.BloodFlow
             SlantAt = Config.Bind(Layout.S(W, "Spatter turns directional below this squareness"), "Spatter turns directional below this squareness", 0.85f, new ConfigDescription("1.0.4: a spatter cluster hitting more slanted than this (1 = dead on) uses the directional spray pictures instead of round drop clusters. 0 = never.", new AcceptableValueRange<float>(0f, 0.99f)));
             FloorDirectional = Config.Bind(Layout.S(W, "Directional splats on the floor"), "Directional splats on the floor", 1f, new ConfigDescription("1.1.22 (tester: the floor round a hit is full of streaky splats): the share of floor blood that may land directional (tails, spines and streaks along the way it flew: floor impact pictures, directional spray, angled drops, slashes). The rest lands as round splats and round drops. 1 = as before, 0 = every splat and drop on the floor is round. Walls keep theirs. Live.", new AcceptableValueRange<float>(0f, 1f)));
             FloorAmount = Config.Bind(Layout.S(W, "Floor blood from hits (amount)"), "Floor blood from hits (amount)", 1f, new ConfigDescription("1.1.22 (tester: the floor looks a bit too much when someone gets hit): the share of the splats and drops thrown by hits (and head bursts) that are kept when they land on a floor. 1 = all (as before), 0.5 = half, 0 = none. Pools, drips and gushes are not touched; walls keep all theirs. Live.", new AcceptableValueRange<float>(0f, 1f)));
-            HitDesignerKey = Config.Bind(Layout.S(W, "Hit designer key (test room)"), "Hit designer key (test room)", new KeyboardShortcut(KeyCode.F7), "1.1.26: in a raid, opens the hit designer: every Blood & Gore setting sorted by what happens on a hit, with a live test room under the map and a dummy that does not die (fire test hits, the same hit again, turn the camera). Game controls are off while it is open. None = off.");
+            HitDesignerKey = Config.Bind(Layout.S(W, "Hit designer key (test room)"), "Hit designer key (test room)", new KeyboardShortcut(KeyCode.F7), "1.2.0: opens the hit designer: every Blood & Gore setting sorted by what happens on a hit. In the test range (main menu: BLOOD TEST RANGE, or the button in this window while in the hideout) it also has a live picture, test hits and the dummy. In a raid it shows the settings only. Game controls are off while it is open. None = off.");
+            RangeMenuButton = Config.Bind(Layout.S(W, "Test range button in the main menu"), "Test range button in the main menu", true, "1.2.0: a BLOOD TEST RANGE button under HIDEOUT in the main menu: opens the hideout and takes you to the test range (a walled, lit room under the hideout with a dummy that does not die). Your inventory and stash work there like in the hideout. Needs a game restart.");
+            RangeWeaponKey = Config.Bind(Layout.S(W, "Test range weapon key"), "Test range weapon key", new KeyboardShortcut(KeyCode.F8), "1.2.0: in the test range, takes your weapon out (shooting mode, like the hideout shooting range: a copy of your gear, ammo is not used up) or puts it away. To change gear: put it away, change it in the inventory, take it out again. None = off.");
+            RangeCleanKey = Config.Bind(Layout.S(W, "Test range clean up key"), "Test range clean up key", new KeyboardShortcut(KeyCode.F9), "1.2.0: in the test range, wipes all blood and gore in the room and puts up a fresh dummy if the old one is hurt. None = off.");
+            RangeDummyKey = Config.Bind(Layout.S(W, "Test range new dummy key"), "Test range new dummy key", new KeyboardShortcut(KeyCode.F10), "1.2.0: in the test range, puts up a fresh dummy (the old one goes). None = off.");
+            RangeKillKey = Config.Bind(Layout.S(W, "Test range next hit kills key"), "Test range next hit kills key", new KeyboardShortcut(KeyCode.F11), "1.2.0: in the test range the dummy does not die; press this and your next hit on it kills it (to see killing blows, head blowouts, falling bodies). Press again to cancel. None = off.");
+            RangeAutoClean = Config.Bind(Layout.S(W, "Test range clean up by itself after (s)"), "Test range clean up by itself after (s)", 20f, new ConfigDescription("1.2.0: this many seconds after the last hit the room cleans itself (blood, gore, a fresh dummy if hurt), so you can test again. Not while the hit designer window is open. 0 = never (use the clean up key).", new AcceptableValueRange<float>(0f, 120f)));
+            RangeWeaponOnArrive = Config.Bind(Layout.S(W, "Test range weapon out on arrival"), "Test range weapon out on arrival", true, "1.2.0: your weapon comes out when you arrive in the test range.");
+            RangeStripDummy = Config.Bind(Layout.S(W, "Test range dummy wears only clothes"), "Test range dummy wears only clothes", true, "1.2.0: the dummy has no armour, helmet, rig or backpack, so every hit reaches the body. Off: it keeps the gear it came with. Next dummy.");
+            RangeWorldMarks = Config.Bind(Layout.S(W, "Test range marks in the world"), "Test range marks in the world", false, "1.2.0: the coloured landing marks and flight paths of the hit designer are also drawn in the room itself (you see them while walking), not only in the window picture. Live.");
             KillDirOnly = Config.Bind(Layout.S(W, "Directional floor splats only from the killing blow"), "Directional floor splats only from the killing blow", false, "1.1.23 (tester: the floor round a hit is full of streaky splats; they were meant for kills and head blowouts): on = only blood from the shot that kills (and head blowouts) lands directional on the floor; every other hit leaves round splats and round drops there. Walls keep theirs. In Fika as a client the kill can be known up to a second late, so the floor blood of a hit may appear a little later. Works together with 'Directional splats on the floor'. Live.");
             RoundVariety = Config.Bind(Layout.S(W, "Varied turn and size for floor splats"), "Varied turn and size for floor splats", true, "0.14.41: round drop splats get any turn, floor impacts (heavy splats with spines) are turned up to 35 degrees off the way they flew, and both get a wider spread of sizes, so the floor round a body looks less repetitive. Off = old look.");
             FleshAmbient = Config.Bind(Layout.S(W, "Flesh wound ambient light"), "Flesh wound ambient light", 1f, new ConfigDescription("0.14.41: how much of the scene ambient light (light probes) a flesh wound on a body gets. The wound now covers the light under it, so the face or cloth below no longer shows through. 0 = a plain grey ambient instead of the scene light.", new AcceptableValueRange<float>(0f, 3f)));
@@ -265,6 +277,11 @@ namespace Atsuko.BloodFlow
                 // 1.1.26: the hit designer's dummy takes no damage unless a test kills it
                 var ad = AccessTools.Method(typeof(EFT.HealthSystem.ActiveHealthController), "ApplyDamage", new[] { typeof(EBodyPart), typeof(float), typeof(DamageInfo) });
                 if (ad != null) h.Patch(ad, prefix: new HarmonyMethod(typeof(Dummy), nameof(Dummy.DamagePre))); else Log.LogWarning("[Blood & Gore] ActiveHealthController.ApplyDamage not found: the hit designer dummy can die");
+                // 1.2.0 test range: the main menu button, and the dummy taken away when the hideout closes
+                var ma = AccessTools.Method(typeof(EFT.UI.MenuScreen), "Awake");
+                if (ma != null) h.Patch(ma, postfix: new HarmonyMethod(typeof(Range), nameof(Range.MenuAwakePost))); else Log.LogWarning("[Blood & Gore] MenuScreen.Awake not found: no test range button in the main menu");
+                var se = AccessTools.Method(typeof(EFT.HideoutPlayer), "OnGameSessionEnd");
+                if (se != null) h.Patch(se, prefix: new HarmonyMethod(typeof(Range), nameof(Range.SessionEndPre))); else Log.LogWarning("[Blood & Gore] HideoutPlayer.OnGameSessionEnd not found");
             }
             catch (Exception e) { Log.LogWarning("[Blood & Gore] input block patch: " + e.Message); }
             Log.LogInfo("[BloodFlow] ready");
@@ -350,7 +367,7 @@ namespace Atsuko.BloodFlow
             Blood.Tick();
         }
 
-        private void OnGUI() { if (Enabled != null && Enabled.Value) try { Designer.OnGUI(); } catch (Exception e) { Log.LogWarning("[Blood & Gore] hit designer window: " + e.Message); } }   // 1.1.25
+        private void OnGUI() { if (Enabled != null && Enabled.Value) try { Range.OnGUI(); Designer.OnGUI(); } catch (Exception e) { Log.LogWarning("[Blood & Gore] hit designer window: " + e.Message); } }   // 1.1.25
 
         // 1.0.94: the wall checks' ray batch (scheduled in Update, run on Unity's worker threads) is read here, the same frame
         private void LateUpdate()

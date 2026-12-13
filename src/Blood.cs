@@ -120,6 +120,7 @@ namespace Atsuko.BloodFlow
             Part(8); try { Crown.Draw(cam); } catch (Exception ex) { Fault("landing splashes", ex); }
             Part(9); try { BodyPaint.Pump(); } catch (Exception ex) { Fault("body paint", ex); }
             Part(10); try { World.Flush(); } catch (Exception ex) { Fault("world upload", ex); }
+            try { Range.Tick(); } catch (Exception ex) { Fault("test range", ex); }   // 1.2.0
             try { Designer.Tick(); } catch (Exception ex) { Fault("hit designer", ex); }   // 1.1.25-1.1.26
             Part(-1);
             sw.Stop();

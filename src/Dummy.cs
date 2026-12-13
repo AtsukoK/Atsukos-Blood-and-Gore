@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Threading;
 using Comfort.Common;
 using EFT;
 using EFT.Ballistics;
@@ -10,158 +9,134 @@ using EFT.HealthSystem;
 using EFT.InventoryLogic;
 using HarmonyLib;
 using UnityEngine;
-using UnityEngine.AI;
 using Systems.Effects;
+using Diz.Jobs;
+using EFT.AssetsManager;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.1.26 hit designer: a real bot standing in the test room that does not die (unless a test asks for it), its AI off, hit by
-    // real rounds (the game's ballistics: every Blood & Gore part runs as on a real hit), knife hits and blasts. Spawned the way
-    // Atsuko's Spawn Scav does (BotSpawner.method_10 with a BotCreationData from the server), only where the bots run (no Fika raid,
-    // or the Fika host); as a Fika client there is no dummy (the room then uses its plain stand-in and spray-only test hits).
-    // Clean up: a living dummy leaves the map the game's way (BotLeaveData.RemoveFromMap); a dead one is taken out of the loot lists
-    // and switched off (as Atsuko's Body Cleanup does: its model never goes back to the game's pool).
+    // 1.2.0 test range (Range.cs): a body standing at the far end of the room under the hideout that does not die (unless a test or
+    // "next hit kills" asks for it), hit by real rounds (the game's ballistics: every Blood & Gore part runs as on a real hit), knife
+    // hits, blasts and the player's own shots. The hideout has no bot spawner, so the body is made the way the game makes a raid bot's
+    // (LocalPlayer.Create, as LocalGame.CreateBotByProfile) with no AI brain at all: it just stands. Its profile: a scav from the SPT
+    // server (session.LoadBots); if that does not come back, a copy of your own profile (new id, no gear: only the clothes).
+    // Gone: unregistered, disposed and back to the game's pool (as BaseLocalGame.CleanUp does with bots).
     internal static class Dummy
     {
         internal static Player P;
-        internal static BotOwner Bot;
         internal static bool KillNext;          // the next damage kills (a killing blow test)
+        internal static bool Dirty;             // hit since it was put up
         internal static string State = "none";
         static bool spawning;
-        static float spawnStarted, nextReady;
-        static BotCreationData ready;
-        static bool fetching;
+        static float spawnStarted, killUntil;
+        static Profile baseProfile; static bool baseIsMine, serverTried;
+        static int made;
         static Vector3 stand; static bool hasStand;
-        static readonly List<GameObject> hidden = new List<GameObject>();
-        static FieldInfo creatorF, zonesF, tokenF, inProcF;
-        static MethodInfo spawnM;
 
         internal static bool Alive => P != null && P.HealthController != null && P.HealthController.IsAlive;
-        internal static bool Can => Atsuko.Gore.GoreSync.OwnsBots();
-
+        internal static bool Can => Range.Active;
         internal static bool Is(Player p) => p != null && P != null && p == P;
 
         internal static void Tick(Vector3 standAt)
         {
             stand = standAt; hasStand = true;
-            if (P == null && !spawning) return;
-            if (P != null && Bot != null && Alive)
+            if (P != null && P.gameObject == null) { P = null; State = "none"; }
+            if (P != null && Alive)
             {
-                try { if (Bot.BotState == EBotState.Active) Bot.Disable(); } catch { }
                 // keep it standing on its spot, facing the shooter (-z)
                 if ((P.Position - stand).sqrMagnitude > 0.35f * 0.35f) try { P.Teleport(stand, false); } catch { }
                 try { P.Rotation = new Vector2(180f, 0f); } catch { }
             }
-            if (spawning && Time.time - spawnStarted > 25f) { spawning = false; State = "spawn took too long"; }
-        }
-
-        // a bot profile fetched ahead, so a new dummy is there at once
-        internal static void Prefetch()
-        {
-            if (!Can || fetching || ready != null || Time.time < nextReady) return;
-            if (!Look(out _, out var sp)) return;
-            Fetch(sp);
-        }
-
-        static async void Fetch(BotSpawner sp)
-        {
-            fetching = true;
-            try
-            {
-                var creator = (IBotCreator)creatorF.GetValue(sp);
-                var d = await BotCreationData.Create(new GetProfileDataParams(EPlayerSide.Savage, WildSpawnType.assault, BotDifficulty.easy, 0f), creator, 1, sp);
-                if (d != null) ready = d;
-            }
-            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy profile: " + e.Message); nextReady = Time.time + 10f; }
-            finally { fetching = false; }
+            if (spawning && Time.unscaledTime - spawnStarted > 30f) { spawning = false; State = "putting up the dummy took too long (log)"; }
         }
 
         internal static void Spawn()
         {
-            if (!Can) { State = "no dummy as a Fika client (the host runs the bots)"; return; }
+            if (!Can) { State = "the dummy is in the test range (main menu: BLOOD TEST RANGE)"; return; }
             if (spawning || P != null) return;
             Go();
         }
 
         static async void Go()
         {
-            spawning = true; spawnStarted = Time.time; State = "getting a bot from the server...";
+            spawning = true; spawnStarted = Time.unscaledTime;
             try
             {
-                if (!Look(out var bc, out var sp)) { State = "no bot spawner here"; spawning = false; return; }
                 var gw = Singleton<GameWorld>.Instance;
-                var me = gw?.MainPlayer;
-                Vector3 at = me != null ? me.Position : Vector3.zero;
-                if (NavMesh.SamplePosition(at + (me != null ? -me.Transform.forward * 4f : Vector3.zero), out var nh, 8f, NavMesh.AllAreas)) at = nh.position;
-                var zones = (BotZone[])zonesF.GetValue(sp);
-                BotZone zone = null; float best = float.MaxValue;
-                if (zones != null) foreach (var z in zones) { if (z == null) continue; float dd = (z.transform.position - at).sqrMagnitude; if (dd < best) { best = dd; zone = z; } }
-                if (zone == null) { State = "no bot zone on this map"; spawning = false; return; }
-                var data = ready; ready = null;
-                if (data == null) data = await BotCreationData.Create(new GetProfileDataParams(EPlayerSide.Savage, WildSpawnType.assault, BotDifficulty.easy, 0f), (IBotCreator)creatorF.GetValue(sp), 1, sp);
-                if (data == null) { State = "no bot profile came back"; spawning = false; return; }
-                int core = 0;
-                try { var gp = bc.CoversData?.GetClosest(at); if (gp != null) core = gp.CorePointId; } catch { }
-                data.AddPosition(at, core);
-                if (inProcF != null) inProcF.SetValue(sp, (int)inProcF.GetValue(sp) + 1);
-                var src = (CancellationTokenSource)tokenF.GetValue(sp);
-                State = "placing the bot...";
-                spawnM.Invoke(sp, new object[] { zone, data, new Action<BotOwner>(Got), src.Token });
+                if (gw == null || gw.MainPlayer == null) { State = "no game world"; return; }
+                if (baseProfile == null && !serverTried)
+                {
+                    serverTried = true;
+                    State = "getting a scav from the server...";
+                    baseProfile = await FromServer();
+                    baseIsMine = false;
+                }
+                if (baseProfile == null) { baseProfile = gw.MainPlayer.Profile; baseIsMine = true; }
+                State = "putting up the dummy...";
+                var prof = baseProfile.Clone();
+                prof.Id = MongoID.Generate(true).ToString();
+                if (baseIsMine || Plugin.RangeStripDummy.Value) Strip(prof);
+                await HideoutPlayer.UpdateHideoutBundles(prof, JobYieldPriority.Low);
+                if (!Range.Active) { State = "none"; return; }
+                Vector3 at = hasStand ? stand : TestRoom.Stand;
+                int id = 900 + (++made);
+                var lp = await LocalPlayer.Create(gw, id, at, Quaternion.Euler(0f, 180f, 0f), "Player", "", EPointOfView.ThirdPerson, prof, true,
+                    EUpdateQueue.Update, Player.EUpdateMode.Auto, Player.EUpdateMode.Auto, AppEnvironment.Config.CharacterController.BotPlayerMode,
+                    () => 1f, () => 1f, new DumbStatisticsManager(), ThirdPersonCustomizationFilter.Default, null, ELocalMode.TRAINING, false, true);
+                if (lp == null) { State = "the game made no body (log)"; return; }
+                if (!Range.Active) { P = lp; Remove(); return; }
+                P = lp; Dirty = false; KillNext = false;
+                try { lp.Teleport(at, true); lp.Rotation = new Vector2(180f, 0f); } catch { }
+                State = "ready";
+                Plugin.Log.LogInfo($"[Blood & Gore] test range dummy up ({(baseIsMine ? "copy of your profile" : "scav from the server")}, {prof.Info?.Nickname})");
             }
-            catch (Exception e) { Plugin.Log.LogError("[Blood & Gore] dummy spawn: " + e); State = "spawn failed (log)"; spawning = false; }
+            catch (Exception e) { Plugin.Log.LogError("[Blood & Gore] test range dummy: " + e); State = "the dummy could not be put up (log)"; }
+            finally { spawning = false; }
         }
 
-        static void Got(BotOwner bo)
+        static async System.Threading.Tasks.Task<Profile> FromServer()
         {
-            spawning = false;
             try
             {
-                Bot = bo; P = bo?.GetPlayer;
-                if (P == null) { State = "spawned without a body"; return; }
-                try { bo.Disable(); } catch { }
-                if (hasStand) P.Teleport(stand, false);
-                State = "ready";
-                Plugin.Log.LogInfo($"[Blood & Gore] hit designer dummy: {P.Profile?.Nickname} placed in the test room");
+                var app = Singleton<ClientApplication<IEftSession>>.Instantiated ? Singleton<ClientApplication<IEftSession>>.Instance : null;
+                var s = app?.GetClientBackEndSession();
+                if (s == null) return null;
+                var t = s.LoadBots(new List<CountTypeBotWave> { new CountTypeBotWave(1, WildSpawnType.assault, BotDifficulty.easy) });
+                var done = await System.Threading.Tasks.Task.WhenAny(t, System.Threading.Tasks.Task.Delay(12000));
+                if (done != t) { Plugin.Log.LogWarning("[Blood & Gore] test range: the server sent no scav in 12 s, the dummy is a copy of you"); return null; }
+                var arr = t.Result;
+                if (arr == null || arr.Length == 0 || arr[0] == null) { Plugin.Log.LogWarning("[Blood & Gore] test range: the server sent no scav, the dummy is a copy of you"); return null; }
+                return arr[0];
             }
-            catch (Exception e) { Plugin.Log.LogError("[Blood & Gore] dummy placing: " + e); State = "placing failed (log)"; }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range: no scav from the server (" + e.GetBaseException().Message + "), the dummy is a copy of you"); return null; }
         }
 
-        static bool Look(out BotsController bc, out BotSpawner sp)
+        // everything worn or carried off (the clothes are not items: they stay)
+        static void Strip(Profile prof)
         {
-            bc = null; sp = null;
-            var game = Singleton<IBotGame>.Instantiated ? Singleton<IBotGame>.Instance : null;
-            if (game == null || game.BotsController == null) return false;
-            bc = game.BotsController; sp = bc.BotSpawner;
-            if (sp == null) return false;
-            if (creatorF == null)
+            int n = 0;
+            try
             {
-                var t = typeof(BotSpawner);
-                creatorF = AccessTools.Field(t, "_botCreator");
-                zonesF = AccessTools.Field(t, "_allBotZones");
-                tokenF = AccessTools.Field(t, "_cancellationTokenSource");
-                inProcF = AccessTools.Field(t, "_inSpawnProcess");
-                spawnM = AccessTools.Method(t, "method_10", new[] { typeof(BotZone), typeof(BotCreationData), typeof(Action<BotOwner>), typeof(CancellationToken) });
-                if (creatorF == null || zonesF == null || tokenF == null || spawnM == null)
-                { Plugin.Log.LogError($"[Blood & Gore] dummy: game spawner changed (creator {creatorF != null}, zones {zonesF != null}, token {tokenF != null}, method_10 {spawnM != null})"); creatorF = null; return false; }
+                foreach (var slot in prof.Inventory.Equipment.GetAllSlots().ToList())
+                {
+                    if (slot?.ContainedItem == null) continue;
+                    try { if (slot.RemoveItemWithoutRestrictions().Succeeded) n++; } catch { }
+                }
             }
-            return true;
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range dummy gear: " + e.Message); }
+            Plugin.Log.LogInfo($"[Blood & Gore] test range dummy: {n} gear items taken off");
         }
 
-        // the dummy gone: a living one leaves the map, a dead one is switched off; its blood registry entry freed
+        // the dummy gone: out of the world, disposed, back to the pool; its blood registry entry freed
         internal static void Remove()
         {
-            var p = P; var bo = Bot;
-            P = null; Bot = null; KillNext = false; State = "none";
+            var p = P;
+            P = null; KillNext = false; Dirty = false; State = "none";
             if (p == null) return;
             try { Bodies.Forget(p); } catch { }
+            var gw = Singleton<GameWorld>.Instantiated ? Singleton<GameWorld>.Instance : null;
             try
             {
-                if (p.HealthController != null && p.HealthController.IsAlive && bo != null && bo.LeaveData != null) { bo.LeaveData.RemoveFromMap(); return; }
-            }
-            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy leave: " + e.Message); }
-            try
-            {
-                var gw = Singleton<GameWorld>.Instance;
                 if (gw != null)
                 {
                     var c = gw.LootList.OfType<EFT.Interactive.Corpse>().FirstOrDefault(x => x != null && x.gameObject == p.gameObject);
@@ -174,16 +149,21 @@ namespace Atsuko.BloodFlow
                 }
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy corpse: " + e.Message); }
-            try { p.gameObject.SetActive(false); hidden.Add(p.gameObject); } catch { }
+            try { if (gw != null && gw.RegisteredPlayers.Contains(p)) gw.UnregisterPlayer(p); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy unregister: " + e.Message); }
+            try { p.Dispose(); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy dispose: " + e.Message); }
+            try { AssetPoolObject.ReturnToPool(p.gameObject); }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy to pool: " + e.Message); try { p.gameObject.SetActive(false); } catch { } }
         }
 
-        internal static void Reset() { P = null; Bot = null; spawning = false; ready = null; KillNext = false; State = "none"; hidden.Clear(); }
+        internal static void Reset() { P = null; spawning = false; KillNext = false; Dirty = false; State = "none"; baseProfile = null; serverTried = false; }
 
         // ---------------- damage: none, unless this test kills ----------------
         internal static void DamagePre(ActiveHealthController __instance, ref float damage)
         {
             if (P == null || __instance == null || __instance.Player != P) return;
-            damage = KillNext ? damage * 60f + 200f : 0f;
+            Dirty = true; Range.Hit();
+            if (Range.KillArmed) { Range.KillArmed = false; killUntil = Time.time + 0.3f; }
+            damage = KillNext || Time.time < killUntil ? damage * 60f + 200f : 0f;
         }
 
         // ---------------- where to aim ----------------

@@ -6,8 +6,8 @@ using UnityEngine.Rendering;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.1.25-1.1.26 hit designer: a small lit room built far under the map while a raid runs (nobody sees it, the player does not
-    // move); a camera in it is shown in the designer window (Designer.cs). The dummy (Dummy.cs) stands in it; test hits are real.
+    // 1.1.25-1.2.0 hit designer: a lit, walled range built far under the hideout (1.2.0; before: under the raid map); the player walks
+    // in it (Range.cs) and a camera in it is shown in the designer window (Designer.cs). The dummy (Dummy.cs) stands in it; test hits are real.
     // The game's decal renderer only draws into the main camera and scope cameras (DeferredDecalRenderer.CanBeRendered), so the room
     // camera has its own command buffer drawing the same decal meshes (World.AllMeshes) the same way (BeforeLighting into the GBuffer).
     // Overlays (drawn only into the room camera): every landing in the room as a dot coloured by what threw it, the flight paths
@@ -24,11 +24,12 @@ namespace Atsuko.BloodFlow
         static readonly int normalsId = Shader.PropertyToID("_NormalsCopy");
         internal static string MatNote = "";
         const float Depth = 1500f;
-        internal static Vector3 Stand => O + new Vector3(0f, 0.05f, 0f);           // where the dummy stands
-        internal static Vector3 Muzzle => O + new Vector3(0f, 1.45f, -2.6f);        // where test rounds come from
+        internal static Vector3 D => O + new Vector3(0f, 0f, 3f);                   // 1.2.0: the dummy's spot (far end of the range)
+        internal static Vector3 Stand => D + new Vector3(0f, 0.05f, 0f);           // where the dummy stands
+        internal static Vector3 Muzzle => D + new Vector3(0f, 1.45f, -2.6f);        // where test rounds come from
         internal static bool Built => root != null;
         internal static bool Live;                         // the window is open: draw, record
-        internal static bool Recording => Live && root != null;
+        internal static bool Recording => root != null && (Live || Range.Active);
 
         internal static bool In(Vector3 p) => root != null && Box.Contains(p);
         internal static Vector3 Eye(Vector3 p, Vector3 mainCam) => Cam != null && Cam.enabled && In(p) ? Cam.transform.position : mainCam;
@@ -53,10 +54,10 @@ namespace Atsuko.BloodFlow
             if (Cam == null) return;
             Pitch = Mathf.Clamp(Pitch, -10f, 88f); Dist = Mathf.Clamp(Dist, 0.6f, 6.5f);
             var rot = Quaternion.Euler(Pitch, Yaw, 0f);
-            Vector3 f = O + Focus;
+            Vector3 f = D + Focus;
             Vector3 pos = f - rot * Vector3.forward * Dist;
             // stay inside the room
-            pos.x = Mathf.Clamp(pos.x, O.x - 2.85f, O.x + 2.85f); pos.z = Mathf.Clamp(pos.z, O.z - 3.4f, O.z + 2.45f); pos.y = Mathf.Clamp(pos.y, O.y + 0.1f, O.y + 6f);
+            pos.x = Mathf.Clamp(pos.x, O.x - 3.35f, O.x + 3.35f); pos.z = Mathf.Clamp(pos.z, O.z - 7.1f, O.z + 5.35f); pos.y = Mathf.Clamp(pos.y, O.y + 0.1f, O.y + 3.35f);
             Cam.transform.position = pos;
             Cam.transform.rotation = Quaternion.LookRotation(f - pos, Vector3.up);
         }
@@ -84,23 +85,27 @@ namespace Atsuko.BloodFlow
             int ballistic = PickLayer(), walk = LayerMask.NameToLayer("LowPolyCollider");
             var floorMat = MakeMat(new Color(0.55f, 0.55f, 0.53f));
             var wallMat = MakeMat(new Color(0.68f, 0.67f, 0.64f));
-            Box3("floor", new Vector3(0f, -0.1f, 0f), new Vector3(7f, 0.2f, 8f), floorMat, ballistic, walk);
-            Box3("back wall", new Vector3(0f, 1.75f, 2.6f), new Vector3(7f, 3.5f, 0.2f), wallMat, ballistic, walk);
-            Box3("left wall", new Vector3(-3f, 1.75f, -0.5f), new Vector3(0.2f, 3.5f, 7f), wallMat, ballistic, walk);
-            Box3("right wall", new Vector3(3f, 1.75f, -0.5f), new Vector3(0.2f, 3.5f, 7f), wallMat, ballistic, walk);
+            // 1.2.0: a walkable range (the player arrives at z -4.6, the dummy stands at z 3): 7 m wide, 13 m long, 3.6 m high
+            Box3("floor", new Vector3(0f, -0.1f, -0.9f), new Vector3(7.4f, 0.2f, 13.4f), floorMat, ballistic, walk);
+            Box3("ceiling", new Vector3(0f, 3.7f, -0.9f), new Vector3(7.4f, 0.2f, 13.4f), wallMat, ballistic, walk);
+            Box3("back wall", new Vector3(0f, 1.8f, 5.6f), new Vector3(7.4f, 3.8f, 0.2f), wallMat, ballistic, walk);
+            Box3("front wall", new Vector3(0f, 1.8f, -7.5f), new Vector3(7.4f, 3.8f, 0.2f), wallMat, ballistic, walk);
+            Box3("left wall", new Vector3(-3.6f, 1.8f, -0.9f), new Vector3(0.2f, 3.8f, 13.4f), wallMat, ballistic, walk);
+            Box3("right wall", new Vector3(3.6f, 1.8f, -0.9f), new Vector3(0.2f, 3.8f, 13.4f), wallMat, ballistic, walk);
             // a stand-in where the dummy stands (no collider; hidden while a real dummy is there)
             var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
             body.name = "stand-in";
             UnityEngine.Object.Destroy(body.GetComponent<Collider>());
             body.transform.SetParent(root.transform, false);
-            body.transform.localPosition = new Vector3(0f, 0.9f, 0f);
+            body.transform.localPosition = new Vector3(0f, 0.9f, 3f);
             body.transform.localScale = new Vector3(0.45f, 0.9f, 0.3f);
             body.GetComponent<Renderer>().sharedMaterial = MakeMat(new Color(0.25f, 0.28f, 0.3f));
             standIn = body.transform;
-            Light("light front", new Vector3(-1.2f, 3.2f, -2.2f), 2.2f);
-            Light("light back", new Vector3(1.5f, 3.2f, 1.2f), 1.6f);
-            Light("light low", new Vector3(1.8f, 0.8f, -1.8f), 0.8f);
-            Box = new Bounds(O + new Vector3(0f, 2f, 0f), new Vector3(12f, 9f, 12f));
+            Light("light front", new Vector3(-1.2f, 3.3f, 0.8f), 2.2f);
+            Light("light back", new Vector3(1.5f, 3.3f, 4.2f), 1.6f);
+            Light("light low", new Vector3(1.8f, 0.8f, 1.2f), 0.8f);
+            Light("light shooter", new Vector3(0f, 3.3f, -4.6f), 1.4f);
+            Box = new Bounds(O + new Vector3(0f, 1.8f, -0.9f), new Vector3(9f, 6f, 16f));
 
             Rt = new RenderTexture(1280, 800, 24, RenderTextureFormat.ARGB32) { name = "B&G test room", antiAliasing = 1 };
             Rt.Create();
@@ -182,16 +187,21 @@ namespace Atsuko.BloodFlow
         // every frame while open: decals into the room camera, overlays, the stand-in shown only without a dummy
         internal static void Tick()
         {
-            if (!Live || Cam == null) return;
+            if (root == null) return;
             if (standIn != null) standIn.gameObject.SetActive(Dummy.P == null);
-            cb.Clear();
-            cb.GetTemporaryRT(normalsId, -1, -1);
-            cb.Blit(BuiltinRenderTextureType.GBuffer2, normalsId);
-            cb.SetRenderTarget(new RenderTargetIdentifier[] { BuiltinRenderTextureType.GBuffer0, BuiltinRenderTextureType.GBuffer1, BuiltinRenderTextureType.GBuffer2, BuiltinRenderTextureType.GBuffer3 }, BuiltinRenderTextureType.CameraTarget);
-            foreach (var kv in World.AllMeshes())
-                if (kv.Key != null && kv.Value != null && kv.Value.Mesh != null) cb.DrawMesh(kv.Value.Mesh, Matrix4x4.identity, kv.Key);
-            cb.ReleaseTemporaryRT(normalsId);
-            DrawOverlays();
+            if (Live && Cam != null)
+            {
+                cb.Clear();
+                cb.GetTemporaryRT(normalsId, -1, -1);
+                cb.Blit(BuiltinRenderTextureType.GBuffer2, normalsId);
+                cb.SetRenderTarget(new RenderTargetIdentifier[] { BuiltinRenderTextureType.GBuffer0, BuiltinRenderTextureType.GBuffer1, BuiltinRenderTextureType.GBuffer2, BuiltinRenderTextureType.GBuffer3 }, BuiltinRenderTextureType.CameraTarget);
+                foreach (var kv in World.AllMeshes())
+                    if (kv.Key != null && kv.Value != null && kv.Value.Mesh != null) cb.DrawMesh(kv.Value.Mesh, Matrix4x4.identity, kv.Key);
+                cb.ReleaseTemporaryRT(normalsId);
+            }
+            // 1.2.0: the marks also in the room itself (every camera) when asked for
+            bool world = Range.Active && Plugin.RangeWorldMarks.Value;
+            if (Live || world) DrawOverlays(world ? null : Cam);
             Stats();
         }
 
@@ -215,6 +225,7 @@ namespace Atsuko.BloodFlow
             if (!Count.TryGetValue(src, out var c)) Count[src] = c = new int[2];
             c[floor ? 0 : 1]++;
             dirty = true;
+            Range.Hit();
         }
 
         static void Stats()
@@ -246,7 +257,7 @@ namespace Atsuko.BloodFlow
         static bool dirty = true;
         static int ringsHash;
 
-        static void DrawOverlays()
+        static void DrawOverlays(Camera to)
         {
             if (lineMat == null)
             {
@@ -263,9 +274,9 @@ namespace Atsuko.BloodFlow
             int h = Rings.Count; foreach (var r in Rings) h = h * 31 + r.r.GetHashCode() + r.c.GetHashCode();
             if (h != ringsHash) { BuildRings(); ringsHash = h; }
             var big = new Bounds(O, Vector3.one * 100f);
-            if (ShowMarks && Marks.Count > 0) { dotMesh.bounds = big; Graphics.DrawMesh(dotMesh, Matrix4x4.identity, lineMat, 0, Cam); }
-            if (ShowPaths && Marks.Count > 0) { pathMesh.bounds = big; Graphics.DrawMesh(pathMesh, Matrix4x4.identity, lineMat, 0, Cam); }
-            if (ShowRings && Rings.Count > 0) { ringMesh.bounds = big; Graphics.DrawMesh(ringMesh, Matrix4x4.identity, lineMat, 0, Cam); }
+            if (ShowMarks && Marks.Count > 0) { dotMesh.bounds = big; Graphics.DrawMesh(dotMesh, Matrix4x4.identity, lineMat, 0, to); }
+            if (ShowPaths && Marks.Count > 0) { pathMesh.bounds = big; Graphics.DrawMesh(pathMesh, Matrix4x4.identity, lineMat, 0, to); }
+            if (ShowRings && Rings.Count > 0) { ringMesh.bounds = big; Graphics.DrawMesh(ringMesh, Matrix4x4.identity, lineMat, 0, to); }
         }
 
         static void BuildDots()

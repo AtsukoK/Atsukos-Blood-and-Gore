@@ -26,7 +26,7 @@ namespace Atsuko.Gore
         // offline, or the Fika host: the bots live here
         internal static bool OwnsBots()
         {
-            if (!Fika) return true;
+            if (!Fika || Atsuko.BloodFlow.Range.InHideout) return true;   // 1.2.0: the hideout is never shared
             try { return GoreNet.IsServer; } catch { return true; }
         }
 

@@ -102,7 +102,7 @@ namespace Atsuko.BloodFlow
                 "Laser trigger does", "Settings copied from the old files", "Test: own body shader (look check)", "Test: shader holes instead of cuts", "Shader holes: heads too", "Shots inside a shader hole grow it", "Join shader holes that touch", "Keep wound paint out of shader holes");
             // 1.1.23 (user): testers' requests, on their own tab for now
             Put("21. Special requests", "Directional floor splats only from the killing blow");
-            Put("22. Hit designer (test)", "Hit designer key (test room)");
+            Put("22. Hit designer (test)", "Hit designer key (test room)", "Test range button in the main menu", "Test range weapon key", "Test range clean up key", "Test range new dummy key", "Test range next hit kills key", "Test range clean up by itself after (s)", "Test range weapon out on arrival", "Test range dummy wears only clothes", "Test range marks in the world");
         }
 
         // 1.1.2: settings moved between the new sections after 1.0.99: new section + key -> the section they had before

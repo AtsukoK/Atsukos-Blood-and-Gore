@@ -91,7 +91,6 @@ namespace Atsuko.BloodFlow
         static float timeScale = 1f;
         static readonly float[] speeds = { 1f, 0.5f, 0.25f, 0.1f, 0f };
         static readonly string[] speedNames = { "Normal", "1/2", "1/4", "1/10", "Pause" };
-        static bool dummyDirty;
 
         // ---------------- tick ----------------
         internal static void Tick()
@@ -105,10 +104,9 @@ namespace Atsuko.BloodFlow
             if (!Open) return;
             if (!World.Ready) { Show(false); return; }
             Map();
-            TestRoom.Tick();
-            Dummy.Tick(TestRoom.Stand);
-            if (Dummy.P == null && Dummy.Can && Dummy.State == "none" && !wantFire) Dummy.Spawn();
-            Dummy.Prefetch();
+            // 1.2.0: the room, the dummy and the picture live in the test range (Range.cs ticks them); elsewhere: settings only
+            bool live = Range.Active && TestRoom.Built;
+            if (TestRoom.Live != live) TestRoom.SetLive(live);
             RunQueue();
             Rings();
         }
@@ -117,9 +115,7 @@ namespace Atsuko.BloodFlow
         {
             if (on)
             {
-                try { TestRoom.Ensure(); }
-                catch (Exception e) { Plugin.Log.LogError("[Blood & Gore] test room could not be built: " + e); return; }
-                Open = true; TestRoom.SetLive(true);
+                Open = true; TestRoom.SetLive(Range.Active && TestRoom.Built);
                 Plugin.Log.LogInfo("[Blood & Gore] hit designer open");
             }
             else
@@ -138,7 +134,7 @@ namespace Atsuko.BloodFlow
 
         static void SetSpeed(float s)
         {
-            if (s != 1f && Atsuko.Gore.GoreSync.Fika) { info = "Slow motion is for raids without Fika (it would put you out of step with the others)"; s = 1f; }
+            if (s != 1f && Atsuko.Gore.GoreSync.Fika && !Range.InHideout) { info = "Slow motion is for raids without Fika (it would put you out of step with the others)"; s = 1f; }
             timeScale = s; Time.timeScale = s;
         }
 
@@ -160,13 +156,12 @@ namespace Atsuko.BloodFlow
         static void Press(bool same)
         {
             if (!same) seed++;
+            if (!Range.Active) { info = "Test hits are in the test range"; return; }
             queue.Clear(); Dummy.KillNext = false;
             TestRoom.ClearBlood();
-            if (Dummy.Can && (Dummy.P == null || (freshDummy && dummyDirty)))
+            if (Dummy.P == null || (freshDummy && Dummy.Dirty))
             {
-                if (Dummy.P != null) Dummy.Remove();
-                dummyDirty = false;
-                Dummy.Spawn();
+                Range.NewDummy();
                 wantFire = true; wantSame = same; waitUntil = Time.unscaledTime + 20f;
                 info = "Getting a fresh dummy...";
                 return;
@@ -187,7 +182,7 @@ namespace Atsuko.BloodFlow
                 else info = $"{ev.Name} needs the dummy ({Dummy.State})";
                 return;
             }
-            dummyDirty = true;
+            Dummy.Dirty = true;
             Vector3 from = TestRoom.Muzzle;
             Vector3 Aim(EBodyPartColliderType t) { var c = Dummy.Part(t); return c != null ? c.bounds.center : TestRoom.Stand + Vector3.up * 1.2f; }
             switch (ev.T)
@@ -230,7 +225,7 @@ namespace Atsuko.BloodFlow
         {
             float punch = new[] { 0.7f, 1f, 1.15f, 1.35f, 1.7f, 1.2f }[roundIx];
             float energy = Mathf.Clamp01(0.8f * punch), sz = Plugin.SizeByPower.Value ? 0.715f * punch : 1f;
-            Vector3 dir = Vector3.forward, hp = TestRoom.O + new Vector3(0f, 1.3f, -0.12f), ep = hp + dir * 0.24f;
+            Vector3 dir = Vector3.forward, hp = TestRoom.Stand + new Vector3(0f, 1.25f, -0.12f), ep = hp + dir * 0.24f;
             try
             {
                 Spray.Squirt(hp, -dir, dir, energy, sz, null);
@@ -529,6 +524,7 @@ namespace Atsuko.BloodFlow
         static void DrawRight(Rect r)
         {
             GUILayout.BeginArea(r);
+            if (!Range.Active) { DrawNoRange(); GUILayout.EndArea(); return; }
             var ev = events[evIx];
             float pw = r.width, ph = pw * 0.625f;
             var pic = GUILayoutUtility.GetRect(pw, ph, GUILayout.Width(pw), GUILayout.Height(ph));
@@ -571,15 +567,24 @@ namespace Atsuko.BloodFlow
             GUI.backgroundColor = c0;
             if (GUILayout.Button("Same hit again", GUILayout.Height(38))) Press(true);
             if (GUILayout.Button("Clear", GUILayout.Height(38), GUILayout.Width(70))) { int n = TestRoom.ClearBlood(); info = $"{n} marks and pieces cleared"; }
-            if (GUILayout.Button("New dummy", GUILayout.Height(38), GUILayout.Width(95))) { TestRoom.ClearBlood(); if (Dummy.P != null) Dummy.Remove(); dummyDirty = false; Dummy.Spawn(); }
+            if (GUILayout.Button("New dummy", GUILayout.Height(38), GUILayout.Width(95))) { TestRoom.ClearBlood(); Range.NewDummy(); }
             GUILayout.EndHorizontal();
+            // 1.2.0: shoot it yourself
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button(Range.WeaponOut ? "Put weapon away" : "Take weapon out", GUILayout.Height(28))) Range.Weapon(!Range.WeaponOut);
+            var c1 = GUI.backgroundColor; if (Range.KillArmed) GUI.backgroundColor = new Color(1f, 0.45f, 0.45f);
+            if (GUILayout.Button(Range.KillArmed ? "Next hit kills: ON" : "Next hit kills", GUILayout.Height(28))) Range.KillArmed = !Range.KillArmed;
+            GUI.backgroundColor = c1;
+            if (GUILayout.Button("Back to the hideout", GUILayout.Height(28))) { Show(false); Range.Leave(); }
+            GUILayout.EndHorizontal();
+            GUILayout.Label($"To shoot it yourself: close this window ({Plugin.HitDesignerKey.Value}), take the weapon out ({Plugin.RangeWeaponKey.Value}). Changes here work at once.", sHelp);
             string ds = Dummy.P != null ? (Dummy.Alive ? "dummy ready" : "dummy down") : Dummy.State;
             GUILayout.Label($"{(info.Length > 0 ? info : "Pick what happens on the left, then Fire test.")}   ·   {ds}", sSmall);
 
             // what it made
             int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
             double avg = TestRoom.MsFrames > 0 ? TestRoom.MsSum / TestRoom.MsFrames : 0;
-            GUILayout.Label($"This hit made {floor + wall} marks ({floor} floor, {wall} walls){(TestRoom.MsFrames > 0 ? $"  ·  blood work {avg:0.00} ms a frame, most {TestRoom.MsPeak:0.0} ms" : "")}", sSmall);
+            GUILayout.Label($"Since the last clean up: {floor + wall} marks ({floor} floor, {wall} walls){(TestRoom.MsFrames > 0 ? $"  ·  blood work {avg:0.00} ms a frame, most {TestRoom.MsPeak:0.0} ms" : "")}", sSmall);
             foreach (var kv in TestRoom.Count.OrderByDescending(k => k.Value[0] + k.Value[1]))
             {
                 GUILayout.BeginHorizontal();
@@ -589,6 +594,22 @@ namespace Atsuko.BloodFlow
                 GUILayout.EndHorizontal();
             }
             GUILayout.EndArea();
+        }
+
+        // 1.2.0: not in the test range: settings only, and the way there
+        static void DrawNoRange()
+        {
+            GUILayout.Space(30);
+            GUILayout.Label("Live picture, test hits and the dummy", sHead);
+            GUILayout.Label("They are in the BLOOD TEST RANGE: a walled, lit room under the hideout with a dummy that does not die. Your inventory, stash and gear work there as in the hideout; take your weapon out and shoot the dummy yourself, or fire test hits from here. The room cleans itself after the last hit.", sSmall);
+            GUILayout.Space(10);
+            if (Range.InHideout)
+            {
+                var c0 = GUI.backgroundColor; GUI.backgroundColor = new Color(1f, 0.45f, 0.45f);
+                if (GUILayout.Button(Range.Wanted ? "Going there..." : "Go to the test range", GUILayout.Height(44))) { Range.GoNow(); Show(false); }
+                GUI.backgroundColor = c0;
+            }
+            else GUILayout.Label("Get there from the main menu: BLOOD TEST RANGE (under HIDEOUT). Settings changed here in a raid work at once.", sSmall);
         }
     }
 }
