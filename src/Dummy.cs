@@ -98,16 +98,21 @@ namespace Atsuko.BloodFlow
                 try { foreach (var c in p.GetComponentsInChildren<Collider>(false)) { if (c == null || !c.enabled || c.isTrigger) continue; cols++; layers.Add(LayerMask.LayerToName(c.gameObject.layer)); } } catch { }
                 Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} died: {rbs.Length} rigidbodies ({kin} kinematic), {cols} solid colliders on {string.Join(", ", layers)}; body at y {p.Position.y - floorY:0.00} m over the floor");
             }
+            // 1.2.8: only a real fall-through (25 cm under), at most 3 lifts, the body keeps moving (1.2.6 lifted on a few cm of normal
+            // contact and stopped it every time: the bodies bounced and froze in the air)
+            if (caught[i] >= 3) return;
             float min = float.MaxValue;
             foreach (var rb in rbs) if (rb != null && !rb.isKinematic) min = Mathf.Min(min, rb.worldCenterOfMass.y);
-            if (min == float.MaxValue || min > floorY - 0.03f) return;
-            float up = floorY + 0.12f - min;
+            if (min == float.MaxValue || min > floorY - 0.25f) return;
+            float up = floorY + 0.25f - min;
             foreach (var rb in rbs)
             {
                 if (rb == null || rb.isKinematic) continue;
-                rb.position += Vector3.up * up; rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero;
+                rb.position += Vector3.up * up;
+                var v = rb.velocity; if (v.y < 0f) v.y = 0f; rb.velocity = v;
             }
-            if (caught[i]++ == 0) Plugin.Log.LogWarning($"[Blood & Gore] test range {Name(i)}: its body sank {-(min - floorY):0.00} m under the floor, lifted back (more such lifts are not logged)");
+            caught[i]++;
+            Plugin.Log.LogWarning($"[Blood & Gore] test range {Name(i)}: its body fell {-(min - floorY):0.00} m through the floor, lifted back ({caught[i]} of 3)");
         }
 
         // every dummy that should be there and is not: put up
@@ -243,14 +248,34 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy corpse: " + e.Message); }
             try { if (gw != null && gw.RegisteredPlayers.Contains(p)) gw.UnregisterPlayer(p); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy unregister: " + e.Message); }
             try { p.Dispose(); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy dispose: " + e.Message); }
-            try { AssetPoolObject.ReturnToPool(p.gameObject); }
-            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy to pool: " + e.Message); try { p.gameObject.SetActive(false); } catch { } }
+            // 1.2.8: destroyed, not back to the game's pool (a cut-up / blown-apart body came back out of the pool as the next dummy)
+            try { UnityEngine.Object.Destroy(p.gameObject); }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy destroy: " + e.Message); try { p.gameObject.SetActive(false); } catch { } }
         }
 
         internal static void Reset()
         {
             for (int i = 0; i < 2; i++) { Ps[i] = null; spawningA[i] = false; DirtyA[i] = false; States[i] = "none"; }
             KillNext = false; baseProfile = null; fetchTask = null; Target = 0;
+        }
+
+        // ---------------- 1.2.8: a dummy's death must not cut its killing hit short ----------------
+        // no kill credit for a dummy (stats, quests, achievements of the shooter)
+        internal static bool KilledByPre(Player __instance) => !Is(__instance);
+        static int deadErrs;
+        // anything in the game's death code that fails on a dummy (no bot brain, the hideout) is written down and swallowed, so the
+        // hit goes on to its impact effect and the blood
+        internal static Exception OnDeadFinalizer(Player __instance, Exception __exception)
+        {
+            if (__exception == null || !Is(__instance)) return __exception;
+            if (deadErrs++ < 5) Plugin.Log.LogWarning("[Blood & Gore] test range dummy death (swallowed, the hit goes on): " + __exception);
+            return null;
+        }
+        static int shotErrs;
+        internal static Exception ShotFinalizer(Exception __exception)
+        {
+            if (__exception != null && Range.Active && shotErrs++ < 5) Plugin.Log.LogWarning("[Blood & Gore] test range: the game's shot handling failed: " + __exception);
+            return __exception;
         }
 
         // ---------------- damage: none, unless this test kills ----------------

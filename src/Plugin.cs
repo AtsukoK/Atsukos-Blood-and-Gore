@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.7")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.8")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -304,6 +304,13 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
                 var ad = AccessTools.Method(typeof(EFT.HealthSystem.ActiveHealthController), "ApplyDamage", new[] { typeof(EBodyPart), typeof(float), typeof(DamageInfo) });
                 if (ad != null) h.Patch(ad, prefix: new HarmonyMethod(typeof(Dummy), nameof(Dummy.DamagePre))); else Log.LogWarning("[Blood & Gore] ActiveHealthController.ApplyDamage not found: the hit designer dummy can die");
                 // 1.2.0 test range: the main menu button, and the dummy taken away when the hideout closes
+                // 1.2.8: a dummy's death cannot cut its killing hit short; no kill credit for dummies
+                var kb = AccessTools.Method(typeof(EFT.Player), "OnBeenKilledByAggressor");
+                if (kb != null) h.Patch(kb, prefix: new HarmonyMethod(typeof(Dummy), nameof(Dummy.KilledByPre)));
+                var od = AccessTools.Method(typeof(EFT.Player), "OnDead", new[] { typeof(EDamageType) });
+                if (od != null) h.Patch(od, finalizer: new HarmonyMethod(typeof(Dummy), nameof(Dummy.OnDeadFinalizer)));
+                var sd = AccessTools.Method(typeof(EFT.ClientGameWorld), "ShotDelegate");
+                if (sd != null) h.Patch(sd, finalizer: new HarmonyMethod(typeof(Dummy), nameof(Dummy.ShotFinalizer)));
                 var ma = AccessTools.Method(typeof(EFT.UI.MenuScreen), "Awake");
                 if (ma != null) h.Patch(ma, postfix: new HarmonyMethod(typeof(Range), nameof(Range.MenuAwakePost))); else Log.LogWarning("[Blood & Gore] MenuScreen.Awake not found: no test range button in the main menu");
                 var se = AccessTools.Method(typeof(EFT.HideoutPlayer), "OnGameSessionEnd");
