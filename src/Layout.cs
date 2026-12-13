@@ -48,7 +48,7 @@ namespace Atsuko.BloodFlow
             Put("10. Pools, runs and drips", "Pools under bodies", "New pool for new hits on the dead", "Pool size", "Pool growth seconds",
                 "Pools follow dragged bodies", "Drips off edges", "Runs down walls", "Blood runs over edges", "Curved runs", "Own shaders",
                 "Wall run speed", "Run length", "Wall runs: mostly short", "Drip trails", "Drip trails from yourself",
-                "Pool streaks: how many", "Pool streaks: length", "Pool streaks: width", "Pool size variation", "Small splash pools: streaks", "Wall runs: thickness", "Wall runs: how many per big splat", "Wall runs: how often drops start one", "Wall runs: length variation", "Ceiling drips: how many", "Ceiling drips: drop size", "Ceiling drips: keep dripping for (s)", "Ceiling splat size");
+                "Pool streaks: how many", "Pool streaks: length", "Pool streaks: width", "Pool size variation", "Small splash pools: streaks", "Wall runs: thickness", "Wall runs: how many per big splat", "Wall runs: how often drops start one", "Wall runs: length variation", "Ceiling drips: how many", "Ceiling drips: drop size", "Ceiling drips: keep dripping for (s)", "Ceiling splat size", "Curved runs: bend variety", "Curved runs: point away from the splat centre", "Curved runs: share that run straight down", "Wall runs: share that fork");
             Put("11. Game and HollywoodFX blood", "Replace the game blood", "Darken the game blood", "Game wall blood behind every hit",
                 "HollywoodFX pictures for stains and spatter", "Turn off HollywoodFX stains and splatter");
             Put("12. Gore: general", "Wound mode", "Cutting ease (cut mode)", "Cut size", "Gore from shots on the dead", "Clean cut edges",

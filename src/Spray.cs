@@ -1480,6 +1480,8 @@ namespace Atsuko.BloodFlow
                 return;
             }
             if (HoldForKill(ref l)) return;              // 1.1.23
+            NoteCentre(l.Burst, l.P, l.N, l.Main || l.Big > 0f);   // 1.2.23
+            runCentreOn = CentreOf(l.Burst, out runCentre, out runCentreN);
             if (l.Burst != 0 && !extraLanding && ImpactBuilder.OnLand(l.P, l.N, l.Dir, l.Big > 0f || l.Main || l.Keep)) return;   // 1.2.22 impact builder (replace = no normal splat)
             if (l.N.y < -0.6f && Mathf.Abs(Plugin.CeilSize.Value - 1f) > 1e-3f) { l.Size *= Plugin.CeilSize.Value; if (l.Big > 0f) l.Big *= Plugin.CeilSize.Value; }   // 1.2.19
             // 1.2.18 per-calibre: floor / wall (and ceiling) splat amount and size
@@ -1624,7 +1626,10 @@ namespace Atsuko.BloodFlow
                 {
                     // thin straight runs over the splat: long from its wet middle, short from its edge (user 2026-12-05)
                     float kf = Random.Range(4, 7 + 2 * Mathf.RoundToInt(l.Size)) * Plugin.RunsPerSplat.Value;   // 1.2.19
+                    kf *= Mathf.Lerp(1.3f, 0.85f, Vector3.ProjectOnPlane(l.Dir, n).magnitude);   // 1.2.23: head-on = more of it runs down; glancing = it slid on
                     int k = Mathf.FloorToInt(kf) + (Random.value < kf - Mathf.Floor(kf) ? 1 : 0);
+                    bool co0 = runCentreOn; Vector3 rc0 = runCentre, rn0 = runCentreN;
+                    runCentreOn = true; runCentre = c; runCentreN = n;   // 1.2.23: its runs fan out from its own middle (they all went one way)
                     for (int i = 0; i < k; i++)
                     {
                         float ox = Rand(-0.65f, 0.65f), oy = Rand(-0.45f, 0.45f);
@@ -1632,6 +1637,7 @@ namespace Atsuko.BloodFlow
                         float dr = Mathf.Clamp01(Mathf.Sqrt(ox * ox + oy * oy) / 0.7f);
                         StartRun(q, n, Rand(0.08f, 0.14f) * Mathf.Sqrt(l.Size), 0f, Vector3.ProjectOnPlane(l.Dir, n) * l.Speed * Rand(0.4f, 0.9f), Mathf.Lerp(1.7f, 0.35f, dr) * Rand(0.8f, 1.2f));
                     }
+                    runCentreOn = co0; runCentre = rc0; runCentreN = rn0;
                 }
                 else OnStain(l.P, n, 0.03f, 0.6f);
                 return;
@@ -1684,6 +1690,24 @@ namespace Atsuko.BloodFlow
         static readonly string[] bSrc = new string[BurstRing];   // 1.1.26 hit designer: what threw it (Spray function)
         static readonly Vector3[] bDir = new Vector3[BurstRing];  // 1.2.5 flight paths: the shot's direction when it was thrown
         static readonly string[] bCal = new string[BurstRing];  // 1.2.18: the calibre of the round that threw it (null = master); 1.2.20: its name (multipliers + own settings)
+        // 1.2.23 curved runs fan out: where each burst's blood first / mainly hit a wall (the splat centre its streaks run away from)
+        static readonly Vector3[] bCentre = new Vector3[BurstRing], bCentreN = new Vector3[BurstRing];
+        static readonly int[] bCentreId = new int[BurstRing];
+        static readonly bool[] bCentreMain = new bool[BurstRing];
+        static void NoteCentre(int id, Vector3 p, Vector3 n, bool main)
+        {
+            if (id == 0 || Mathf.Abs(n.y) >= 0.4f) return;
+            int k = id & (BurstRing - 1); if (bId[k] != id) return;
+            if (bCentreId[k] == id && (bCentreMain[k] || !main)) return;   // the first landing, until the main blob lands
+            bCentreId[k] = id; bCentre[k] = p; bCentreN[k] = n; bCentreMain[k] = main;
+        }
+        static bool CentreOf(int id, out Vector3 c, out Vector3 n)
+        {
+            c = n = default; if (id == 0) return false;
+            int k = id & (BurstRing - 1); if (bId[k] != id || bCentreId[k] != id) return false;
+            c = bCentre[k]; n = bCentreN[k]; return true;
+        }
+        static bool runCentreOn; static Vector3 runCentre, runCentreN;   // set while one landing is worked out (Land)
         static string CalNameOf(int id) { if (id == 0) return null; int k = id & (BurstRing - 1); return bId[k] == id ? bCal[k] : null; }
         static float[] CalOf(int id) => CalMods.Arr(CalNameOf(id));
         internal static Vector3 ShotDir;                          // 1.2.5: set by the hit handlers (Blood.OnShot / OnKnife), cleared with HitBody
@@ -1965,14 +1989,30 @@ namespace Atsuko.BloodFlow
         static void Bend(Vector3 momentum, Vector3 right, Vector3 down, out float tan0, out float k)
         {
             tan0 = 0f; k = 0.03f;
-            float sp = momentum.magnitude;
-            if (sp < 1.2f) return;
-            float lat = Vector3.Dot(momentum, right), dn = Vector3.Dot(momentum, down);
-            float th = Mathf.Clamp(Mathf.Atan2(lat, dn + 1f), -75f * Mathf.Deg2Rad, 75f * Mathf.Deg2Rad);
+            if (forceBendOn) { tan0 = forceTan; k = forceK; return; }   // a fork (StartRun)
+            if (momentum.sqrMagnitude < 1e-6f) return;
+            // 1.2.23 (user: the curved streaks all look the same, all curving the same way; straight-on hits should lose their momentum;
+            // drops do not slide that far sideways). Redone from the slide: momentum = the drop's speed ALONG the wall (callers pass
+            // its tangential part: a head-on drop has next to none). The impact keeps only a share of it; the film then slides,
+            // slowed by the wall (decel), while gravity pulls it down (g0): it starts out at the angle of its kept speed against g0 and
+            // goes sideways at most v^2 / (2 decel) (a few cm; fast spray 10-18 cm), then straight down. Variety: the kept share,
+            // the slowing and a little start angle differ per run; a share runs straight.
+            float vr = Plugin.CurveVariety != null ? Plugin.CurveVariety.Value : 0f;
+            if (Plugin.CurveStraight != null && Random.value < Plugin.CurveStraight.Value) return;
+            float keep = Mathf.Lerp(0.32f, Random.Range(0.18f, 0.48f), vr);
+            float lat = Vector3.Dot(momentum, right) * keep, dn = Vector3.Dot(momentum, down) * keep;
+            if (Mathf.Abs(lat) < 0.2f) return;                       // (almost) head-on or straight down: runs straight
+            const float g0 = 0.35f;
+            float cap = Mathf.Lerp(70f, Random.Range(45f, 75f), vr) * Mathf.Deg2Rad;
+            float th = Mathf.Clamp(Mathf.Atan2(lat, Mathf.Max(dn, -0.2f) + g0) + Random.Range(-12f, 12f) * Mathf.Deg2Rad * vr, -cap, cap);
             tan0 = Mathf.Tan(th);
-            k = Mathf.Clamp(0.012f + 0.01f * sp, 0.02f, 0.09f);
+            if (Mathf.Abs(tan0) < 0.05f) { tan0 = 0f; return; }
+            float decel = Mathf.Lerp(14f, Random.Range(8f, 22f), vr);
+            float X = Mathf.Min(lat * lat / (2f * decel), 0.18f);
+            k = Mathf.Clamp(X / Mathf.Abs(tan0), 0.008f, 0.25f);
         }
 
+        static bool forceBendOn, forking; static float forceTan, forceK, startDelay;   // 1.2.23 forks
         static float BendAt(float s, float tan0, float k) => tan0 * k * (1f - Mathf.Exp(-Mathf.Max(0f, s) / k));
 
         // 1.0.105 (user: too many long streaks; they can be as short as a few cm): the length is drawn mostly short
@@ -1983,7 +2023,7 @@ namespace Atsuko.BloodFlow
             float r = Random.value;
             return r < 0.45f ? Rand(0.025f, 0.08f) : r < 0.75f ? Rand(0.08f, 0.2f) : r < 0.93f ? Rand(0.2f, 0.45f) : Rand(0.45f, 0.9f);
         }
-        internal static int ShortRunsMade;
+        internal static int ShortRunsMade, Forks;
         // 1.2.19 "Wall runs: length variation": 1 = the pick as is, 0 = all about 10 cm, 2 = spread further from 10 cm both ways
         static float VaryRun(float pick)
         {
@@ -1998,6 +2038,23 @@ namespace Atsuko.BloodFlow
             Vector3 down = Vector3.ProjectOnPlane(Vector3.down, n).normalized;
             if (down.sqrMagnitude < 0.5f) return null;
             Vector3 rightB = Vector3.Cross(n, down).normalized;
+            // 1.2.23: the run's start leans away from the splat centre (blended with the drop's own flight: "point away from the splat centre")
+            if (runCentreOn && Plugin.CurvedRuns.Value && momentum.sqrMagnitude > 1e-6f && Plugin.CurveOutward != null && Plugin.CurveOutward.Value > 0f
+                && Vector3.Dot(runCentreN, n) > 0.9f && Mathf.Abs(Vector3.Dot(p - runCentre, n)) < 0.1f)
+            {
+                Vector3 rad = Vector3.ProjectOnPlane(p - runCentre, n);
+                float rl = rad.magnitude;
+                if (rl > 0.015f && rl < 3f)
+                {
+                    Vector3 md = Vector3.ProjectOnPlane(momentum, n); float msp = md.magnitude;
+                    if (msp > 1e-3f)   // the speed stays the drop's own (a head-on drop keeps next to none: straight)
+                    {
+                        Vector3 dir = Vector3.Lerp(md / msp, rad / rl, Plugin.CurveOutward.Value);
+                        if (dir.sqrMagnitude < 1e-4f) dir = rad / rl;
+                        momentum = dir.normalized * msp;
+                    }
+                }
+            }
             Bend(World.Streaks != null && Plugin.CurvedRuns.Value ? momentum : Vector3.zero, rightB, down, out float tan0, out float kb);
             if (width <= 0f && Crowded(p, n, down)) return null;
             recentRuns.Add((p, n, Time.time));
@@ -2033,7 +2090,7 @@ namespace Atsuko.BloodFlow
             {
                 P = p, N = n, Down = down, Len = ok,
                 W = (width > 0f ? width : Rand(0.0035f, 0.008f) * Mathf.Clamp(size / 0.05f, 0.7f, 1.5f)) * Plugin.RunWidth.Value,   // thin straight lines (user 2026-12-05; was 8-18 mm); 1.2.19 thickness
-                Start = Time.time, Dur = ok / (Rand(0.18f, 0.45f) * Plugin.FlowSpeed.Value * (Mathf.Abs(n.y) < 0.7f ? Plugin.WallRunSpeed.Value : 1f)),   // 0.14.15 wall runs slower
+                Start = Time.time + startDelay, Dur = ok / (Rand(0.18f, 0.45f) * Plugin.FlowSpeed.Value * (Mathf.Abs(n.y) < 0.7f ? Plugin.WallRunSpeed.Value : 1f)),   // 0.14.15 wall runs slower
                 DripAtEnd = wallEnded, Id = id, Tile = World.RandomTile(World.Runs),
             };
             if (floor) { r.FloorEnd = true; r.FloorP = fh.point; r.FloorN = fh.normal; }
@@ -2048,6 +2105,19 @@ namespace Atsuko.BloodFlow
             runs.Add(r);
             RunsMade++;
             UpdateRun(r, Time.time);
+            // 1.2.23 (user: some streaks could split): a share forks partway down: a thinner branch leaves at an angle, starting when
+            // the run gets there
+            if (!forking && Plugin.RunFork != null && ok > 0.07f && Random.value < Plugin.RunFork.Value)
+            {
+                float sAt = ok * Rand(0.2f, 0.6f);
+                float slope = tan0 * Mathf.Exp(-sAt / Mathf.Max(kb, 1e-3f));   // the run's own way there (sideways per down)
+                float side = Random.value < 0.5f ? -1f : 1f;
+                Vector3 at = p + down * sAt + rightB * BendAt(sAt, tan0, kb);
+                forking = true; forceBendOn = true; forceTan = slope + side * Rand(0.25f, 0.7f); forceK = Rand(0.015f, 0.06f);
+                startDelay = r.Dur * sAt / ok;
+                try { StartRun(at, n, size, r.W * Rand(0.5f, 0.75f) / Mathf.Max(0.01f, Plugin.RunWidth.Value), default, 1f, 0.015f, (ok - sAt) * Rand(0.35f, 0.8f)); Forks++; }
+                finally { forking = false; forceBendOn = false; startDelay = 0f; }
+            }
             return r;
         }
 
@@ -2152,6 +2222,6 @@ namespace Atsuko.BloodFlow
             FlySend();   // perf branch
         }
 
-        internal static string Summary() => $"sprays {Bursts}, edge drips {DripsStarted} ({EdgesFound} edges, side runs at {EdgeRuns}, edge curtains {Curtains}, {drippers.Count} dripping), stains {Stains}, spatters {Spatters}, drops {Drops}, runs {RunsMade} ({ShortRunsMade} short, {runs.Count} running), leftover stains {World.LeftoversMade}, smears {Smears}, pool arms {Fingers} (stopped uphill {ArmsStoppedUphill}), slopes measured {SlopesMeasured} (corrected {SlopesCorrected}), pools growing {pools.Count}, raycasts {Raycasts}, head fountains {Fountains}, head sprays {HeadSprays}, splash satellites {Satellites}, big floor splats {BigSplats} (under hits {UnderDrops}, open floor behind {OpenSplats}, head straight drops {BigDrops}, hit a wall first {WallBlobs}), lower wall sprays {LowerSprays}, head hit floor {HeadFloors}, strands {StrandsMade}, splash pools {SplashPoolsMade} (drops taken in {Absorbed}), spread to next frame {Spread}, drops traced in batches {FlightsBatched} ({BatchesSent} batches, {BatchRays} rays){(flyBroken ? " BATCH OFF (error)" : "")}, held for the killing blow {KillWaits}";
+        internal static string Summary() => $"sprays {Bursts}, edge drips {DripsStarted} ({EdgesFound} edges, side runs at {EdgeRuns}, edge curtains {Curtains}, {drippers.Count} dripping), stains {Stains}, spatters {Spatters}, drops {Drops}, runs {RunsMade} ({ShortRunsMade} short, {Forks} forks, {runs.Count} running), leftover stains {World.LeftoversMade}, smears {Smears}, pool arms {Fingers} (stopped uphill {ArmsStoppedUphill}), slopes measured {SlopesMeasured} (corrected {SlopesCorrected}), pools growing {pools.Count}, raycasts {Raycasts}, head fountains {Fountains}, head sprays {HeadSprays}, splash satellites {Satellites}, big floor splats {BigSplats} (under hits {UnderDrops}, open floor behind {OpenSplats}, head straight drops {BigDrops}, hit a wall first {WallBlobs}), lower wall sprays {LowerSprays}, head hit floor {HeadFloors}, strands {StrandsMade}, splash pools {SplashPoolsMade} (drops taken in {Absorbed}), spread to next frame {Spread}, drops traced in batches {FlightsBatched} ({BatchesSent} batches, {BatchRays} rays){(flyBroken ? " BATCH OFF (error)" : "")}, held for the killing blow {KillWaits}";
     }
 }
