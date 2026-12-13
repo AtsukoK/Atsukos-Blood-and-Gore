@@ -101,6 +101,7 @@ namespace Atsuko.BloodFlow
             foreach (var kv in Plugin.Cfg.OrderBy(k => k.Key.Section).ThenBy(k => k.Key.Key))
             {
                 var e = kv.Value; if (e == null) continue;
+                if (e == Plugin.FlightPathsCfg) continue;   // 1.2.5: edited on its own page
                 string sec = kv.Key.Section; int dot = sec.IndexOf('.');
                 if (dot <= 0 || !int.TryParse(sec.Substring(0, dot), out int n) || n == 0) continue;
                 allEntries.Add(e); byKey[kv.Key.Key] = e;
@@ -178,7 +179,7 @@ namespace Atsuko.BloodFlow
         static void After(float s, Action a) => queue.Add((Time.unscaledTime + s, a));
         static void RunQueue()
         {
-            if (wantFire && (Dummy.P != null || !Dummy.Can || Time.unscaledTime > waitUntil))
+            if (wantFire && (Dummy.Ready || !Dummy.Can || Time.unscaledTime > waitUntil))
             {
                 wantFire = false; Fire(wantSame, false);
             }
@@ -192,9 +193,9 @@ namespace Atsuko.BloodFlow
             if (!Range.Active) { info = "Test hits are in the test range"; return; }
             queue.Clear(); Dummy.KillNext = false;
             TestRoom.ClearBlood();
-            if (Dummy.P == null || (freshDummy && Dummy.Dirty))
+            if (!Dummy.Ready || (freshDummy && Dummy.Dirty))
             {
-                if (Dummy.P != null) Dummy.RemoveAt(Dummy.Target);   // the range puts it up again (Dummy.EnsureAll)
+                if (Dummy.P != null && freshDummy && Dummy.Dirty) Dummy.RemoveAt(Dummy.Target);   // the range puts it up again (Dummy.EnsureAll)
                 wantFire = true; wantSame = same; waitUntil = Time.unscaledTime + 20f;
                 info = "Getting a fresh dummy...";
                 return;
@@ -594,6 +595,11 @@ namespace Atsuko.BloodFlow
             if (nb != bySrc) Set(Plugin.RangeLineColours, nb ? "Where it came from" : "What it leaves");
             GUILayout.EndHorizontal();
 
+            // 1.2.5: tests or the flight path editor
+            int nTab = GUILayout.Toolbar(tab, new[] { "Tests", $"Flight paths{(FlightPaths.Active > 0 ? $" ({FlightPaths.Active} in use)" : "")}" }, GUILayout.Height(26));
+            if (nTab != tab) tab = nTab;
+            FlightPaths.ShowPreview = tab == 1;
+            if (tab == 1) { DrawPaths(); GUILayout.EndArea(); return; }
             GUILayout.Space(4);
             GUILayout.Label("Test: " + ev.Name, sHead);
             GUILayout.BeginHorizontal(); GUILayout.Label("Where", GUILayout.Width(48)); partIx = GUILayout.Toolbar(partIx, partNames, GUILayout.Height(24)); GUILayout.EndHorizontal();
@@ -720,5 +726,85 @@ namespace Atsuko.BloodFlow
         }
 
         static bool ShowPathsKey() => TestRoom.ShowPaths && TestRoom.Lines.Count > 0;
+
+        // ---------------- 1.2.5 flight path editor page ----------------
+        static int tab;
+        static Vector2 pathScroll;
+        internal static void SetPaths(string v) { if (Plugin.FlightPathsCfg != null && Plugin.FlightPathsCfg.Value != v) Set(Plugin.FlightPathsCfg, v); }
+
+        static void DrawPaths()
+        {
+            GUILayout.Label("Kind of spray", sSmall);
+            int nk = GUILayout.SelectionGrid(FlightPaths.KindIx, FlightPaths.Kinds.Select(k => { var fs = FlightPaths.Get(k); return fs.Paths.Count > 0 ? $"{k} ({fs.Paths.Count})" : k; }).ToArray(), 4, GUILayout.Height(48));
+            if (nk != FlightPaths.KindIx) FlightPaths.KindIx = nk;
+            var set = FlightPaths.Get(FlightPaths.Kind);
+            bool dirty = false;
+            GUILayout.BeginHorizontal();
+            bool on = GUILayout.Toggle(set.On, set.Paths.Count == 0 ? "Use my paths (none drawn yet: built-in)" : "Use my paths for this kind");
+            if (on != set.On) { set.On = on; dirty = true; }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label($"How many drops x{set.Count:0.00}", GUILayout.Width(150));
+            float nc = Mathf.Round(GUILayout.HorizontalSlider(set.Count, 0f, 4f, GUILayout.Width(120), GUILayout.Height(20)) * 20f) / 20f;
+            if (Mathf.Abs(nc - set.Count) > 0.001f) { set.Count = nc; dirty = true; }
+            GUILayout.Label($"Mine vs built-in {set.Mix * 100f:0}%", GUILayout.Width(140));
+            float nm = Mathf.Round(GUILayout.HorizontalSlider(set.Mix, 0f, 1f, GUILayout.Width(100), GUILayout.Height(20)) * 20f) / 20f;
+            if (Mathf.Abs(nm - set.Mix) > 0.001f) { set.Mix = nm; dirty = true; }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            var c0 = GUI.backgroundColor; if (FlightPaths.Drawing) GUI.backgroundColor = new Color(1f, 0.45f, 0.45f);
+            if (GUILayout.Button(FlightPaths.Drawing ? $"Drawing ON ({Plugin.PathDrawKey.Value} stops)" : $"Draw in the room ({Plugin.PathDrawKey.Value})", GUILayout.Height(30)))
+            { if (!FlightPaths.Drawing) { FlightPaths.Toggle(); Show(false); } else FlightPaths.Toggle(); }
+            GUI.backgroundColor = c0;
+            if (GUILayout.Button("Add one straight on", GUILayout.Height(30))) { set.Paths.Add(new FlightPaths.FPath { Pitch = 10f, Speed = 4f }); set.On = true; dirty = true; }
+            if (GUILayout.Button("Reset this kind", GUILayout.Height(30))) { set.Paths.Clear(); set.Count = 1f; set.Mix = 1f; dirty = true; }
+            GUILayout.EndHorizontal();
+            GUILayout.Label("Draw: hit the lines dummy first (paths start at that hit, \"straight on\" = that shot's way), then aim where the drops should land and click. Paths are kept relative to the shot, so they work for hits from any side, in raids too.", sHelp);
+
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Scatter", GUILayout.Width(52));
+            foreach (var pr in FlightPaths.Presets) if (GUILayout.Button(pr, GUILayout.Height(24))) { FlightPaths.ApplyPreset(set, pr); dirty = true; }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Random", GUILayout.Width(52));
+            if (GUILayout.Button("Shake a little", GUILayout.Height(24))) { FlightPaths.Shake(set, 0.4f); dirty = true; }
+            if (GUILayout.Button("Shake a lot", GUILayout.Height(24))) { FlightPaths.Shake(set, 1f); dirty = true; }
+            if (GUILayout.Button("+4 scattered round", GUILayout.Height(24))) { FlightPaths.Spread(set, 4); dirty = true; }
+            GUILayout.EndHorizontal();
+
+            pathScroll = GUILayout.BeginScrollView(pathScroll);
+            int del = -1;
+            for (int i = 0; i < set.Paths.Count; i++)
+            {
+                var p = set.Paths[i];
+                GUILayout.BeginHorizontal();
+                GUILayout.Label($"#{i + 1}", sHead, GUILayout.Width(28));
+                dirty |= PathSlider("turn", ref p.Yaw, -180f, 180f, 1f, "0");
+                dirty |= PathSlider("up", ref p.Pitch, -89f, 89f, 1f, "0");
+                dirty |= PathSlider("m/s", ref p.Speed, 0.3f, 25f, 0.05f, "0.0");
+                if (GUILayout.Button("x", GUILayout.Width(22))) del = i;
+                GUILayout.EndHorizontal();
+                GUILayout.BeginHorizontal();
+                GUILayout.Space(32);
+                dirty |= PathSlider("scatter°", ref p.Cone, 0f, 90f, 1f, "0");
+                dirty |= PathSlider("speed ±", ref p.Var, 0f, 1f, 0.01f, "0.00");
+                dirty |= PathSlider("share", ref p.Share, 0f, 3f, 0.05f, "0.00");
+                GUILayout.EndHorizontal();
+            }
+            if (del >= 0) { set.Paths.RemoveAt(del); dirty = true; }
+            if (set.Paths.Count == 0) GUILayout.Label("No paths for this kind yet: its drops fly the built-in way.", sSmall);
+            GUILayout.EndScrollView();
+            if (dirty) SetPaths(FlightPaths.Changed());
+        }
+
+        static bool PathSlider(string name, ref float v, float min, float max, float step, string fmt)
+        {
+            GUILayout.Label($"{name} {v.ToString(fmt)}", sSmall, GUILayout.Width(80));
+            float n = GUILayout.HorizontalSlider(v, min, max, GUILayout.Width(66), GUILayout.Height(18));
+            n = Mathf.Round(n / step) * step;
+            if (Mathf.Abs(n - v) < step * 0.5f) return false;
+            v = n; return true;
+        }
     }
 }

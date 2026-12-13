@@ -80,6 +80,7 @@ namespace Atsuko.BloodFlow
             TestRoom.Ensure();
             Dummy.Tick();
             Dummy.EnsureAll();
+            FlightPaths.Tick();   // 1.2.5
             TestRoom.Tick();
 
             // fell out or was put back into the hideout by the game
@@ -114,6 +115,7 @@ namespace Atsuko.BloodFlow
             if (Pressed(Plugin.RangeWeaponKey, "test range weapon")) Weapon(!WeaponOut);
             if (Pressed(Plugin.RangeCleanKey, "test range clean up")) Clean(true);
             if (Pressed(Plugin.RangeDummyKey, "test range new dummy")) NewDummy();
+            if (Pressed(Plugin.PathDrawKey, "test range path drawing")) FlightPaths.Toggle();
             if (Pressed(Plugin.RangeTurnLeftKey, "test range turn left")) Turn(-15f);
             if (Pressed(Plugin.RangeTurnRightKey, "test range turn right")) Turn(15f);
             if (Pressed(Plugin.RangeWallCloserKey, "test range wall closer")) MoveWall(-0.25f);
@@ -241,6 +243,7 @@ namespace Atsuko.BloodFlow
         internal static void OnGUI()
         {
             if (!Active || Designer.Open) return;
+            FlightPaths.OnGUI();
             if (box == null)
             {
                 box = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 13, richText = true, padding = new RectOffset(10, 10, 6, 6) };
@@ -253,7 +256,7 @@ namespace Atsuko.BloodFlow
             int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
             string clean = Plugin.RangeAutoClean.Value > 0f && LastHit > 0f ? $"  ·  cleans itself in {Mathf.Max(0f, Plugin.RangeAutoClean.Value - (Time.unscaledTime - LastHit)):0}s" : "";
             string txt = $"<b>BLOOD TEST RANGE</b>   {ds}   ·   {floor + wall} marks{clean}\n" +
-                         $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeKillKey)} next hit kills   {K(Plugin.RangeTurnLeftKey)}/{K(Plugin.RangeTurnRightKey)} turn ({Plugin.RangeDummyTurn.Value:0}°)   {K(Plugin.RangeWallCloserKey)}/{K(Plugin.RangeWallFurtherKey)} wall closer/further ({(TestRoom.WallDist > 0.05f ? $"{TestRoom.WallDist:0.00} m" : "off")})";
+                         $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeKillKey)} next hit kills   {K(Plugin.PathDrawKey)} draw paths   {K(Plugin.RangeTurnLeftKey)}/{K(Plugin.RangeTurnRightKey)} turn ({Plugin.RangeDummyTurn.Value:0}°)   {K(Plugin.RangeWallCloserKey)}/{K(Plugin.RangeWallFurtherKey)} wall closer/further ({(TestRoom.WallDist > 0.05f ? $"{TestRoom.WallDist:0.00} m" : "off")})";
             GUI.Label(new Rect(12, 12, 860, 44), txt, box);
             DrawLegend(new Rect(Screen.width - 292, 12, 280, 0), true);
             if (Time.unscaledTime < noteUntil && Note.Length > 0)

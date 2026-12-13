@@ -30,6 +30,12 @@ namespace Atsuko.BloodFlow
         internal static readonly string[] States = { "none", "none" };
         static readonly bool[] spawningA = new bool[2];
         static readonly float[] spawnStartedA = new float[2];
+        static readonly float[] readyAt = new float[2];
+        // 1.2.5: a new body's hit colliders are only in place a moment after it is made (rounds fired at once went through nothing)
+        internal static bool Ready => P != null && Time.unscaledTime >= readyAt[Mathf.Clamp(Target, 0, 1)];
+        static readonly Rigidbody[][] deadRbs = new Rigidbody[2][];
+        static readonly bool[] deadLogged = new bool[2];
+        static readonly int[] caught = new int[2];
         internal static int Target;                                       // which one the designer's test hits go to
         internal static bool KillNext;                                    // the next damage on the target kills (a killing blow test)
         static float killUntil; static int killSlot = -1;
@@ -68,8 +74,39 @@ namespace Atsuko.BloodFlow
                     try { p.MovementContext._myTransformRotation = q; } catch { }
                     try { p.Transform.rotation = q; } catch { }
                 }
+                if (p != null && !AliveAt(i)) Catch(i, p);
                 if (spawningA[i] && Time.unscaledTime - spawnStartedA[i] > 30f) { spawningA[i] = false; States[i] = "putting it up took too long (log)"; }
             }
+        }
+
+        // 1.2.5: dead bodies fell through the range floor (cause unknown: their layer does hit the floor's). A dead dummy's body is
+        // lifted back onto the floor when it sinks under it; what its physics looked like is written to the log once.
+        static void Catch(int i, Player p)
+        {
+            float floorY = TestRoom.O.y;
+            var rbs = deadRbs[i];
+            if (rbs == null)
+            {
+                try { rbs = deadRbs[i] = p.GetComponentsInChildren<Rigidbody>(true); } catch { rbs = deadRbs[i] = new Rigidbody[0]; }
+            }
+            if (!deadLogged[i])
+            {
+                deadLogged[i] = true;
+                int kin = 0, cols = 0; var layers = new HashSet<string>();
+                foreach (var rb in rbs) { if (rb == null) continue; if (rb.isKinematic) kin++; }
+                try { foreach (var c in p.GetComponentsInChildren<Collider>(false)) { if (c == null || !c.enabled || c.isTrigger) continue; cols++; layers.Add(LayerMask.LayerToName(c.gameObject.layer)); } } catch { }
+                Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} died: {rbs.Length} rigidbodies ({kin} kinematic), {cols} solid colliders on {string.Join(", ", layers)}; body at y {p.Position.y - floorY:0.00} m over the floor");
+            }
+            float min = float.MaxValue;
+            foreach (var rb in rbs) if (rb != null && !rb.isKinematic) min = Mathf.Min(min, rb.worldCenterOfMass.y);
+            if (min == float.MaxValue || min > floorY - 0.03f) return;
+            float up = floorY + 0.12f - min;
+            foreach (var rb in rbs)
+            {
+                if (rb == null || rb.isKinematic) continue;
+                rb.position += Vector3.up * up; rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero;
+            }
+            if (caught[i]++ == 0) Plugin.Log.LogWarning($"[Blood & Gore] test range {Name(i)}: its body sank {-(min - floorY):0.00} m under the floor, lifted back (more such lifts are not logged)");
         }
 
         // every dummy that should be there and is not: put up
@@ -121,6 +158,7 @@ namespace Atsuko.BloodFlow
                 if (!Range.Active || i >= Count) { RemoveAt(i); return; }
                 try { lp.Teleport(at, true); lp.Rotation = new Vector2(180f, 0f); } catch { }
                 ShowBody(lp);
+                readyAt[i] = Time.unscaledTime + 0.7f; deadRbs[i] = null; deadLogged[i] = false; caught[i] = 0;
                 States[i] = "ready";
                 Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} up ({(baseIsMine ? "copy of your profile" : "scav from the server")}, {prof.Info?.Nickname})");
             }
@@ -215,11 +253,16 @@ namespace Atsuko.BloodFlow
         }
 
         // ---------------- damage: none, unless this test kills ----------------
-        internal static void DamagePre(ActiveHealthController __instance, ref float damage)
+        internal static void DamagePre(ActiveHealthController __instance, ref float damage, DamageInfo damageInfo)
         {
             if (__instance == null) return;
             int i = SlotOf(__instance.Player);
             if (i < 0) return;
+            // 1.2.5: only a real hit can be the killing blow (a fresh dummy settling took fall damage, and "next hit kills" killed it
+            // with no round ever landing)
+            const EDamageType hits = EDamageType.Bullet | EDamageType.Melee | EDamageType.Explosion | EDamageType.GrenadeFragment | EDamageType.Sniper
+                | EDamageType.Blunt | EDamageType.Landmine | EDamageType.Impact | EDamageType.ThermobaricExplosion | EDamageType.Artillery | EDamageType.Btr;
+            if ((damageInfo.DamageType & hits) == 0) { damage = 0f; return; }
             DirtyA[i] = true; Range.Hit();
             if (Range.KillArmed) { Range.KillArmed = false; killUntil = Time.time + 0.3f; killSlot = i; }
             bool kill = (KillNext && i == Target) || (Time.time < killUntil && i == killSlot);

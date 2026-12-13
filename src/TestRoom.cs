@@ -397,7 +397,9 @@ namespace Atsuko.BloodFlow
 
         // ---------------- overlays ----------------
         static Material lineMat;
-        static Mesh dotMesh, pathMesh, worldMesh, ringMesh;
+        static Mesh dotMesh, pathMesh, worldMesh, ringMesh, previewMesh;
+        // 1.2.5 flight path editor: arcs drawn this frame (FlightPaths fills it every frame), in the room and the picture
+        internal static readonly List<(List<Vector3> pts, Color col)> Preview = new List<(List<Vector3>, Color)>();
         static bool dirty = true;
         static int ringsHash;
 
@@ -429,6 +431,16 @@ namespace Atsuko.BloodFlow
             if (ShowMarks && Marks.Count > 0 && (Live || worldAll)) { dotMesh.bounds = big; Graphics.DrawMesh(dotMesh, Matrix4x4.identity, lineMat, 0, worldAll ? null : Cam); }
             if (Live && ShowPaths && pathN > 0) { pathMesh.bounds = big; Graphics.DrawMesh(pathMesh, Matrix4x4.identity, lineMat, 0, Cam); }
             if (Range.Active && worldN > 0) { worldMesh.bounds = big; Graphics.DrawMesh(worldMesh, Matrix4x4.identity, lineMat, 0, null); }
+            if (Preview.Count > 0 && Range.Active)
+            {
+                if (previewMesh == null) { previewMesh = new Mesh { name = "B&G path preview" }; previewMesh.MarkDynamic(); }
+                var pv = new List<Vector3>(); var pc = new List<Color>(); var pi = new List<int>();
+                foreach (var (pts, col) in Preview)
+                    for (int k = 1; k < pts.Count; k++) { pi.Add(pv.Count); pv.Add(pts[k - 1]); pc.Add(col); pi.Add(pv.Count); pv.Add(pts[k]); pc.Add(col); }
+                previewMesh.Clear(); previewMesh.indexFormat = IndexFormat.UInt32; previewMesh.SetVertices(pv); previewMesh.SetColors(pc); previewMesh.SetIndices(pi.ToArray(), MeshTopology.Lines, 0);
+                previewMesh.bounds = big;
+                Graphics.DrawMesh(previewMesh, Matrix4x4.identity, lineMat, 0, null);
+            }
             if (Live && (ShowRings && Rings.Count > 0 || HasShot)) { ringMesh.bounds = big; Graphics.DrawMesh(ringMesh, Matrix4x4.identity, lineMat, 0, Cam); }
         }
 

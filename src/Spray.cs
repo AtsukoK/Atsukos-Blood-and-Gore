@@ -1229,7 +1229,33 @@ namespace Atsuko.BloodFlow
             }
         }
 
+        // 1.2.5 flight path editor: a kind of spray with drawn paths sends its drops along them (FlightPaths), as many as asked
         static void Fly(Flight f)
+        {
+            if (FlightPaths.Active > 0 && f.Kind != KStream && f.Burst != 0)
+            {
+                var set = FlightPaths.For(SrcOf(f.Burst));
+                if (set != null)
+                {
+                    int k = f.Burst & (BurstRing - 1);
+                    Vector3 fwd = bId[k] == f.Burst ? bDir[k] : Vector3.zero;
+                    if (fwd.sqrMagnitude < 0.01f) fwd = f.V;
+                    float m = Mathf.Clamp(set.Count, 0f, 4f);
+                    int n = Mathf.FloorToInt(m) + (Random.value < m - Mathf.Floor(m) ? 1 : 0);
+                    for (int c = 0; c < n; c++)
+                    {
+                        var g = f;
+                        g.V = Vector3.Lerp(f.V, FlightPaths.Launch(set, fwd), Mathf.Clamp01(set.Mix));
+                        if (c > 0) g.Main = false;
+                        FlyOne(g);
+                    }
+                    return;
+                }
+            }
+            FlyOne(f);
+        }
+
+        static void FlyOne(Flight f)
         {
             bool light = Plugin.LightMode.Value;
             float dt = light ? 0.08f : 0.05f;     // 0.14.16 light: coarser steps, the same 1.5 s
@@ -1459,10 +1485,13 @@ namespace Atsuko.BloodFlow
         static readonly Body[] bBody = new Body[BurstRing];
         static readonly float[] bAt = new float[BurstRing];
         static readonly string[] bSrc = new string[BurstRing];   // 1.1.26 hit designer: what threw it (Spray function)
+        static readonly Vector3[] bDir = new Vector3[BurstRing];  // 1.2.5 flight paths: the shot's direction when it was thrown
+        internal static Vector3 ShotDir;                          // 1.2.5: set by the hit handlers (Blood.OnShot / OnKnife), cleared with HitBody
+        internal static Vector3 LastRoomHit, LastRoomDir;         // 1.2.5: the last hit in the test range (path drawing starts there)
         static int NewBurst(string src)
         {
             int id = ++burstSeq, k = id & (BurstRing - 1);
-            bId[k] = id; bBody[k] = HitBody; bHit[k] = HitNo; bAt[k] = Time.time; bSrc[k] = src;
+            bId[k] = id; bBody[k] = HitBody; bHit[k] = HitNo; bAt[k] = Time.time; bSrc[k] = src; bDir[k] = ShotDir;
             return id;
         }
         internal static string SrcOf(int id) { if (id == 0) return "Other"; int k = id & (BurstRing - 1); return bId[k] == id ? bSrc[k] ?? "Other" : "Other"; }

@@ -305,6 +305,8 @@ namespace Atsuko.BloodFlow
             if (body == null) return;
             hits++;
             body.HitSeq++; Spray.HitBody = body; Spray.HitNo = body.HitSeq;   // 1.1.23: the bursts below belong to this hit (cleared in Hooks)
+            Spray.ShotDir = dir;   // 1.2.5 flight paths
+            if (TestRoom.In(hp)) { Spray.LastRoomHit = hp; Spray.LastRoomDir = dir; }
             var col = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();
             var bone = col != null ? col.transform : bpc.transform;
             bool neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack;
@@ -490,6 +492,8 @@ namespace Atsuko.BloodFlow
             if (body == null) return;
             hits++;
             body.HitSeq++; Spray.HitBody = body; Spray.HitNo = body.HitSeq;   // 1.1.23: the bursts below belong to this hit (cleared in Hooks)
+            Spray.ShotDir = info.Direction.normalized;   // 1.2.5 flight paths
+            if (TestRoom.In(hp)) { Spray.LastRoomHit = hp; Spray.LastRoomDir = info.Direction.normalized; }
             var col = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();
             Bodies.AddWound(body, col != null ? col.transform : bpc.transform, hp, hn, false, 0.8f);
             // a cut: a short line of small stamps across the swing
