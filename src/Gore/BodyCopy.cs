@@ -29,6 +29,8 @@ namespace Atsuko.Gore
             public List<Seg> Segs;
             public readonly float[] Mask = new float[MaxSegs];
             public int Mode;   // 1 the body (limb side left out), 2 a falling piece (only the limb side drawn)
+            public Material[] Own;   // 1.1.21: this renderer's own material instances (the holes are written into them too)
+            public int LastHoles = -1;
         }
 
         static readonly Dictionary<Material, Material> copies = new Dictionary<Material, Material>();
@@ -93,11 +95,11 @@ namespace Atsuko.Gore
             {
                 nextKeepLog = Time.time + 30f;
                 int vis = 0, sw = 0, en = 0; foreach (var r in keepTmp) { if (r.isVisible) vis++; if (IsSwapped(r)) sw++; if (r.enabled && r.gameObject.activeInHierarchy) en++; }
-                Plugin.Log.LogInfo($"[Gore] shader holes check: {keepTmp.Count} renderers with holes, {sw} still on our shader, {en} enabled, {vis} visible; swapped back {ReSwapped} in all");
+                Plugin.Log.LogInfo($"[Gore] shader holes check: {keepTmp.Count} renderers with holes, {sw} still on our shader, {en} enabled, {vis} visible; swapped back {ReSwapped} in all; own materials {OwnMade}, property blocks found replaced {MpbLost}");
             }
             foreach (var r in keepTmp)
             {
-                if (IsSwapped(r)) continue;
+                if (IsSwapped(r) || AllOursOrNone(r)) continue;
                 string had = "";
                 if (keepLogged < 12) { var ms = r.sharedMaterials; foreach (var m in ms) had += (m == null ? "null" : m.name + " [" + (m.shader != null ? m.shader.name : "no shader") + "]") + "; "; }
                 original.Remove(r);
@@ -105,6 +107,13 @@ namespace Atsuko.Gore
                 if (ok) ReSwapped++;
                 if (keepLogged < 12) { keepLogged++; Plugin.Log.LogWarning($"[Gore] shader holes on {r.name} were undone (its materials now: {had}) -> {(ok ? "swapped back" : "could NOT swap back (not the game body shader)")}, {ReSwapped} so far"); }
             }
+        }
+
+        // 1.1.21: a falling piece (not in original) drawn by our shader is fine as it is
+        static bool AllOursOrNone(Renderer r)
+        {
+            foreach (var m in r.sharedMaterials) if (m != null && m.shader == Plugin.BodyShader) return true;
+            return false;
         }
 
         static bool Swap(Renderer r)
@@ -499,6 +508,28 @@ namespace Atsuko.Gore
         }
 
         // every frame: holes and cuts to world space for the renderers drawn (also in shadows: isVisible counts shadow casting)
+        internal static int MpbLost, OwnMade;
+        static int mpbLostLogged;
+        // 1.1.21: a holed renderer gets material instances of its own (the copies were shared by every renderer with the same game
+        // material, so holes could only live in the property block)
+        static void OwnMaterials(Renderer r, State st)
+        {
+            if (st.Own != null && st.Own.Length > 0 && r.sharedMaterials.Length == st.Own.Length && ReferenceEquals(r.sharedMaterials[0], st.Own[0])) return;
+            var mats = r.sharedMaterials;
+            var own = new Material[mats.Length];
+            bool any = false;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i];
+                if (m != null && m.shader == Plugin.BodyShader) { own[i] = new Material(m) { name = m.name.Replace(" (gore copy)", "") + " (gore own)" }; ours.Add(own[i]); any = true; }
+                else own[i] = m;
+            }
+            if (!any) { st.Own = null; return; }
+            r.sharedMaterials = own;
+            st.Own = own;
+            OwnMade++;
+        }
+
         internal static void Late()
         {
             if (states.Count == 0) return;
@@ -509,6 +540,14 @@ namespace Atsuko.Gore
                 if (r == null) { (gone ?? (gone = new List<Renderer>())).Add(r); continue; }
                 if (!r.isVisible) continue;
                 r.GetPropertyBlock(Mpb);
+                // 1.1.21 (user: shots and even blast openings no longer cut clothes; log: the renderers keep our shader): is the
+                // property block we set last frame still there? Someone replacing it wipes every hole.
+                if (st.LastHoles > 0 && Mpb.GetFloat(_HoleCount) < 0.5f)
+                {
+                    MpbLost++;
+                    if (mpbLostLogged < 6) { mpbLostLogged++; Plugin.Log.LogWarning($"[Gore] shader holes: the property block on {r.name} was replaced since last frame ({st.LastHoles} holes gone from it); holes now also go into its own material"); }
+                }
+                OwnMaterials(r, st);
                 int n = 0;
                 foreach (var h in st.Holes)
                 {
@@ -545,6 +584,16 @@ namespace Atsuko.Gore
                 Mpb.SetFloat(_SegCount, ns);
                 Mpb.SetFloat(_CutMode, st.Mode);
                 r.SetPropertyBlock(Mpb);
+                st.LastHoles = n;
+                // 1.1.21: the same into the renderer's own materials (a property block set by anything else no longer wipes the holes)
+                if (st.Own != null)
+                    foreach (var m in st.Own)
+                    {
+                        if (m == null || m.shader != Plugin.BodyShader) continue;
+                        m.SetVectorArray(_HoleA, A); m.SetVectorArray(_HoleB, B); m.SetVectorArray(_HoleC, C); m.SetFloat(_HoleCount, n);
+                        if (nc > 0) { m.SetVectorArray(_CutP, CP); m.SetVectorArray(_CutX, CX); m.SetVectorArray(_CutE, CE); m.SetVectorArray(_SegA, SA); m.SetVectorArray(_SegB, SB); }
+                        m.SetFloat(_CutCount, nc); m.SetFloat(_SegCount, ns); m.SetFloat(_CutMode, st.Mode);
+                    }
             }
             if (gone != null) foreach (var r in gone) { states.Remove(r); original.Remove(r); }
             if (bodySegs.Count > 64)
