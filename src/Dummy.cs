@@ -36,6 +36,11 @@ namespace Atsuko.BloodFlow
         static readonly Rigidbody[][] deadRbs = new Rigidbody[2][];
         static readonly bool[] deadLogged = new bool[2];
         static readonly int[] caught = new int[2];
+        // 1.2.11: where the dead dummy's root object was at death; it is held there (something kept moving the root down and every
+        // ragdoll part, children of it, was carried through the floor with it: the log showed free fall, never a resting body)
+        static readonly Vector3[] deathRoot = new Vector3[2];
+        static readonly float[] rootDrift = new float[2], deathAt = new float[2];
+        static readonly bool[] driftLogged = new bool[2];
         internal static int Target;                                       // which one the designer's test hits go to
         internal static bool KillNext;                                    // the next damage on the target kills (a killing blow test)
         static float killUntil; static int killSlot = -1;
@@ -98,6 +103,28 @@ namespace Atsuko.BloodFlow
                 if (!deadLogged[i]) { try { rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative; } catch { } }
                 if (!rb.isKinematic && rb.velocity.sqrMagnitude > 81f) rb.velocity = rb.velocity.normalized * 9f;
             }
+            try
+            {
+                var rt = ((Component)p).transform;
+                if (!deadLogged[i]) { deathRoot[i] = rt.position; rootDrift[i] = 0f; deathAt[i] = Time.time; driftLogged[i] = false; }
+                else
+                {
+                    var d = rt.position - deathRoot[i];
+                    if (d.sqrMagnitude > 1e-6f)
+                    {
+                        rootDrift[i] += d.magnitude;
+                        rt.position = deathRoot[i];
+                    }
+                    if (!driftLogged[i] && Time.time - deathAt[i] > 2f)
+                    {
+                        driftLogged[i] = true;
+                        string kin = "";
+                        foreach (var rb in rbs) if (rb != null && rb.isKinematic) kin += rb.name + " ";
+                        Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} 2 s after death: root was moved {rootDrift[i]:0.00} m in all (held in place), kinematic parts: {(kin == "" ? "none" : kin)}");
+                    }
+                }
+            }
+            catch { }
             if (!deadLogged[i])
             {
                 deadLogged[i] = true;
@@ -172,7 +199,7 @@ namespace Atsuko.BloodFlow
                 if (!Range.Active || i >= Count) { RemoveAt(i); return; }
                 try { lp.Teleport(at, true); lp.Rotation = new Vector2(180f, 0f); } catch { }
                 ShowBody(lp);
-                readyAt[i] = Time.unscaledTime + 0.7f; deadRbs[i] = null; deadLogged[i] = false; caught[i] = 0;
+                readyAt[i] = Time.unscaledTime + 0.7f; deadRbs[i] = null; deadLogged[i] = false; caught[i] = 0; driftLogged[i] = false;
                 States[i] = "ready";
                 Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} up ({(baseIsMine ? "copy of your profile" : "scav from the server")}, {prof.Info?.Nickname})");
             }
