@@ -15,6 +15,7 @@ namespace Atsuko.BloodFlow
     internal static class TestRoom
     {
         static GameObject root;
+        internal static GameObject Root => root;
         internal static Camera Cam;
         internal static RenderTexture Rt;
         static CommandBuffer cb;
