@@ -435,6 +435,7 @@ namespace Atsuko.Gore
                 // (head, mask, trousers on a chest hit) is skipped before its skin is baked (a bake each, every hit)
                 var near = s.bounds; near.Expand(Mathf.Max(r * 3f, 0.08f));
                 if (!near.IntersectRay(new Ray(at + n * sDepth, -n), out float nd) || nd > 2f * sDepth) { if (shown) report.Add($"{s.name} missed"); return; }
+                Atsuko.BloodFlow.ShaderCensus.Cut(s, gear);   // 1.1.10 material census (log only)
                 // 1.0.91: baked and searched before the copy is made (a missed mesh no longer gets copied)
                 double c0 = GoreMesh.Clock.Elapsed.TotalMilliseconds;
                 if (s.sharedMesh == null || !s.sharedMesh.isReadable) { Own(b, s); return; }

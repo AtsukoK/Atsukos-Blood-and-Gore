@@ -126,6 +126,7 @@ namespace Atsuko.BloodFlow
             double fdt = Time.unscaledDeltaTime * 1000.0;
             fSum += fdt; fN++; if (fdt > fMax) fMax = fdt; if (fdt > 25.0) f25++; if (fdt > 50.0) f50++;
             // 1.0.60: what the cameras draw of the bodies (sampled every 5 s, averaged in the 30 s line)
+            try { ShaderCensus.Tick(); } catch { }   // 1.1.10 material census (log only)
             if (Plugin.Report.Value && Time.time >= nextDrawn)
             {
                 nextDrawn = Time.time + 5f;
