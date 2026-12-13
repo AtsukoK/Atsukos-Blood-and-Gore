@@ -379,13 +379,11 @@ namespace Atsuko.BloodFlow
             // top bar
             GUILayout.BeginArea(new Rect(10, 24, W - 20, 34));
             GUILayout.BeginHorizontal();
-            GUILayout.Label("Profile", GUILayout.Width(46));
-            var names = Presets.Names; int pi = Mathf.Max(0, names.IndexOf(Presets.Current));
-            if (GUILayout.Button("<", GUILayout.Width(26))) pi = (pi + names.Count - 1) % names.Count;
-            GUILayout.Label(names[pi], sHead, GUILayout.Width(150));
-            if (GUILayout.Button(">", GUILayout.Width(26))) pi = (pi + 1) % names.Count;
-            if (names[pi] != Presets.Current && GUILayout.Button("Load '" + names[pi] + "'", GUILayout.Width(150))) Presets.Pick(names[pi]);
-            if (!Presets.IsBuiltIn(Presets.Current) && GUILayout.Button("Save over", GUILayout.Width(80))) Presets.SaveCurrent();
+            // 1.2.17: the preset in use by name, and a list to load any other from
+            GUILayout.Label("Preset:", GUILayout.Width(48));
+            GUILayout.Label(Presets.Current, sHead, GUILayout.Width(150));
+            if (GUILayout.Button(presetList ? "Close the list" : "Load a preset...", GUILayout.Width(120))) presetList = !presetList;
+            if (!Presets.IsBuiltIn(Presets.Current) && GUILayout.Button("Save over '" + Presets.Current + "'", GUILayout.Width(170))) Presets.SaveCurrent();
             saveName = GUILayout.TextField(saveName, 40, GUILayout.Width(130));
             if (GUILayout.Button("Save as new", GUILayout.Width(95))) { Presets.SaveAs(saveName); saveName = ""; }
             GUILayout.Space(16);
@@ -401,13 +399,39 @@ namespace Atsuko.BloodFlow
             if (GUILayout.Button("Close", GUILayout.Width(70))) Show(false);
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
-            if (Presets.Status.Length > 0) GUI.Label(new Rect(10, 56, W * 0.5f, 18), Presets.Status, sHelp);
+            // 1.2.17: what is being edited, always in view
+            var bc = GUI.backgroundColor; GUI.backgroundColor = new Color(0.25f, 0.55f, 1f);
+            GUI.Box(new Rect(10, 56, W * 0.55f, 18), "");
+            GUI.backgroundColor = bc;
+            GUI.Label(new Rect(16, 56, W * 0.55f - 12, 18), "<b>EDITING: MASTER SETTINGS</b> — they apply to every round (each calibre scales them by its energy)", sHelp);
+            if (Presets.Status.Length > 0) GUI.Label(new Rect(W * 0.55f + 20, 56, W * 0.45f - 30, 18), Presets.Status, sHelp);
 
             float top = 76, leftW = 210, rightW = Mathf.Min(660f, W * 0.42f), midX = leftW + 18, midW = W - leftW - rightW - 34;
             DrawLeft(new Rect(8, top, leftW, H - top - 8));
             DrawMiddle(new Rect(midX, top, midW, H - top - 8));
             DrawRight(new Rect(W - rightW - 8, top, rightW, H - top - 8));
+            if (presetList) DrawPresetList(new Rect(56, 52, 330, Mathf.Min(H - 70, 60 + Presets.Names.Count * 32)));
             GUI.DragWindow(new Rect(0, 0, 10000, 22));
+        }
+
+        static bool presetList; static Vector2 presetScroll;
+        static void DrawPresetList(Rect r)
+        {
+            GUI.Box(r, ""); GUI.Box(r, "");
+            GUILayout.BeginArea(new Rect(r.x + 8, r.y + 6, r.width - 16, r.height - 12));
+            GUILayout.Label("Load a preset (settings you changed and did not save are replaced)", sHelp);
+            presetScroll = GUILayout.BeginScrollView(presetScroll);
+            foreach (var n in Presets.Names)
+            {
+                GUILayout.BeginHorizontal();
+                bool cur = n == Presets.Current;
+                GUILayout.Label((cur ? "> " : "   ") + n + (Presets.IsBuiltIn(n) ? "  (defaults)" : ""), cur ? sHead : sSmall, GUILayout.Width(r.width - 110));
+                if (GUILayout.Button(cur ? "Reload" : "Load", GUILayout.Width(70), GUILayout.Height(26))) { Presets.Pick(n); presetList = false; }
+                GUILayout.EndHorizontal();
+            }
+            GUILayout.EndScrollView();
+            if (GUILayout.Button("Close", GUILayout.Height(24))) presetList = false;
+            GUILayout.EndArea();
         }
 
         static void DrawLeft(Rect r)
@@ -699,6 +723,12 @@ namespace Atsuko.BloodFlow
             if (GUILayout.Button("Same hit again", GUILayout.Height(38))) Press(true);
             if (GUILayout.Button("Clear", GUILayout.Height(38), GUILayout.Width(70))) { int n = TestRoom.ClearBlood(); info = $"{n} marks and pieces cleared"; }
             if (GUILayout.Button("New dummy", GUILayout.Height(38), GUILayout.Width(95))) { TestRoom.ClearBlood(); Range.NewDummy(); }
+            GUILayout.EndHorizontal();
+            // 1.2.17: auto clean up is a clear on / off (off by default)
+            GUILayout.BeginHorizontal();
+            bool ac = Plugin.RangeAutoCleanOn.Value;
+            bool nac = GUILayout.Toggle(ac, $" Clean up by itself {Plugin.RangeAutoClean.Value:0} s after the last hit (off: only Clear / New dummy / {Plugin.RangeCleanKey.Value})");
+            if (nac != ac) Plugin.RangeAutoCleanOn.Value = nac;
             GUILayout.EndHorizontal();
             // 1.2.0: shoot it yourself
             GUILayout.BeginHorizontal();

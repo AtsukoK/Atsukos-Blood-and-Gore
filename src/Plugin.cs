@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.16")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.17")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -43,6 +43,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<KeyboardShortcut> RangeWeaponKey, RangeCleanKey, RangeDummyKey, RangeKillKey;   // 1.2.0 test range
         internal static ConfigEntry<bool> RangeMenuButton, RangeWeaponOnArrive, RangeStripDummy, RangeWorldMarks, RangePictureBody;
         internal static ConfigEntry<float> RangeAutoClean;
+        internal static ConfigEntry<bool> RangeAutoCleanOn;
         internal static ConfigEntry<bool> RangeLinesDummy;   // 1.2.1
         internal static ConfigEntry<string> RangeLineColours;
         internal static ConfigEntry<float> RangeWallDist;   // 1.2.2
@@ -188,6 +189,7 @@ namespace Atsuko.BloodFlow
             RangeCleanKey = Config.Bind(Layout.S(W, "Test range clean up key"), "Test range clean up key", new KeyboardShortcut(KeyCode.F9), "1.2.0: in the test range, wipes all blood and gore in the room and puts up a fresh dummy if the old one is hurt. None = off.");
             RangeDummyKey = Config.Bind(Layout.S(W, "Test range new dummy key"), "Test range new dummy key", new KeyboardShortcut(KeyCode.F10), "1.2.0: in the test range, puts up a fresh dummy (the old one goes). None = off.");
             RangeKillKey = Config.Bind(Layout.S(W, "Test range next hit kills key"), "Test range next hit kills key", new KeyboardShortcut(KeyCode.F11), "1.2.0: in the test range the dummy does not die; press this and your next hit on it kills it (to see killing blows, head blowouts, falling bodies). Press again to cancel. None = off.");
+            RangeAutoCleanOn = Config.Bind(Layout.S(W, "Test range clean up by itself"), "Test range clean up by itself", false, "1.2.17: on = the room cleans itself (blood, gore, a fresh dummy if hurt) the set seconds after the last hit (not while the hit designer window is open). Off (default) = only when you clean up yourself: the clean up key, or Clear / New dummy in the hit designer. Live.");
             RangeAutoClean = Config.Bind(Layout.S(W, "Test range clean up by itself after (s)"), "Test range clean up by itself after (s)", 20f, new ConfigDescription("1.2.0: this many seconds after the last hit the room cleans itself (blood, gore, a fresh dummy if hurt), so you can test again. Not while the hit designer window is open. 0 = never (use the clean up key).", new AcceptableValueRange<float>(0f, 120f)));
             RangeWeaponOnArrive = Config.Bind(Layout.S(W, "Test range weapon out on arrival"), "Test range weapon out on arrival", true, "1.2.0: your weapon comes out when you arrive in the test range.");
             RangeStripDummy = Config.Bind(Layout.S(W, "Test range dummy wears only clothes"), "Test range dummy wears only clothes", true, "1.2.0: the dummy has no armour, helmet, rig or backpack, so every hit reaches the body. Off: it keeps the gear it came with. Next dummy.");
@@ -317,6 +319,9 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
                 if (ma != null) h.Patch(ma, postfix: new HarmonyMethod(typeof(Range), nameof(Range.MenuAwakePost))); else Log.LogWarning("[Blood & Gore] MenuScreen.Awake not found: no test range button in the main menu");
                 var se = AccessTools.Method(typeof(EFT.HideoutPlayer), "OnGameSessionEnd");
                 if (se != null) h.Patch(se, prefix: new HarmonyMethod(typeof(Range), nameof(Range.SessionEndPre))); else Log.LogWarning("[Blood & Gore] HideoutPlayer.OnGameSessionEnd not found");
+                // 1.2.17: in the test range the weapon stays up whichever way you look (the hideout lowers it past 50 degrees off its lane)
+                var dps = AccessTools.Method(typeof(EFT.HideoutPlayerOwner), "DecidePatrolStatus");
+                if (dps != null) h.Patch(dps, prefix: new HarmonyMethod(typeof(Range), nameof(Range.PatrolPre))); else Log.LogWarning("[Blood & Gore] HideoutPlayerOwner.DecidePatrolStatus not found");
             }
             catch (Exception e) { Log.LogWarning("[Blood & Gore] input block patch: " + e.Message); }
             Log.LogInfo("[BloodFlow] ready");

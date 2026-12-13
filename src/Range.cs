@@ -100,7 +100,7 @@ namespace Atsuko.BloodFlow
             Keys();
 
             float ac = Plugin.RangeAutoClean.Value;
-            if (ac > 0f && LastHit > 0f && !Designer.Open && Time.unscaledTime - LastHit > ac) { LastHit = -1f; Clean(false); }
+            if (Plugin.RangeAutoCleanOn.Value && ac > 0f && LastHit > 0f && !Designer.Open && Time.unscaledTime - LastHit > ac) { LastHit = -1f; Clean(false); }
         }
 
         static bool Pressed(BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> k, string what)
@@ -221,6 +221,20 @@ namespace Atsuko.BloodFlow
             Dummy.EnsureAll();
         }
 
+        // 1.2.17: weapon stays up in any direction in the range (only while the range weapon is out)
+        internal static bool PatrolPre(EFT.HideoutPlayerOwner __instance)
+        {
+            if (!Active) return true;
+            try
+            {
+                if (!__instance.InShootingRange) return true;
+                var hp = __instance.HideoutPlayer;
+                if (hp != null && hp.IsInPatrol && !hp.IsUpdateHideoutPlayerInventoryInProgress) hp.SetPatrol(false);
+                return false;
+            }
+            catch { return true; }
+        }
+
         internal static void Hit() { LastHit = Time.unscaledTime; Did("a hit on a dummy"); }
 
         // 1.2.16: the user had freezes in the range: every frame over 50 ms is written down with what happened just before it
@@ -266,7 +280,7 @@ namespace Atsuko.BloodFlow
             string D(int i) => Dummy.Ps[i] == null ? Dummy.States[i] : !Dummy.AliveAt(i) ? "down" : Dummy.Mortal(i) ? "<color=#ffb347>dies from hits</color>" : KillArmed ? "<color=#ff6b6b>next hit kills</color>" : "does not die";
             string ds = Dummy.Count > 1 ? $"left (plain): {D(0)}   right (lines): {D(1)}" : $"dummy: {D(0)}";
             int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
-            string clean = Plugin.RangeAutoClean.Value > 0f && LastHit > 0f ? $"  ·  cleans itself in {Mathf.Max(0f, Plugin.RangeAutoClean.Value - (Time.unscaledTime - LastHit)):0}s" : "";
+            string clean = Plugin.RangeAutoCleanOn.Value && Plugin.RangeAutoClean.Value > 0f && LastHit > 0f ? $"  ·  cleans itself in {Mathf.Max(0f, Plugin.RangeAutoClean.Value - (Time.unscaledTime - LastHit)):0}s" : "";
             string txt = $"<b>BLOOD TEST RANGE</b>   {ds}   ·   {floor + wall} marks{clean}\n" +
                          $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeKillKey)} next hit kills   {K(Plugin.PathDrawKey)} draw paths   {K(Plugin.RangeTurnLeftKey)}/{K(Plugin.RangeTurnRightKey)} turn ({Plugin.RangeDummyTurn.Value:0}°)   {K(Plugin.RangeWallCloserKey)}/{K(Plugin.RangeWallFurtherKey)} wall closer/further ({(TestRoom.WallDist > 0.05f ? $"{TestRoom.WallDist:0.00} m" : "off")})";
             GUI.Label(new Rect(12, 12, 860, 44), txt, box);
