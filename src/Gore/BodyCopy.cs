@@ -57,6 +57,7 @@ namespace Atsuko.Gore
         {
             if (Plugin.BodyShader == null) return;
             if (!Wanted) { if (original.Count > 0) RestoreAll(); return; }
+            KeepSwapped();
             // 1.1.13 (log: the 2 s sweep over every body cost 2.6-4 ms, and bodies are only known from their first hit, so every first
             // hit was still a mesh cut): shader holes swap the renderer the moment it is cut (TryHole). The sweep is only for the look
             // check, and looks at each body once, one body a frame
@@ -71,6 +72,38 @@ namespace Atsuko.Gore
                     if (r != null && !original.ContainsKey(r) && Swap(r)) n++;
                 if (n > 0) Plugin.Detail($"[Gore] body copy: {n} renderer(s) swapped for the look check ({original.Count} in all, {copies.Count} materials)");
                 break;
+            }
+        }
+
+        // 1.1.20 (user: clothes no longer become see-through although the log says "shader hole"): something (the game on death,
+        // Fika, another mod) can give a holed renderer its own materials back after the hit; the holes then draw nowhere until the
+        // next hit re-swaps it. Every 0.25 s each renderer with holes or cuts is checked and swapped back; the first few are logged
+        // with what had replaced our copy, so the culprit shows in the log.
+        internal static int ReSwapped;
+        static float nextKeep, nextKeepLog;
+        static int keepLogged;
+        static readonly List<Renderer> keepTmp = new List<Renderer>();
+        static void KeepSwapped()
+        {
+            if (!HolesOn || states.Count == 0 || Time.time < nextKeep) return;
+            nextKeep = Time.time + 0.25f;
+            keepTmp.Clear();
+            foreach (var kv in states) if (kv.Key != null && (kv.Value.Holes.Count > 0 || kv.Value.Cuts.Count > 0)) keepTmp.Add(kv.Key);
+            if (Time.time >= nextKeepLog && keepTmp.Count > 0)
+            {
+                nextKeepLog = Time.time + 30f;
+                int vis = 0, sw = 0, en = 0; foreach (var r in keepTmp) { if (r.isVisible) vis++; if (IsSwapped(r)) sw++; if (r.enabled && r.gameObject.activeInHierarchy) en++; }
+                Plugin.Log.LogInfo($"[Gore] shader holes check: {keepTmp.Count} renderers with holes, {sw} still on our shader, {en} enabled, {vis} visible; swapped back {ReSwapped} in all");
+            }
+            foreach (var r in keepTmp)
+            {
+                if (IsSwapped(r)) continue;
+                string had = "";
+                if (keepLogged < 12) { var ms = r.sharedMaterials; foreach (var m in ms) had += (m == null ? "null" : m.name + " [" + (m.shader != null ? m.shader.name : "no shader") + "]") + "; "; }
+                original.Remove(r);
+                bool ok = Swap(r);
+                if (ok) ReSwapped++;
+                if (keepLogged < 12) { keepLogged++; Plugin.Log.LogWarning($"[Gore] shader holes on {r.name} were undone (its materials now: {had}) -> {(ok ? "swapped back" : "could NOT swap back (not the game body shader)")}, {ReSwapped} so far"); }
             }
         }
 
