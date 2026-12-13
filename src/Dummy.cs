@@ -115,11 +115,29 @@ namespace Atsuko.BloodFlow
                 Ps[i] = lp; DirtyA[i] = false;
                 if (!Range.Active || i >= Count) { RemoveAt(i); return; }
                 try { lp.Teleport(at, true); lp.Rotation = new Vector2(180f, 0f); } catch { }
+                ShowBody(lp);
                 States[i] = "ready";
                 Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} up ({(baseIsMine ? "copy of your profile" : "scav from the server")}, {prof.Info?.Nickname})");
             }
             catch (Exception e) { Plugin.Log.LogError($"[Blood & Gore] test range {Name(i)}: " + e); States[i] = "could not be put up (log)"; }
             finally { spawningA[i] = false; }
+        }
+
+        // 1.2.3: a bot body starts hidden (LocalPlayer.botPlayerCulling, mode Auto, not seen yet) and only the raid's culling system
+        // ever marks it seen; the hideout has none, so the dummies stood there invisible. Culling off = always drawn.
+        static FieldInfo cullF;
+        static void ShowBody(LocalPlayer lp)
+        {
+            try
+            {
+                if (cullF == null) cullF = AccessTools.Field(typeof(LocalPlayer), "botPlayerCulling");
+                var c = cullF?.GetValue(lp) as BasePlayerCulling;
+                if (c != null) c.Disable(); else Plugin.Log.LogWarning("[Blood & Gore] test range dummy: no body culling found to switch off");
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range dummy culling: " + e.Message); }
+            int n = 0;
+            try { foreach (var r in lp.GetComponentsInChildren<Renderer>(true)) if (r != null && r.forceRenderingOff) { r.forceRenderingOff = false; n++; } } catch { }
+            if (n > 0) Plugin.Log.LogInfo($"[Blood & Gore] test range dummy: {n} hidden body parts switched back on");
         }
 
         static async System.Threading.Tasks.Task<Profile> FromServer()
