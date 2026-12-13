@@ -36,7 +36,7 @@ namespace Atsuko.BloodFlow
                 "Big splat under every hit", "Big floor splat size", "Big floor splats behind hits in the open", "Floor blood from hits (amount)", "Turn streaks a quarter", "Decal depth (m)");
             Put("6. Splat pictures", "Own splat pictures", "Medium splat pictures", "Flip splat tails", "Splats spread out", "Splash on landing",
                 "Splash size", "Heavy drops land as small pools", "Drop lands round only when this square on", "Spatter turns directional below this squareness",
-                "Varied turn and size for floor splats", "Floor impact pictures", "Directional splats on the floor");
+                "Varied turn and size for floor splats", "Floor impact pictures", "Directional splats on the floor", "Splat pictures allowed (made in the hit designer)");
             Put("7. Head explode blood", "Head pour comes out of the neck", "Head blowout drops round the body", "Head blowout big floor splats",
                 "Head blowout spray", "Head burst spurt speed", "Head burst spurt length", "Big splat where the head hits the floor",
                 "Whole head explode: splats round the feet", "Head explode: big wall splat behind every time", "Head explode: blood keeps its size far out",

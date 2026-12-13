@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.20")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.21")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -54,7 +54,8 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<string> FlightPathsCfg;   // 1.2.5 flight path editor
         internal static ConfigEntry<float> PoolArms, PoolArmLen, PoolArmWidth, PoolVary, SplashArms, RunWidth, RunsPerSplat, RunChance, RunVary, CeilDrips, CeilDripSize, CeilDripTime, CeilSize;   // 1.2.19 pools, runs, ceiling
         internal static ConfigEntry<string> CalibreCfg;       // 1.2.18 per-calibre multipliers
-        internal static ConfigEntry<string> CalibreOwnCfg;    // 1.2.20 per-calibre own settings (CalOwn)
+        internal static ConfigEntry<string> CalibreOwnCfg;
+        internal static ConfigEntry<string> DecalPicks;       // 1.2.21 splat picture sheets (DecalPick)    // 1.2.20 per-calibre own settings (CalOwn)
         internal static ConfigEntry<KeyboardShortcut> PathDrawKey;
         internal static ConfigEntry<bool> RangeLeftMortal, RangeRightMortal;   // 1.2.7
         internal static ConfigEntry<bool> RoundVariety,SplashPools, OffViewTrickles, BehindWalls;
@@ -221,6 +222,7 @@ RangeWallDist = Config.Bind(Layout.S(W, "Test range wall behind the dummies (m)"
             ShotSide = Config.Bind(Layout.S(W, "Test shot from the side (degrees)"), "Test shot from the side (degrees)", 0f, new ConfigDescription("1.2.4: where the hit designer's test rounds come from, round the dummy: 0 = from the front (your side of the range), 90 / -90 = from its sides, 180 = from behind. Your own shots come from wherever you stand.", new AcceptableValueRange<float>(-180f, 180f)));
             ShotAbove = Config.Bind(Layout.S(W, "Test shot from above (degrees)"), "Test shot from above (degrees)", 0f, new ConfigDescription("1.2.4: the test rounds come down at this angle (0 = level, 45 = from high up, negative = from below).", new AcceptableValueRange<float>(-40f, 75f)));
             ShotDist = Config.Bind(Layout.S(W, "Test shot distance (m)"), "Test shot distance (m)", 2.6f, new ConfigDescription("1.2.4: how far from the dummy the test rounds start (they start closer when a wall is in the way).", new AcceptableValueRange<float>(0.5f, 8f)));
+DecalPicks = Config.Bind(Layout.S(W, "Splat pictures allowed (made in the hit designer)"), "Splat pictures allowed (made in the hit designer)", "", "1.2.21: which pictures of the splat sheets each kind of splat may use. Written by the hit designer window (Splat picture sheets); empty = the built-in choice. A calibre can have its own (PER CALIBRE).");
 CalibreOwnCfg = Config.Bind(Layout.S(W, "Calibre own settings (made in the hit designer)"), "Calibre own settings (made in the hit designer)", "", "1.2.20: per calibre, its own values for any blood or gore setting (the rest follow the master settings). Written by the hit designer window (PER CALIBRE); empty = every calibre follows the master settings. Saved with the main presets and the calibre presets.");
 CalibreCfg = Config.Bind(Layout.S(W, "Calibre multipliers (made in the hit designer)"), "Calibre multipliers (made in the hit designer)", "", "1.2.18: per calibre, how much of the master settings it gets (x1 = same as master). Written by the hit designer window (PER CALIBRE); empty = every calibre follows the master settings. Saved with the main presets; calibre presets are files in BepInEx/config/Atsuko.BloodAndGore calibre presets.");
 FlightPathsCfg = Config.Bind(Layout.S(W, "Flight paths (made in the flight path editor)"), "Flight paths (made in the flight path editor)", "", "1.2.5: your own launch paths for the kinds of spray, drawn in the test range (hit designer window, Flight paths). Written by the editor; empty = the built-in flights everywhere. Saved with the profiles.");

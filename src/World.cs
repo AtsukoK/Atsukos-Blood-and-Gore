@@ -585,26 +585,31 @@ namespace Atsuko.BloodFlow
             if (impact)
             {
                 atlas = 1f;
-                cell = (group - ImpactRound) * 32 + UnityEngine.Random.Range(0, 32);
+                int ig = group == ImpactRound ? DecalPick.GRound : DecalPick.GAngled, ix = DecalPick.Pick(ig);   // 1.2.21: the ticked pictures
+                if (ix < 0) return;
+                cell = DecalPick.Cell(ig, ix);
                 if (group == ImpactAngled) hitV = AngledHit;
             }
             else if (group == FloorHeavy)
             {
                 atlas = 2f;
-                int fc = FloorKeep[UnityEngine.Random.Range(0, FloorKeep.Length)];
+                int fc = DecalPick.Pick(DecalPick.GFloor);   // 1.2.21 (was FloorKeep: now the default ticks)
+                if (fc < 0) return;
                 cell = 24 + fc; hitV = FloorHitV[fc];
                 FloorStamps++;
             }
             else if (group == BlastBurst)
             {
                 atlas = 2f;
-                cell = 48 + UnityEngine.Random.Range(0, 8); hitV = 0.5f;
+                int bx = DecalPick.Pick(DecalPick.GBlast); if (bx < 0) return;
+                cell = DecalPick.Cell(DecalPick.GBlast, bx); hitV = 0.5f;
                 BlastStamps++;
             }
             else if (group == WallDrips)
             {
                 atlas = 2f;
-                int dc = UnityEngine.Random.Range(1, DripHitV.Length);   // 0.14.40: W0 left out (user: too many streaks)
+                int dc = DecalPick.Pick(DecalPick.GDrips);   // 0.14.40: W0 left out (user: too many streaks); 1.2.21: the ticked ones (W0 off by default)
+                if (dc < 0) return;
                 cell = dc; hitV = DripHitV[dc];
                 // the drips run as far as the cell goes below the splash (hitV x the box), at the wall run speed
                 float speed = UnityEngine.Random.Range(0.18f, 0.45f) * Plugin.FlowSpeed.Value * Plugin.WallRunSpeed.Value;
@@ -613,8 +618,16 @@ namespace Atsuko.BloodFlow
             }
             else if (dirSpray && group == StampSpray)
                 // 1.0.5: 16 directional wall sprays (sheet17, in the old medium cells 16-31) + S0-S7 = 24 pictures, all tail up
-                cell = UnityEngine.Random.value < 16f / 24f ? StampMedium * 16 + UnityEngine.Random.Range(0, 16) : StampSpray * 16 + UnityEngine.Random.Range(0, 8);
-            else cell = StampTile(group);
+            {
+                int dx = DecalPick.Pick(DecalPick.GDirSpray); if (dx < 0) return;   // 1.2.21
+                cell = DecalPick.Cell(DecalPick.GDirSpray, dx);
+            }
+            else
+            {
+                int sg = group == StampDrops ? DecalPick.GDrops : group == StampSpray ? DecalPick.GSpray : DecalPick.GLarge;
+                int sx = DecalPick.Pick(sg); if (sx < 0) return;   // 1.2.21
+                cell = DecalPick.Cell(sg, sx);
+            }
             if (spread < 0f) spread = (impact ? 0.05f : 0.08f) + half * (impact ? 0.9f : 0.45f);
             if (!Plugin.SpreadingSplats.Value) spread = 0f;
             // the box: the cell's middle; the hit point (where the spreading starts) is hitV along it

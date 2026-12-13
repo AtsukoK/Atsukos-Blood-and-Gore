@@ -116,7 +116,8 @@ namespace Atsuko.BloodFlow
             foreach (var kv in Plugin.Cfg.OrderBy(k => k.Key.Section).ThenBy(k => k.Key.Key))
             {
                 var e = kv.Value; if (e == null) continue;
-                if (e == Plugin.FlightPathsCfg || e == Plugin.CalibreCfg || e == Plugin.CalibreOwnCfg) continue;   // 1.2.18: edited on the PER CALIBRE page   // 1.2.5: edited on its own page
+                if (e == Plugin.FlightPathsCfg || e == Plugin.CalibreCfg || e == Plugin.CalibreOwnCfg) continue;
+                if (e == Plugin.DecalPicks) { stageOf[e] = "look"; continue; }   // 1.2.21: its own page (sheets), per calibre like the look stage   // 1.2.18: edited on the PER CALIBRE page   // 1.2.5: edited on its own page
                 string sec = kv.Key.Section; int dot = sec.IndexOf('.');
                 if (dot <= 0 || !int.TryParse(sec.Substring(0, dot), out int n) || n == 0) continue;
                 allEntries.Add(e); byKey[kv.Key.Key] = e;
@@ -545,6 +546,83 @@ namespace Atsuko.BloodFlow
             }
             GUILayout.EndScrollView();
         }
+        // ---------------- 1.2.21 splat picture sheets ----------------
+        static bool decalPage; static int decalGroup; static Vector2 decalScroll;
+        static string DecalText() => Plugin.DecalPicks == null ? "" : (string)Cur(Plugin.DecalPicks) ?? "";
+        static int DecalKindsChanged() { var t = DecalPick.Parse(DecalText()); int n = 0; for (int g = 0; g < DecalPick.Groups.Length; g++) if (!DecalPick.IsDefault(t, g)) n++; return n; }
+        static Texture2D SheetOf(int atlas) => atlas == 0 ? World.StampAtlas : atlas == 1 ? World.ImpactAtlas : World.DripAtlas;
+        static void DrawDecals(Rect r)
+        {
+            var e = Plugin.DecalPicks;
+            GUILayout.Label("Splat picture sheets" + (calMode ? "  —  " + CalName(calSel) + " only" : "  —  every round"), sTitle);
+            if (showHelp) GUILayout.Label("Pick a kind of splat, then click pictures to allow or stop them. Bright = this kind may use it; dark with OFF = it never does. Nothing ticked = that kind leaves no mark. Fire the test on the right to see it." + (calMode ? " These picks are for this calibre only (orange = its own picks)." : ""), sHelp);
+            if (e == null) { GUILayout.Label("(setting missing)", sSmall); return; }
+            var t = DecalPick.Parse(DecalText());
+            bool own = calMode && CalOwn.Has(calSel, e);
+            // the kinds
+            int cols = 3, i = 0;
+            GUILayout.BeginHorizontal();
+            for (int g = 0; g < DecalPick.Groups.Length; g++)
+            {
+                if (i > 0 && i % cols == 0) { GUILayout.EndHorizontal(); GUILayout.BeginHorizontal(); }
+                i++;
+                var G = DecalPick.Groups[g];
+                int on = t[g].Count(b => b);
+                bool def = DecalPick.IsDefault(t, g);
+                var bc = GUI.backgroundColor;
+                if (!def) GUI.backgroundColor = calMode && own ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);
+                if (GUILayout.Button($"{G.Name}\n<size=11>{on} of {t[g].Length}{(def ? "" : "  (changed)")}</size>", g == decalGroup ? sEvOn : sEv, GUILayout.MinHeight(40))) decalGroup = g;
+                GUI.backgroundColor = bc;
+            }
+            GUILayout.EndHorizontal();
+            var K = DecalPick.Groups[decalGroup];
+            GUILayout.Space(4);
+            GUILayout.Label(K.Name + ": " + K.Help, sHelp);
+            // the buttons
+            bool changed = false;
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("All", GUILayout.Width(60))) { for (int c = 0; c < t[decalGroup].Length; c++) t[decalGroup][c] = true; changed = true; }
+            if (GUILayout.Button("None", GUILayout.Width(60))) { for (int c = 0; c < t[decalGroup].Length; c++) t[decalGroup][c] = false; changed = true; }
+            if (GUILayout.Button("Built-in choice", GUILayout.Width(120))) { t[decalGroup] = (bool[])K.Default.Clone(); changed = true; }
+            if (GUILayout.Button("Every kind built-in", GUILayout.Width(150))) { for (int g = 0; g < t.Length; g++) t[g] = (bool[])DecalPick.Groups[g].Default.Clone(); changed = true; }
+            if (calMode && own && GUILayout.Button("Master picks", GUILayout.Width(110))) { CalOwn.Clear(calSel, e); GUILayout.EndHorizontal(); return; }
+            GUILayout.EndHorizontal();
+            if (t[decalGroup].All(b => !b)) GUILayout.Label("<color=#ff6b6b>Nothing ticked: this kind of splat leaves no mark.</color>", sHelp);
+            // the sheet
+            var tex = SheetOf(K.Atlas);
+            decalScroll = GUILayout.BeginScrollView(decalScroll);
+            if (tex == null) GUILayout.Label("This sheet is not loaded (own splat pictures off, or the bundle is missing).", sSmall);
+            else
+            {
+                float w = r.width - 40f; int per = 8; float cs = Mathf.Floor(w / per) - 4f;
+                int n = K.Cells.Length, rows = (n + per - 1) / per;
+                for (int row = 0; row < rows; row++)
+                {
+                    GUILayout.BeginHorizontal();
+                    for (int c = 0; c < per; c++)
+                    {
+                        int ix = row * per + c; if (ix >= n) break;
+                        Rect box = GUILayoutUtility.GetRect(cs, cs, GUILayout.Width(cs), GUILayout.Height(cs));
+                        bool tick = t[decalGroup][ix];
+                        var bc = GUI.backgroundColor; GUI.backgroundColor = tick ? new Color(0.3f, 1f, 0.4f) : new Color(0.4f, 0.4f, 0.4f);
+                        GUI.Box(box, ""); GUI.backgroundColor = bc;
+                        int cell = K.Cells[ix];
+                        var uv = new Rect((cell % 8) / 8f, (cell / 8) / 8f, 1f / 8f, 1f / 8f);   // 8 x 8, rows from the bottom (BloodStamp.shader)
+                        var c0 = GUI.color; GUI.color = tick ? Color.white : new Color(1f, 1f, 1f, 0.22f);
+                        GUI.DrawTextureWithTexCoords(new Rect(box.x + 3, box.y + 3, box.width - 6, box.height - 6), tex, uv, true);
+                        GUI.color = c0;
+                        if (!tick) GUI.Label(new Rect(box.x + 4, box.y + 2, 40, 18), "<color=#ff6b6b><b>OFF</b></color>", sHelp);
+                        GUI.Label(new Rect(box.xMax - 26, box.yMax - 18, 24, 16), "<size=10>" + ix + "</size>", sHelp);
+                        if (GUI.Button(box, "", GUIStyle.none)) { t[decalGroup][ix] = !tick; changed = true; }
+                    }
+                    GUILayout.EndHorizontal();
+                    GUILayout.Space(2);
+                }
+                if (K.Atlas != 0) GUILayout.Label("These sheets store the blood's thickness, so they show as red on black here; in the world they are blood like the rest.", sHelp);
+            }
+            GUILayout.EndScrollView();
+            if (changed) Put(e, DecalPick.Serialize(t));
+        }
         static void DrawPresetList(Rect r)
         {
             GUI.Box(r, ""); GUI.Box(r, "");
@@ -572,7 +650,7 @@ namespace Atsuko.BloodFlow
             GUILayout.Label("What you are editing", sHead);
             var bc0 = GUI.backgroundColor;
             GUI.backgroundColor = !calMode ? new Color(0.35f, 0.6f, 1f) : bc0;
-            if (GUILayout.Button("MASTER SETTINGS\n<size=11>every round</size>", !calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) { calMode = calQuick = false; texts.Clear(); }
+            if (GUILayout.Button("MASTER SETTINGS\n<size=11>every round</size>", !calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) { calMode = calQuick = decalPage = false; texts.Clear(); }
             GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : bc0;
             int nCal = CalMods.AllCalibres().Count();
             if (GUILayout.Button($"PER CALIBRE\n<size=11>one round's own values ({nCal} have some)</size>", calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) { calMode = true; texts.Clear(); Dummy.LoadRounds(); PickRound(Dummy.IndexOf(calSel)); }
@@ -599,21 +677,27 @@ namespace Atsuko.BloodFlow
                 bool evClick = GUILayout.Button(events[i].Name + "\n<size=11>" + evSub + "</size>", on ? sEvOn : sEv, GUILayout.MinHeight(46));
                 GUI.backgroundColor = eb;
                 if (evClick)
-                { evIx = i; showAll = showChanged = calQuick = false; search = ""; partIx = events[i].Part; if (!calMode) PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(events[i].Round, 0, Dummy.Legacy.Length - 1)])); if (events[i].Id == "blow") { view = 3; TestRoom.View(3); } }
+                { evIx = i; showAll = showChanged = calQuick = decalPage = false; search = ""; partIx = events[i].Part; if (!calMode) PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(events[i].Round, 0, Dummy.Legacy.Length - 1)])); if (events[i].Id == "blow") { view = 3; TestRoom.View(3); } }
             }
             GUILayout.Space(10);
             GUILayout.Label("Everything", sHead);
-            if (GUILayout.Button($"All settings ({allEntries.Count})", showAll ? sEvOn : sEv, GUILayout.MinHeight(34))) { showAll = true; showChanged = calQuick = false; search = ""; }
+            if (GUILayout.Button($"All settings ({allEntries.Count})", showAll ? sEvOn : sEv, GUILayout.MinHeight(34))) { showAll = true; showChanged = calQuick = decalPage = false; search = ""; }
             int nc = calMode ? CalOwn.Count(calSel) : ChangedIn(allEntries);
             var cb = GUI.backgroundColor; if (nc > 0) GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);
             bool chClick = GUILayout.Button(calMode ? $"Its own values ({nc})" : $"Changed from default ({nc})", showChanged ? sEvOn : sEv, GUILayout.MinHeight(34));
             GUI.backgroundColor = cb;
-            if (chClick) { showChanged = true; showAll = calQuick = false; search = ""; }
+            if (chClick) { showChanged = true; showAll = calQuick = decalPage = false; search = ""; }
 
+            {
+                int nd = DecalKindsChanged();   // 1.2.21
+                var db = GUI.backgroundColor; if (nd > 0) GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);
+                if (GUILayout.Button($"Splat picture sheets\n<size=11>which pictures each kind may use{(nd > 0 ? $" ({nd} kinds changed)" : "")}</size>", decalPage ? sEvOn : sEv, GUILayout.MinHeight(40))) { decalPage = true; showAll = showChanged = calQuick = false; search = ""; }
+                GUI.backgroundColor = db;
+            }
             if (calMode)
             {
                 int nq = CalMods.ChangedCount(calSel);
-                if (GUILayout.Button($"Quick scale x master ({nq})", calQuick ? sEvOn : sEv, GUILayout.MinHeight(34))) { calQuick = true; showAll = showChanged = false; search = ""; }
+                if (GUILayout.Button($"Quick scale x master ({nq})", calQuick ? sEvOn : sEv, GUILayout.MinHeight(34))) { calQuick = true; showAll = showChanged = decalPage = false; search = ""; }
             }
             GUILayout.Space(10);
             GUILayout.Label("F12 still works and shows the same settings. Most changes count at once; a few say they need a new raid.", sHelp);
@@ -627,6 +711,7 @@ namespace Atsuko.BloodFlow
             var ev = events[evIx];
             if (calMode) DrawCalHead();
             if (calMode && calQuick && search.Length == 0) { DrawQuickScale(); GUILayout.EndArea(); return; }
+            if (decalPage && search.Length == 0) { DrawDecals(r); GUILayout.EndArea(); return; }
             if (search.Length > 0) GUILayout.Label($"Search: '{search}'", sTitle);
             else if (showAll) GUILayout.Label("All settings", sTitle);
             else if (showChanged) GUILayout.Label(calMode ? CalName(calSel) + ": its own values" : "Changed from default", sTitle);
