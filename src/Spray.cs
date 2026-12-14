@@ -2033,6 +2033,13 @@ namespace Atsuko.BloodFlow
             return Mathf.Clamp(med * Mathf.Pow(pick / med, v), 0.02f, 1.6f);
         }
 
+        // 1.2.27 a branch run (fork / contact split): its own fixed bend, width (m, before Wall runs: thickness), length, start delay
+        static void Branch(Vector3 at, Vector3 n, float size, float w, float tan, float k, float len, float delay)
+        {
+            forking = true; forceBendOn = true; forceTan = Mathf.Clamp(tan, -4f, 4f); forceK = k; startDelay = delay;
+            try { if (StartRun(at, n, size, w / Mathf.Max(0.01f, Plugin.RunWidth.Value), default, 1f, 0.012f, len) != null) Forks++; }
+            finally { forking = false; forceBendOn = false; startDelay = 0f; }
+        }
         static Run StartRun(Vector3 p, Vector3 n, float size, float width = 0f, Vector3 momentum = default, float lenMul = 1f, float minLen = 0.05f, float wantLen = -1f)
         {
             Vector3 down = Vector3.ProjectOnPlane(Vector3.down, n).normalized;
@@ -2105,18 +2112,36 @@ namespace Atsuko.BloodFlow
             runs.Add(r);
             RunsMade++;
             UpdateRun(r, Time.time);
-            // 1.2.23 (user: some streaks could split): a share forks partway down: a thinner branch leaves at an angle, starting when
-            // the run gets there
-            if (!forking && Plugin.RunFork != null && ok > 0.07f && Random.value < Plugin.RunFork.Value)
+            // 1.2.23 (user: some streaks could split) / 1.2.27 (user: split on contact, length and variation of the splits, all settable):
+            //  - forks: up to "branches per run" thinner branches leave the run partway down at an angle, each when the run gets there
+            //  - split on contact: right where the blood hit, the run splits into strands spreading from that point
+            if (!forking && ok > 0.07f && Plugin.RunFork != null && Plugin.RunFork.Value > 0f)
             {
-                float sAt = ok * Rand(0.2f, 0.6f);
-                float slope = tan0 * Mathf.Exp(-sAt / Mathf.Max(kb, 1e-3f));   // the run's own way there (sideways per down)
-                float side = Random.value < 0.5f ? -1f : 1f;
-                Vector3 at = p + down * sAt + rightB * BendAt(sAt, tan0, kb);
-                forking = true; forceBendOn = true; forceTan = slope + side * Rand(0.25f, 0.7f); forceK = Rand(0.015f, 0.06f);
-                startDelay = r.Dur * sAt / ok;
-                try { StartRun(at, n, size, r.W * Rand(0.5f, 0.75f) / Mathf.Max(0.01f, Plugin.RunWidth.Value), default, 1f, 0.015f, (ok - sAt) * Rand(0.35f, 0.8f)); Forks++; }
-                finally { forking = false; forceBendOn = false; startDelay = 0f; }
+                int most = Mathf.Max(1, Mathf.RoundToInt(Plugin.ForkMax.Value));
+                for (int f = 0; f < most; f++)
+                {
+                    if (Random.value >= Plugin.RunFork.Value) { if (f == 0) break; continue; }
+                    float where = Mathf.Clamp(Plugin.ForkAt.Value + Rand(-0.5f, 0.5f) * Plugin.ForkAtVary.Value, 0.05f, 0.95f);
+                    float sAt = ok * where;
+                    float slope = tan0 * Mathf.Exp(-sAt / Mathf.Max(kb, 1e-3f));   // the run's own way there (sideways per down)
+                    float side = Random.value < 0.5f ? -1f : 1f;
+                    float ang = Plugin.ForkAngle.Value * (1f + Rand(-0.6f, 0.6f) * Plugin.ForkAngleVary.Value);
+                    float len = (ok - sAt) * Plugin.ForkLen.Value * (1f + Rand(-0.7f, 0.7f) * Plugin.ForkLenVary.Value);
+                    if (len < 0.012f) continue;
+                    Branch(p + down * sAt + rightB * BendAt(sAt, tan0, kb), n, size, r.W * Plugin.ForkWidth.Value * Rand(0.85f, 1.15f), slope + side * Mathf.Max(0.05f, ang), Rand(0.015f, 0.06f), len, r.Dur * sAt / ok);
+                }
+            }
+            if (!forking && Plugin.SplitContact != null && Plugin.SplitContact.Value > 0f && ok > 0.05f && Random.value < Plugin.SplitContact.Value)
+            {
+                int strands = Mathf.Clamp(Mathf.RoundToInt(Rand(2f, Mathf.Max(2f, Plugin.SplitStrands.Value))), 2, 6) - 1;   // + the run itself
+                for (int i = 0; i < strands; i++)
+                {
+                    float side = (i % 2 == 0 ? 1f : -1f) * (1 + i / 2);
+                    float ang = tan0 + side * Plugin.SplitSpread.Value * Rand(0.5f, 1.2f) / Mathf.Max(1f, strands * 0.6f);
+                    float len = ok * Plugin.SplitLen.Value * (1f + Rand(-0.7f, 0.7f) * Plugin.SplitLenVary.Value);
+                    if (len < 0.012f) continue;
+                    Branch(p, n, size, r.W * Rand(0.55f, 0.9f), ang, Rand(0.02f, 0.08f), len, 0f);
+                }
             }
             return r;
         }
