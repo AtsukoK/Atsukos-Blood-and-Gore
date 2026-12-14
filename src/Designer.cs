@@ -524,7 +524,7 @@ namespace Atsuko.BloodFlow
                 int n = CalMods.Total(r.Cal);
                 bool on = r.Cal == calSel;
                 var c0 = GUI.backgroundColor; if (n > 0) GUI.backgroundColor = ChangedCol;
-                if (GUILayout.Button(r.Name + (n > 0 ? $"   <size=11>({n} changed)</size>" : ""), on ? sEvOn : sEv, GUILayout.MinHeight(28)))
+                if (LBtn(r.Name + (n > 0 ? $"   <size=11>({n} changed)</size>" : ""), on ? sEvOn : sEv, 28))
                 { calSel = r.Cal; texts.Clear(); int ix = Dummy.IndexOf(r.Cal); PickRound(ix); }
                 GUI.backgroundColor = c0;
             }
@@ -910,18 +910,30 @@ namespace Atsuko.BloodFlow
             GUILayout.EndArea();
         }
 
+        // 1.2.31 (user: the options on the left don't line up): two-line buttons wrapped to three lines in a narrow column and were
+        // sized for two (text clipped top and bottom, rows overlapping); now each is as tall as its wrapped text
+        static float leftW = 220f;
+        static readonly GUIContent lbc = new GUIContent();
+        static bool LBtn(string text, GUIStyle st, float minH)
+        {
+            lbc.text = text;
+            float h = Mathf.Max(minH, st.CalcHeight(lbc, Mathf.Max(60f, leftW)) + 4f);
+            return GUILayout.Button(text, st, GUILayout.Height(h));
+        }
+
         static void DrawLeft(Rect r)
         {
             GUILayout.BeginArea(r);
+            leftW = r.width - 22f;   // 1.2.31: the button width inside the scroll view (scrollbar off)
             leftScroll = GUILayout.BeginScrollView(leftScroll);
             // 1.2.18: what you are editing, as two big buttons
             GUILayout.Label("What you are editing", sHead);
             var bc0 = GUI.backgroundColor;
             GUI.backgroundColor = !calMode ? MasterCol : bc0;
-            if (GUILayout.Button("MASTER SETTINGS\n<size=11>every round</size>", !calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) { calMode = calQuick = decalPage = impPage = false; texts.Clear(); }
+            if (LBtn("MASTER SETTINGS\n<size=11>every round</size>", !calMode ? sEvOn : sEv, 44)) { calMode = calQuick = decalPage = impPage = false; texts.Clear(); }
             GUI.backgroundColor = calMode ? CalModeCol : bc0;
             int nCal = CalMods.AllCalibres().Count();
-            if (GUILayout.Button($"PER CALIBRE\n<size=11>one round's own values ({nCal} have some)</size>", calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) { calMode = true; texts.Clear(); Dummy.LoadRounds(); PickRound(Dummy.IndexOf(calSel)); }
+            if (LBtn($"PER CALIBRE\n<size=11>one round's own values ({nCal} have some)</size>", calMode ? sEvOn : sEv, 44)) { calMode = true; texts.Clear(); Dummy.LoadRounds(); PickRound(Dummy.IndexOf(calSel)); }
             GUI.backgroundColor = bc0;
             GUILayout.Space(8);
             if (calMode)
@@ -929,7 +941,7 @@ namespace Atsuko.BloodFlow
                 // 1.2.20: the calibre being edited (the list folds away), then the same events as the master
                 int own = CalMods.Total(calSel);
                 var c1 = GUI.backgroundColor; GUI.backgroundColor = CalModeCol;
-                if (GUILayout.Button($"Calibre: {CalName(calSel)}\n<size=11>{(own > 0 ? own + " own values" : "follows the master")}  -  {(calListOpen ? "close the list" : "pick another")}</size>", sEv, GUILayout.MinHeight(40))) calListOpen = !calListOpen;
+                if (LBtn($"Calibre: {CalName(calSel)}\n<size=11>{(own > 0 ? own + " own values" : "follows the master")}  -  {(calListOpen ? "close the list" : "pick another")}</size>", sEv, 40)) calListOpen = !calListOpen;
                 GUI.backgroundColor = c1;
                 if (calListOpen) DrawCalList();
                 GUILayout.Space(8);
@@ -942,34 +954,34 @@ namespace Atsuko.BloodFlow
                 int evCh = 0; foreach (var sid in events[i].St) if (stages.TryGetValue(sid, out var est) && (!calMode || calStages.Contains(sid))) evCh += ChangedIn(est.E);
                 var eb = GUI.backgroundColor; if (evCh > 0) GUI.backgroundColor = ChangedCol;
                 string evSub = events[i].Sub + (evCh > 0 ? $"  ({evCh} {(calMode ? "own" : "changed")})" : "");
-                bool evClick = GUILayout.Button(events[i].Name + "\n<size=11>" + evSub + "</size>", on ? sEvOn : sEv, GUILayout.MinHeight(46));
+                bool evClick = LBtn(events[i].Name + "\n<size=11>" + evSub + "</size>", on ? sEvOn : sEv, 46);
                 GUI.backgroundColor = eb;
                 if (evClick)
                 { evIx = i; showAll = showChanged = calQuick = decalPage = impPage = false; search = ""; partIx = events[i].Part; if (!calMode) PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(events[i].Round, 0, Dummy.Legacy.Length - 1)])); if (events[i].Id == "blow") { view = 3; TestRoom.View(3); } }
             }
             GUILayout.Space(10);
             GUILayout.Label("Everything", sHead);
-            if (GUILayout.Button($"All settings ({allEntries.Count})", showAll ? sEvOn : sEv, GUILayout.MinHeight(34))) { showAll = true; showChanged = calQuick = decalPage = impPage = false; search = ""; }
+            if (LBtn($"All settings ({allEntries.Count})", showAll ? sEvOn : sEv, 34)) { showAll = true; showChanged = calQuick = decalPage = impPage = false; search = ""; }
             int nc = calMode ? CalOwn.Count(calSel) : ChangedIn(allEntries);
             var cb = GUI.backgroundColor; if (nc > 0) GUI.backgroundColor = ChangedCol;
-            bool chClick = GUILayout.Button(calMode ? $"Its own values ({nc})" : $"Changed from default ({nc})", showChanged ? sEvOn : sEv, GUILayout.MinHeight(34));
+            bool chClick = LBtn(calMode ? $"Its own values ({nc})" : $"Changed from default ({nc})", showChanged ? sEvOn : sEv, 34);
             GUI.backgroundColor = cb;
             if (chClick) { showChanged = true; showAll = calQuick = decalPage = impPage = false; search = ""; }
 
             {
                 int nd = DecalKindsChanged();   // 1.2.21
                 var db = GUI.backgroundColor; if (nd > 0) GUI.backgroundColor = ChangedCol;
-                if (GUILayout.Button($"Splat picture sheets\n<size=11>which pictures each kind may use{(nd > 0 ? $" ({nd} kinds changed)" : "")}</size>", decalPage ? sEvOn : sEv, GUILayout.MinHeight(40))) { decalPage = true; impPage = false; showAll = showChanged = calQuick = false; search = ""; }
+                if (LBtn($"Splat picture sheets\n<size=11>which pictures each kind may use{(nd > 0 ? $" ({nd} kinds changed)" : "")}</size>", decalPage ? sEvOn : sEv, 40)) { decalPage = true; impPage = false; showAll = showChanged = calQuick = false; search = ""; }
                 GUI.backgroundColor = db;
                 int ni = ImpactSlotsUsed();   // 1.2.22
                 var ib = GUI.backgroundColor; if (ni > 0) GUI.backgroundColor = ChangedCol;
-                if (GUILayout.Button($"Impact builder\n<size=11>your own impacts{(ni > 0 ? $" ({ni} places in use)" : "")}</size>", impPage ? sEvOn : sEv, GUILayout.MinHeight(40))) { impPage = true; decalPage = showAll = showChanged = calQuick = false; search = ""; }
+                if (LBtn($"Impact builder\n<size=11>your own impacts{(ni > 0 ? $" ({ni} places in use)" : "")}</size>", impPage ? sEvOn : sEv, 40)) { impPage = true; decalPage = showAll = showChanged = calQuick = false; search = ""; }
                 GUI.backgroundColor = ib;
             }
             if (calMode)
             {
                 int nq = CalMods.ChangedCount(calSel);
-                if (GUILayout.Button($"Quick scale x master ({nq})", calQuick ? sEvOn : sEv, GUILayout.MinHeight(34))) { calQuick = true; showAll = showChanged = decalPage = impPage = false; search = ""; }
+                if (LBtn($"Quick scale x master ({nq})", calQuick ? sEvOn : sEv, 34)) { calQuick = true; showAll = showChanged = decalPage = impPage = false; search = ""; }
             }
             GUILayout.Space(10);
             GUILayout.Label("F12 still works and shows the same settings. Most changes count at once; a few say they need a new raid.", sHelp);
