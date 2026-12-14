@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.32")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.33")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -58,7 +58,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<string> CalibreOwnCfg;
         internal static ConfigEntry<string> DecalPicks;
         internal static ConfigEntry<string> ImpactLib, ImpactUses;
-        internal static ConfigEntry<float> CurveVariety, CurveOutward, CurveStraight, RunFork;
+        internal static ConfigEntry<float> CurveVariety, CurveOutward, CurveStraight, RunFork, CurveLen, CurveLenVary;
         internal static ConfigEntry<float> RangeFreeMemGB;   // 1.2.25
         internal static ConfigEntry<float> DesignerOpacity;  // 1.2.26
         internal static ConfigEntry<float> ForkMax, ForkAt, ForkAtVary, ForkLen, ForkLenVary, ForkAngle, ForkAngleVary, ForkWidth, SplitContact, SplitStrands, SplitSpread, SplitLen, SplitLenVary, RangeStretch;   // 1.2.27
@@ -257,7 +257,9 @@ SplitLen = Config.Bind(Layout.S(W, "Wall runs: split on contact: strand length (
 SplitLenVary = Config.Bind(Layout.S(W, "Wall runs: split on contact: strand length variation"), "Wall runs: split on contact: strand length variation", 0.5f, new ConfigDescription("1.2.27: 0 = all as long, 1 = very different lengths. Live.", new AcceptableValueRange<float>(0f, 1f)));
 RangeStretch = Config.Bind(Layout.S(W, "Setting ranges stretched (x)"), "Setting ranges stretched (x)", 4f, new ConfigDescription("1.2.27 (user: many settings cannot go higher than 1, run width not past 4): the top of the slider of blood and gore size / amount / length / width / speed settings is this many times its old top (chances, shares, counts, caps and the general / performance / test settings keep theirs). 1 = the old ranges. Needs a game restart.", new AcceptableValueRange<float>(1f, 10f)));
 RunFork = Config.Bind(Layout.S(W, "Wall runs: share that fork"), "Wall runs: share that fork", 0f, new ConfigDescription("1.2.23: this share of wall runs splits partway down: a thinner branch leaves at an angle. 0 = none. Live.", new AcceptableValueRange<float>(0f, 1f)));
-CurveVariety = Config.Bind(Layout.S(W, "Curved runs: bend variety"), "Curved runs: bend variety", 0.7f, new ConfigDescription("1.2.23 (user: the curved streaks all look the same): how different each curved run is: its start angle, how sharp it turns (tight hook to long sweeping line). 0 = all the same shape (as before). Needs Curved runs on. Live.", new AcceptableValueRange<float>(0f, 1f)));
+CurveLen = Config.Bind(Layout.S(W, "Curved runs: length"), "Curved runs: length", 1f, new ConfigDescription("1.2.33: x the length of runs that come out curved (on top of the run length). Live.", new AcceptableValueRange<float>(0.05f, 4f)));
+            CurveLenVary = Config.Bind(Layout.S(W, "Curved runs: length variety"), "Curved runs: length variety", 0f, new ConfigDescription("1.2.33: how much curved runs differ in length from each other: 0 = as the normal runs, 1 = each from 0.2x to 2x. Live.", new AcceptableValueRange<float>(0f, 1f)));
+            CurveVariety = Config.Bind(Layout.S(W, "Curved runs: bend variety"), "Curved runs: bend variety", 0.7f, new ConfigDescription("1.2.23 (user: the curved streaks all look the same): how different each curved run is: its start angle, how sharp it turns (tight hook to long sweeping line). 0 = all the same shape (as before). Needs Curved runs on. Live.", new AcceptableValueRange<float>(0f, 1f)));
 CurveOutward = Config.Bind(Layout.S(W, "Curved runs: point away from the splat centre"), "Curved runs: point away from the splat centre", 0.7f, new ConfigDescription("1.2.23: curved runs start out away from the middle of their splat (a fan), instead of only along the drop's flight (all one way). 0 = the flight only (as before), 1 = straight out from the middle. Live.", new AcceptableValueRange<float>(0f, 1f)));
 CurveStraight = Config.Bind(Layout.S(W, "Curved runs: share that run straight down"), "Curved runs: share that run straight down", 0.15f, new ConfigDescription("1.2.23: this share of the runs that would curve runs straight down instead. Live.", new AcceptableValueRange<float>(0f, 1f)));
 ImpactLib = Config.Bind(Layout.S(W, "Impact builder impacts (made in the hit designer)"), "Impact builder impacts (made in the hit designer)", "", "1.2.22: your own impacts (lists of splats) from the hit designer's Impact builder. One library for every calibre. Saved with the main presets.");

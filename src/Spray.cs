@@ -2133,6 +2133,10 @@ namespace Atsuko.BloodFlow
             if (recentRuns.Count > 200) recentRuns.RemoveAt(0);
             float want = wantLen > 0f ? wantLen : VaryRun(RunPick()) * Plugin.RunLength.Value * Mathf.Clamp(size / 0.06f, 0.5f, 1.6f) * lenMul;
             if (Plugin.ShortRuns.Value && wantLen <= 0f) { want = Mathf.Max(want, 0.025f); minLen = Mathf.Min(minLen, 0.02f); }   // 1.0.105: a few cm is fine
+            // 1.2.33 (user: curved runs have no length / length variety of their own): a run that came out curved gets its own length x
+            // and spread (variety 1 = from 0.2x to 2x of that)
+            if (wantLen <= 0f && !forceBendOn && tan0 != 0f && Plugin.CurveLen != null)
+                want *= Plugin.CurveLen.Value * Mathf.Max(0.2f, 1f + (Random.value < 0.5f ? Rand(-0.8f, 0f) : Rand(0f, 1f)) * Plugin.CurveLenVary.Value);
             float ok = 0f;
             bool wallEnded = false;
             bool floor = false;
