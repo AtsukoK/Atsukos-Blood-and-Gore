@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.40")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.41")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -36,6 +36,8 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<bool> ShortRuns;
         internal static ConfigEntry<float> OpeningPaintCut;
         internal static ConfigEntry<bool> OffScreenSlow, CurvedRuns, ShaderRuns, TestRuns, TestPool, WetWounds, DebugBoxes, KeepWoundsRoundOpenings;
+        internal static ConfigEntry<bool> HeadNoSkull;   // 1.2.41
+        static float headBrainSet = -1f;
         internal static ConfigEntry<bool> SmoothStreams, WoundsByEnergy, Gushes, Ooze, HeadWounds, BlastWounds, VisibleDrops, Mist, EdgeDrips, FleshWounds, HitPools, Enabled, Wounds, Trickles, Pools, Spray, Runs, Drips, DripsSelf, FloorImpacts, OwnShapes, Report, ExitAlways, Behind, PoolsFollow, Arterial, TestNow, TestShapes, GameWall, StreakTurn, HfxPictures, HfxDecalsOff, Squibs, OwnStamps, MediumSplats, FlipStamps, MistClouds, SpreadingSplats, Splashes, EdgeRuns, DarkenGameBlood, ReplaceGameBlood, LightMode, SizeByPower, HeadPourNeck, BloodDries, OpenPlumeMist, OpenBigSplat, FeetRose, HeadWallSplat, HeadKeepSize, CollarSoak, HeadSideSplats;
         internal static ConfigEntry<bool> BatchFlights;   // perf branch
         internal static ConfigEntry<float> PaintFrameMs, SprayFrameMs, OffScreenAngle, BlastWallBlood, GushTime, OozeTime, BlastAmount, DropSize, SquirtChance, WoundSize, PoolSize, PoolTime, SprayAmount, SprayReach, RunLength, BleedTime, MaxDistance, SpatterSize, Brightness, FlowSpeed, ArterialPower, ArterialChance, AroundAmount, FleshAmount, SquibSize, MistSize, MistBrightness, SplashSize, HeadFountain, HeadSpray, UnderSplat, LowerWall, DripChance, FloorSplatSize, OpenFloorSplats, HeadFloorSplat, HeadBigSplats, BlastSplats, WallRunSpeed, LightFar, MinPunch, AllSize, SpatterShrink, SpatterFarSize, SpatterFarAt, BigSplatReach, DropFarSize, OpenPlume, OpenPlumeExits, OpenFan, AngledSize, SpurtSpeed, SpurtTime, FleshAmbient, NeckSoakAmount, HeadWallReach;
@@ -151,6 +153,7 @@ namespace Atsuko.BloodFlow
             SmoothStreams = Config.Bind(Layout.S(B, "Smooth liquid streams"), "Smooth liquid streams", true, "Gushes, spurts and the slow pour are drawn as one smooth wet tube that ripples, necks and breaks into drops (0.13). Off: the old chain of stretched drops.");
             Ooze = Config.Bind(Layout.S(B, "Slow pour after a gush"), "Slow pour after a gush", true, "Once the body lies still near the floor, the wound pours a thick slow strand of blood down to the floor (like molten chocolate), with a pool growing under it.");
             OozeTime = Config.Bind(Layout.S(B, "Slow pour length (s)"), "Slow pour length (s)", 30f, new ConfigDescription("", new AcceptableValueRange<float>(5f, 90f)));
+            HeadNoSkull = Config.Bind(Layout.S(B, "Head wounds: brain under the scalp (no skull layer)"), "Head wounds: brain under the scalp (no skull layer)", true, "1.2.41 (user: the bone layer is too overpowering on heads): the layered head wounds skip the pale skull layer: under the torn scalp the brain shows. Off = scalp, skull, then brain (as before). Live.");
             HeadWounds = Config.Bind(Layout.S(B, "Head wounds in layers"), "Head wounds in layers", true, "Head hits get layered wounds like the body: torn scalp, then skull, then brain through the broken bone (never see-through). Turn off only if Atsuko's Gore is set back to its solid head.");
             BlastWounds = Config.Bind(Layout.S(B, "Explosion kills tear bodies open"), "Explosion kills tear bodies open", true, "A body killed by a grenade, mine or shell gets big deep wounds in the belly / groin on the side facing the blast, and torn arms and legs.");
             BlastAmount = Config.Bind(Layout.S(B, "Explosion wounds amount"), "Explosion wounds amount", 1f, new ConfigDescription("How many places an explosion kill tears open (1 = belly / groin always, limbs often).", new AcceptableValueRange<float>(0.3f, 1.5f)));
@@ -481,6 +484,7 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             if (Enabled == null) return;   // 1.0.106: headless host (settings never bound): was a NullReferenceException every frame
             CalOwn.Off();   // 1.2.20: never a calibre's own values left in the settings between frames
             RangeWiden.Apply();   // 1.2.27: once, after every setting is made (Gore's too)
+            { float hb = HeadNoSkull.Value ? 1f : 0f; if (hb != headBrainSet) { headBrainSet = hb; Shader.SetGlobalFloat("_FleshHeadBrain", hb); } }   // 1.2.41
             if (!Enabled.Value) { try { CorpseLod.RestoreAll(); } catch { } return; }   // 1.0.79: bodies we hid are shown again
             Blood.Tick();
         }

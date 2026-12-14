@@ -59,6 +59,7 @@ Shader "Atsuko/BloodFlow/Flesh"
             #pragma target 4.0
             #include "BloodCommon.cginc"
             half4 _Skin, _Muscle, _Deep, _BoneCol, _Gut;
+            float _FleshHeadBrain;   // 1.2.41 global (Flesh.cs): 1 = heads show no skull layer, the brain right under the scalp
             float _Unit, _GutScale, _GutBump;
             float _BFMaxLevel;                                        // global, 1.0.31
             sampler2D _GutTex, _MuscleTex, _RibTex, _LungTex;
@@ -170,17 +171,18 @@ Shader "Atsuko/BloodFlow/Flesh"
                         {
                             // a head (kind 4, 2026-12-05: heads are no longer cut open): torn scalp, then the skull (pale dense bone,
                             // red spongy pits, cracks), broken through to the brain (grey-pink folds, dark sulci), deepest dark and bloody
-                            float sk = saturate((F - 0.9) / 0.3);
+                            float noSkull = step(0.5, _FleshHeadBrain);   // 1.2.41 (user: the bone layer is too overpowering on heads)
+                            float sk = saturate((F - 0.9) / 0.3) * (1 - noSkull);
                             float pd = vnoise2(q * 22 + seed) * 0.6 + vnoise2(q * 55) * 0.4;
                             float pit = saturate((0.42 - pd) * 5);
-                            float crack = saturate((0.05 - abs(vnoise2(q * 2.6 + seed * 3) - 0.5)) * 16) * saturate((F - 1.3) / 0.4);
+                            float crack = saturate((0.05 - abs(vnoise2(q * 2.6 + seed * 3) - 0.5)) * 16) * saturate((F - 1.3) / 0.4) * (1 - noSkull);
                             float3 bone = lerp(_BoneCol.rgb * (0.82 + 0.25 * vnoise2(q * 9 + 2)), float3(0.42, 0.11, 0.08), pit * 0.6);
                             bone = lerp(bone, _Fresh.rgb * 1.5, saturate((vnoise2(q * 4 + seed * 5) - 0.5) * 3) * 0.55);
                             bone = lerp(bone, float3(0.12, 0.01, 0.01), crack);
                             col = lerp(col, bone, sk);
                             gloss = lerp(gloss, lerp(0.45, 0.8, pit), sk);
                             hgt += sk * 0.002 - crack * 0.002;
-                            float br = saturate((F - 1.9 + (vnoise2(q * 2.2 + seed) - 0.5) * 0.7) / 0.2);
+                            float br = saturate((F - lerp(1.9, 0.95, noSkull) + (vnoise2(q * 2.2 + seed) - 0.5) * 0.7) / 0.2);
                             float folds = abs(vnoise2(q * 5 + seed * 2) * 0.65 + vnoise2(q * 11 + seed) * 0.35 - 0.5);
                             float sulcus = saturate((0.08 - folds) * 12);
                             float3 brain = lerp(float3(0.5, 0.32, 0.31), float3(0.38, 0.2, 0.2), vnoise2(q * 3 + seed));
