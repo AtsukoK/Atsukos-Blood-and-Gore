@@ -269,7 +269,8 @@ namespace Atsuko.Gore
             }
             float before = t.R, beforeD = t.Depth;
             // 1.0.26: growth per hit follows the power up to 2.5 (was capped at 1.5), and big rounds may grow it past the usual size
-            float cap = t.Max * Mathf.Clamp(power / 1.25f, 1f, 1.5f);
+            bool full = Plugin.FullInsides.Value && !Plugin.InsidesWhole.Value;   // 1.2.45: full destruction (off by default)
+            float cap = (full ? Mathf.Max(t.Max, 0.2f) : t.Max) * Mathf.Clamp(power / 1.25f, 1f, 1.5f);
             t.R = Mathf.Min(t.R + Plugin.PitStep.Value * Plugin.CutScale.Value * Mathf.Clamp(power, 0.6f, 2.5f) * ease, cap);
             // 1.0.9: deeper with every hit (as the head's bowl), until it comes out of the back; then the hole there widens with it
             if (Plugin.CutThrough.Value && t.Thick > 0.02f)
@@ -311,7 +312,17 @@ namespace Atsuko.Gore
             // 1.0.37b (user: a few shots took most of it out, the body was hollow after a burst): one piece (two for the biggest rounds)
             // every "Pieces out every" growing hits on that wound, and never more than "Pieces out at most" of the body's pieces
             int out1 = 0;
-            if (!whole && grew)
+            if (full)
+            {
+                // 1.2.45: no limits: every hit into the wound throws the real pieces it reaches (wider reach, deeper), also once it
+                // has stopped growing, until the chest is empty
+                t.Grows++;
+                int left = o.Start - o.Gone;
+                if (left > 0)
+                    out1 = ShootOut(b, o, t, outw, power, Mathf.Min(left, power >= Plugin.CutAtOnce.Value ? 4 : 2), Mathf.Max(t.R, t.SkinR) + 0.06f, Mathf.Max(t.Thick, 0.2f));
+                o.Gone += out1;
+            }
+            else if (!whole && grew)
             {
                 t.Grows++;
                 int every = Mathf.Max(1, Mathf.RoundToInt(Plugin.PiecesEvery.Value / Mathf.Max(0.1f, Plugin.CutEase.Value)));
@@ -459,8 +470,16 @@ namespace Atsuko.Gore
             // one or two rib pieces, nearest the opening
             if (Time.time - o.LastBlastOut < 0.5f) return 0;
             o.LastBlastOut = Time.time;
-            int left = Mathf.FloorToInt(o.Start * Plugin.BlastPiecesMax.Value) - o.Gone;
+            bool full = Plugin.FullInsides.Value;   // 1.2.45: full destruction: a blast empties out what is behind the opening
+            int left = full ? o.Start - o.Gone : Mathf.FloorToInt(o.Start * Plugin.BlastPiecesMax.Value) - o.Gone;
             if (left <= 0) return 0;
+            if (full)
+            {
+                float fr = Mathf.Max(t.SkinR, t.R) * 2.5f + 0.1f, fd = Mathf.Max(t.Thick, 0.25f), fs = Mathf.Lerp(1.6f, 2.6f, near);
+                int fn = ShootOut(b, o, t, outw, 1.8f, left, fr, fd, fs, 3);
+                o.Gone += fn;
+                return fn;
+            }
             float reach = Mathf.Max(t.SkinR, t.R) * 1.6f + 0.05f, deep = Mathf.Max(t.Thick * 0.7f, 0.12f), sp = Mathf.Lerp(1.4f, 2.2f, near);
             int n = ShootOut(b, o, t, outw, 1.6f, Mathf.Min(left, 1), reach, deep, sp, 2);
             if (left - n > 0) n += ShootOut(b, o, t, outw, 1.6f, Mathf.Min(left - n, Random.Range(1, 3)), reach, deep, sp, 1);

@@ -58,7 +58,7 @@ namespace Atsuko.BloodFlow
             Put("13. Gore: chest and belly", "Chest / belly opens from (strength)", "Chest / belly opening size (m)",
                 "Chest / belly opens after (hits in one place)", "Wound grows after (hits in one place)", "Wound grows per hit (m)",
                 "Chest / belly wounds go all the way through", "Torn flesh rim round holes (cut mode)", "Body insides are flesh (cut mode)",
-                "Pieces out every (hits into a wound)", "Pieces out at most (share of the body)", "Ribs and guts stay whole (cut mode)",
+                "Pieces out every (hits into a wound)", "Pieces out at most (share of the body)", "Ribs and guts stay whole (cut mode)", "Full ribcage / guts destruction (cut mode)",
                 "Painted torn edge round openings (cut mode)", "Torn edge width", "Opening blood run length", "Meat round the ribcage (cut mode)",
                 "Fuller insides (cut mode)", "First opening size (m)", "Paint then cut: opens at depth", "Paint then cut: limbs open at depth", "Paint then cut: limb paint counted within (m)", "Paint then cut: paint stops at",
                 "Paint then cut: big rounds cut at once from", "Big rounds cut living targets at once", "Chest openings per body",
