@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.45")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.46")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -212,12 +212,12 @@ namespace Atsuko.BloodFlow
             SlantAt = Config.Bind(Layout.S(W, "Spatter turns directional below this squareness"), "Spatter turns directional below this squareness", 0.85f, new ConfigDescription("1.0.4: a spatter cluster hitting more slanted than this (1 = dead on) uses the directional spray pictures instead of round drop clusters. 0 = never.", new AcceptableValueRange<float>(0f, 0.99f)));
             FloorDirectional = Config.Bind(Layout.S(W, "Directional splats on the floor"), "Directional splats on the floor", 1f, new ConfigDescription("1.1.22 (tester: the floor round a hit is full of streaky splats): the share of floor blood that may land directional (tails, spines and streaks along the way it flew: floor impact pictures, directional spray, angled drops, slashes). The rest lands as round splats and round drops. 1 = as before, 0 = every splat and drop on the floor is round. Walls keep theirs. Live.", new AcceptableValueRange<float>(0f, 1f)));
             FloorAmount = Config.Bind(Layout.S(W, "Floor blood from hits (amount)"), "Floor blood from hits (amount)", 1f, new ConfigDescription("1.1.22 (tester: the floor looks a bit too much when someone gets hit): the share of the splats and drops thrown by hits (and head bursts) that are kept when they land on a floor. 1 = all (as before), 0.5 = half, 0 = none. Pools, drips and gushes are not touched; walls keep all theirs. Live.", new AcceptableValueRange<float>(0f, 1f)));
-            HitDesignerKey = Config.Bind(Layout.S(W, "Hit designer key (test room)"), "Hit designer key (test room)", new KeyboardShortcut(KeyCode.F7), "1.2.0: opens the hit designer: every Blood & Gore setting sorted by what happens on a hit. In the test range (main menu: BLOOD TEST RANGE, or the button in this window while in the hideout) it also has a live picture, test hits and the dummy. In a raid it shows the settings only. Game controls are off while it is open. None = off.");
+            HitDesignerKey = Config.Bind(Layout.S(W, "Hit designer key (test room)"), "Hit designer key (test room)", new KeyboardShortcut(KeyCode.F7, KeyCode.LeftShift), "1.2.0: opens the hit designer: every Blood & Gore setting sorted by what happens on a hit. In the test range (main menu: BLOOD TEST RANGE, or the button in this window while in the hideout) it also has a live picture, test hits and the dummy. In a raid it shows the settings only. Game controls are off while it is open. None = off.");
             RangeMenuButton = Config.Bind(Layout.S(W, "Test range button in the main menu"), "Test range button in the main menu", true, "1.2.0: a BLOOD TEST RANGE button under HIDEOUT in the main menu: opens the hideout and takes you to the test range (a walled, lit room under the hideout with a dummy that does not die). Your inventory and stash work there like in the hideout. Needs a game restart.");
-            RangeWeaponKey = Config.Bind(Layout.S(W, "Test range weapon key"), "Test range weapon key", new KeyboardShortcut(KeyCode.F8), "1.2.0: in the test range, takes your weapon out (shooting mode, like the hideout shooting range: a copy of your gear, ammo is not used up) or puts it away. To change gear: put it away, change it in the inventory, take it out again. None = off.");
-            RangeCleanKey = Config.Bind(Layout.S(W, "Test range clean up key"), "Test range clean up key", new KeyboardShortcut(KeyCode.F9), "1.2.0: in the test range, wipes all blood and gore in the room and puts up a fresh dummy if the old one is hurt. None = off.");
-            RangeDummyKey = Config.Bind(Layout.S(W, "Test range new dummy key"), "Test range new dummy key", new KeyboardShortcut(KeyCode.F10), "1.2.0: in the test range, puts up a fresh dummy (the old one goes). None = off.");
-            RangeKillKey = Config.Bind(Layout.S(W, "Test range next hit kills key"), "Test range next hit kills key", new KeyboardShortcut(KeyCode.F11), "1.2.0: in the test range the dummy does not die; press this and your next hit on it kills it (to see killing blows, head blowouts, falling bodies). Press again to cancel. None = off.");
+            RangeWeaponKey = Config.Bind(Layout.S(W, "Test range weapon key"), "Test range weapon key", new KeyboardShortcut(KeyCode.F8, KeyCode.LeftShift), "1.2.0: in the test range, takes your weapon out (shooting mode, like the hideout shooting range: a copy of your gear, ammo is not used up) or puts it away. To change gear: put it away, change it in the inventory, take it out again. None = off.");
+            RangeCleanKey = Config.Bind(Layout.S(W, "Test range clean up key"), "Test range clean up key", new KeyboardShortcut(KeyCode.F9, KeyCode.LeftShift), "1.2.0: in the test range, wipes all blood and gore in the room and puts up a fresh dummy if the old one is hurt. None = off.");
+            RangeDummyKey = Config.Bind(Layout.S(W, "Test range new dummy key"), "Test range new dummy key", new KeyboardShortcut(KeyCode.F10, KeyCode.LeftShift), "1.2.0: in the test range, puts up a fresh dummy (the old one goes). None = off.");
+            RangeKillKey = Config.Bind(Layout.S(W, "Test range next hit kills key"), "Test range next hit kills key", new KeyboardShortcut(KeyCode.F11, KeyCode.LeftShift), "1.2.0: in the test range the dummy does not die; press this and your next hit on it kills it (to see killing blows, head blowouts, falling bodies). Press again to cancel. None = off.");
             RangeAutoCleanOn = Config.Bind(Layout.S(W, "Test range clean up by itself"), "Test range clean up by itself", false, "1.2.17: on = the room cleans itself (blood, gore, a fresh dummy if hurt) the set seconds after the last hit (not while the hit designer window is open). Off (default) = only when you clean up yourself: the clean up key, or Clear / New dummy in the hit designer. Live.");
             RangeAutoClean = Config.Bind(Layout.S(W, "Test range clean up by itself after (s)"), "Test range clean up by itself after (s)", 20f, new ConfigDescription("1.2.0: this many seconds after the last hit the room cleans itself (blood, gore, a fresh dummy if hurt), so you can test again. Not while the hit designer window is open. 0 = never (use the clean up key).", new AcceptableValueRange<float>(0f, 120f)));
             RangeWeaponOnArrive = Config.Bind(Layout.S(W, "Test range weapon out on arrival"), "Test range weapon out on arrival", true, "1.2.0: your weapon comes out when you arrive in the test range.");
@@ -281,7 +281,8 @@ DecalPicks = Config.Bind(Layout.S(W, "Splat pictures allowed (made in the hit de
 CalibreOwnCfg = Config.Bind(Layout.S(W, "Calibre own settings (made in the hit designer)"), "Calibre own settings (made in the hit designer)", "", "1.2.20: per calibre, its own values for any blood or gore setting (the rest follow the master settings). Written by the hit designer window (PER CALIBRE); empty = every calibre follows the master settings. Saved with the main presets and the calibre presets.");
 CalibreCfg = Config.Bind(Layout.S(W, "Calibre multipliers (made in the hit designer)"), "Calibre multipliers (made in the hit designer)", "", "1.2.18: per calibre, how much of the master settings it gets (x1 = same as master). Written by the hit designer window (PER CALIBRE); empty = every calibre follows the master settings. Saved with the main presets; calibre presets are files in BepInEx/config/Atsuko.BloodAndGore calibre presets.");
 FlightPathsCfg = Config.Bind(Layout.S(W, "Flight paths (made in the flight path editor)"), "Flight paths (made in the flight path editor)", "", "1.2.5: your own launch paths for the kinds of spray, drawn in the test range (hit designer window, Flight paths). Written by the editor; empty = the built-in flights everywhere. Saved with the profiles.");
-            PathDrawKey = Config.Bind(Layout.S(W, "Test range path drawing key"), "Test range path drawing key", new KeyboardShortcut(KeyCode.F6), "1.2.5: in the test range, starts / stops drawing flight paths: aim where the drops should land, click to add a path (wheel = speed, shift + wheel = scatter, Backspace = last one off). The kind of spray is picked in the hit designer window (Flight paths). None = off.");
+            PathDrawKey = Config.Bind(Layout.S(W, "Test range path drawing key"), "Test range path drawing key", new KeyboardShortcut(KeyCode.F6, KeyCode.LeftShift), "1.2.5: in the test range, starts / stops drawing flight paths: aim where the drops should land, click to add a path (wheel = speed, shift + wheel = scatter, Backspace = last one off). The kind of spray is picked in the hit designer window (Flight paths). None = off.");
+            ShiftKeys();
 RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"), "Test range left dummy dies from hits", false, "1.2.7: on = the left (plain) dummy takes the real damage of every hit and dies like a scav would (head shot, enough body hits). Off = it does not die unless 'next hit kills' or a killing blow test. A dead one is replaced on clean up. Live.".Replace("'", ""));
             RangeRightMortal = Config.Bind(Layout.S(W, "Test range right dummy dies from hits"), "Test range right dummy dies from hits", false, "1.2.7: the same for the right (lines) dummy. Live.");
             RangePictureBody = Config.Bind(Layout.S(W, "Test range picture shows your whole body"), "Test range picture shows your whole body", true, "1.2.10: the hit designer's picture draws you as the full third-person model (head, body, gear) instead of the first-person arms and legs. Your own view is unchanged. Live.");
@@ -498,6 +499,32 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             if (Enabled == null) return;
             try { CorpseLod.Late(); } catch (Exception e) { Log.LogWarning("[BloodFlow] wall check batch: " + e.Message); }
             try { Atsuko.BloodFlow.Spray.Late(); } catch (Exception e) { Log.LogWarning("[BloodFlow] drop ray batch: " + e.Message); }   // perf branch
+        }
+
+        // 1.2.46 (user: F6 clashes with SAIN, many players run it): the F keys got Shift (Shift+F6 ... Shift+F11). Bound keys keep
+        // their saved values, so once per install a key still on its old plain default is moved to the Shift one; a key the
+        // player set to something else is left alone. Marker file in BepInEx/config.
+        static void ShiftKeys()
+        {
+            try
+            {
+                string mark = System.IO.Path.Combine(BepInEx.Paths.ConfigPath, "Atsuko.BloodAndGore.keys-shift.done");
+                if (System.IO.File.Exists(mark)) return;
+                int moved = 0;
+                void One(ConfigEntry<KeyboardShortcut> e, KeyCode old)
+                {
+                    if (e == null) return;
+                    var v = e.Value;
+                    if (v.MainKey != old) return;
+                    foreach (var _ in v.Modifiers) return;   // already has a modifier: the player's choice
+                    e.Value = new KeyboardShortcut(old, KeyCode.LeftShift); moved++;
+                }
+                One(HitDesignerKey, KeyCode.F7); One(RangeWeaponKey, KeyCode.F8); One(RangeCleanKey, KeyCode.F9);
+                One(RangeDummyKey, KeyCode.F10); One(RangeKillKey, KeyCode.F11); One(PathDrawKey, KeyCode.F6);
+                System.IO.File.WriteAllText(mark, "Blood & Gore 1.2.46: plain F6-F11 keys moved to Shift+F6-F11 once (" + moved + " moved). Delete this file to run it again.");
+                if (moved > 0) Log.LogInfo($"[Keys] {moved} hotkey(s) moved from plain F keys to Shift+F (F6 clashed with SAIN)");
+            }
+            catch (Exception e) { Log.LogWarning("[Keys] could not move the hotkeys to Shift: " + e.Message); }
         }
     }
 

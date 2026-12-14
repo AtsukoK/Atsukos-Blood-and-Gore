@@ -9,7 +9,7 @@ namespace Atsuko.BloodFlow
 {
     // 1.1.26 hit designer (user: "a design app that can configure our blood and gore system ... customize pretty much anything that
     // happens on hits", "visually see their changes through live pictures or simulations", "a dummy that doesn't die ... it will clean
-    // itself up so you can do it again"). One window (key in F12, default F7, in a raid):
+    // itself up so you can do it again"). One window (key in F12, default Shift+F7, in a raid):
     //  - left: what happens (body shot, head shot, killing blow, head blowout, limb off, explosion, knife, shot on the dead) + all /
     //    changed settings
     //  - middle: the settings of that event, in the order it happens (every F12 setting has a place: its F12 section is a stage)
