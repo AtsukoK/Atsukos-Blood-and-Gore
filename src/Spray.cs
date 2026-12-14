@@ -2048,11 +2048,18 @@ namespace Atsuko.BloodFlow
             }
             Vector3 upW = Vector3.ProjectOnPlane(Vector3.up, n).normalized;
             float v0 = vt * Rand(0.45f, 0.7f);
-            float decel = 10f + 9.81f * 0.5f * Mathf.Max(0f, Vector3.Dot(dir, upW));
-            float len = Mathf.Clamp(v0 * v0 / (2f * decel), 0.03f, up ? 0.3f : 0.9f) * Plugin.SlashLen.Value * Rand(0.75f, 1.25f);
-            float w = Rand(0.003f, 0.007f) * Mathf.Clamp(l.Size / 0.02f, 0.6f, 1.6f) * Plugin.SlashWidth.Value;
+            // 1.2.36 (user screenshot: slashes were long hair-thin scratches with nothing where the drop hit): shorter (the wall drags
+            // the film harder), twice as thick, and each starts with an angled drop splat pointing its way (the drop's head)
+            float decel = 18f + 9.81f * 0.5f * Mathf.Max(0f, Vector3.Dot(dir, upW));
+            float len = Mathf.Clamp(v0 * v0 / (2f * decel), 0.025f, up ? 0.22f : 0.4f) * Plugin.SlashLen.Value * Rand(0.7f, 1.2f);
+            float w = Rand(0.006f, 0.013f) * Mathf.Clamp(l.Size / 0.02f, 0.6f, 1.6f) * Plugin.SlashWidth.Value;
+            if (Plugin.SlashHead.Value) World.Stamp(l.P + n * 0.002f, n, dir, Mathf.Clamp(l.Size * 1.1f, 0.012f, 0.045f) * Mathf.Max(0.5f, Plugin.SlashWidth.Value), World.ImpactAngled);
             float dur = len / Mathf.Max(0.3f, v0) * 2f;
-            var r = MakeSlash(l.P, n, dir, w, len, dur, 0f);
+            // 1.2.36 (user: the slashes are straight?): gravity pulls a slash that is not going straight up or down round towards down as
+            // it slows: turning about atan(g sin(angle off vertical) / decel), x "gravity bend"
+            float sinOff = Vector3.Cross(dir, upW).magnitude;
+            float bendDeg = Mathf.Atan(9.81f * sinOff / decel) * Mathf.Rad2Deg * 1.6f * Plugin.SlashBend.Value * Rand(0.7f, 1.3f);
+            var r = MakeSlash(l.P, n, dir, w, len, dur, 0f, bendDeg);
             if (r == null) return;
             Slashes++;
             if (up) { noRunAt = l.P; noRunFrame = Time.frameCount; }
@@ -2062,7 +2069,7 @@ namespace Atsuko.BloodFlow
                 for (int i = 0; i < k; i++)
                 {
                     float a = (i % 2 == 0 ? 1f : -1f) * Rand(7f, 22f);
-                    MakeSlash(l.P, n, Quaternion.AngleAxis(a, n) * dir, w * Rand(0.45f, 0.8f), len * Rand(0.4f, 0.85f), dur, 0f);
+                    MakeSlash(l.P, n, Quaternion.AngleAxis(a, n) * dir, w * Rand(0.45f, 0.8f), len * Rand(0.4f, 0.85f), dur, 0f, bendDeg * Rand(0.6f, 1.4f));
                 }
             }
             if (Random.value < (up ? Plugin.SlashUpDrip.Value : Plugin.SlashDrip.Value))
@@ -2072,9 +2079,23 @@ namespace Atsuko.BloodFlow
                 try { StartRun(end, n, 0.06f, 0f, default, up ? Rand(0.25f, 0.7f) : Rand(0.4f, 1.1f)); } finally { startDelay = 0f; }
             }
         }
-        static Run MakeSlash(Vector3 p, Vector3 n, Vector3 dir, float w, float len, float dur, float delay)
+        static Run MakeSlash(Vector3 p, Vector3 n, Vector3 dir, float w, float len, float dur, float delay, float bendDeg = 0f)
         {
-            forking = true; forceDirOn = true; forceDir = dir; forceDur = dur; forceBendOn = true; forceTan = Rand(-0.06f, 0.06f); forceK = 0.3f; startDelay = delay;
+            // 1.2.36: a bent slash = the run shader's bend: its axis is where it ends up heading (dir turned bendDeg towards down), it starts
+            // off that axis at the slash's own way and turns into it (sideways = tan0 k (1 - e^(-s/k)))
+            Vector3 axis = dir; float tan = Rand(-0.04f, 0.04f), k = 0.3f;
+            Vector3 downW = Vector3.ProjectOnPlane(Vector3.down, n).normalized;
+            Vector3 toDown = Vector3.ProjectOnPlane(downW, dir); toDown = Vector3.ProjectOnPlane(toDown, n);
+            if (bendDeg > 0.5f && toDown.sqrMagnitude > 1e-4f)
+            {
+                float b = Mathf.Min(bendDeg, 75f) * Mathf.Deg2Rad;
+                axis = (dir * Mathf.Cos(b) + toDown.normalized * Mathf.Sin(b)).normalized;
+                Vector3 rb = Vector3.Cross(n, axis).normalized;
+                float along = Vector3.Dot(dir, axis);
+                if (along > 0.2f) { tan = Vector3.Dot(dir, rb) / along; k = Mathf.Max(0.01f, len * 0.45f); }
+                else axis = dir;
+            }
+            forking = true; forceDirOn = true; forceDir = axis; forceDur = dur; forceBendOn = true; forceTan = tan; forceK = k; startDelay = delay;
             try { return StartRun(p, n, 0.06f, w / Mathf.Max(0.01f, Plugin.RunWidth.Value), default, 1f, 0.02f, len); }
             finally { forking = false; forceDirOn = false; forceBendOn = false; startDelay = 0f; }
         }
