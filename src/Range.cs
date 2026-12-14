@@ -121,6 +121,9 @@ namespace Atsuko.BloodFlow
             if (Pressed(Plugin.RangeTurnRightKey, "test range turn right")) Turn(15f);
             if (Pressed(Plugin.RangeWallCloserKey, "test range wall closer")) MoveWall(-0.25f);
             if (Pressed(Plugin.RangeWallFurtherKey, "test range wall further")) MoveWall(0.25f);
+            // 1.2.30 (user: without a weapon in hand, left click = clean up + fire the test, no need to open the window)
+            if (Plugin.RangeClickFire != null && Plugin.RangeClickFire.Value && Input.GetMouseButtonDown(0) && !WeaponOut && !FlightPaths.Drawing
+                && Cursor.lockState == CursorLockMode.Locked && !KeyGate.Blocked) Designer.ClickFire();
             if (Pressed(Plugin.RangeKillKey, "test range next hit kills")) { KillArmed = !KillArmed; Say(KillArmed ? "Next hit on the dummy kills" : "Dummy does not die again"); }
         }
 
@@ -310,8 +313,9 @@ namespace Atsuko.BloodFlow
             for (int i = 0; i < leg.Count; i++)
             {
                 var e = leg[i]; float y = at.y + 22 + i * 18;
-                var c0 = GUI.color; GUI.color = e.col; GUI.Label(new Rect(at.x + 8, y, 16, 18), "■", st); GUI.color = c0;
-                GUI.Label(new Rect(at.x + 24, y, at.width - 32, 18), $"{e.key}   {e.n}{(e.missed > 0 ? $" ({e.missed} did not land)" : "")}", st);
+                bool hid = TestRoom.Hidden.Contains(e.key);   // 1.2.30
+                var c0 = GUI.color; GUI.color = hid ? new Color(e.col.r, e.col.g, e.col.b, 0.3f) : e.col; GUI.Label(new Rect(at.x + 8, y, 16, 18), "■", st); GUI.color = c0;
+                GUI.Label(new Rect(at.x + 24, y, at.width - 32, 18), $"{e.key}   {e.n}{(e.missed > 0 ? $" ({e.missed} did not land)" : "")}{(hid ? "  (lines hidden)" : "")}", st);
             }
         }
 

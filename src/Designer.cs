@@ -45,7 +45,20 @@ namespace Atsuko.BloodFlow
         // 1.2.4: every caliber in the game (Dummy.Rounds); the load per caliber (-1 = its default)
         static readonly Dictionary<string, int> loadFor = new Dictionary<string, int>();
         static bool roundsMapped, showRounds;
-        static Vector2 roundScroll;
+        static Vector2 roundScroll, rightScroll;   // 1.2.30 rightScroll: everything under the picture scrolls (the fire buttons were cut off)
+        static void MapRounds(Ev ev) { if (!roundsMapped) { Dummy.LoadRounds(); if (Dummy.Rounds.Count > 0) { roundsMapped = true; PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(ev.Round, 0, Dummy.Legacy.Length - 1)])); } } }
+        // 1.2.30: left click in the range with no weapon out = Fire test (cleans up first, like the button)
+        internal static void ClickFire()
+        {
+            try
+            {
+                var ev = events[Mathf.Clamp(evIx, 0, events.Length - 1)];
+                if (ev.T != Test.Blast && ev.T != Test.Knife) MapRounds(ev);
+                Press(false);
+                Range.Tell("Test fired: " + ev.Name + (info.Length > 0 ? "  (" + info + ")" : ""));
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] click fire: " + e.Message); }
+        }
         static int LoadIx { get { var r = CurRound; return r != null && loadFor.TryGetValue(r.Cal, out var l) ? l : -1; } }
         static Dummy.Round CurRound => Dummy.Rounds.Count > 0 ? Dummy.Rounds[Mathf.Clamp(roundIx, 0, Dummy.Rounds.Count - 1)] : null;
         static string RoundLabel()
@@ -153,7 +166,7 @@ namespace Atsuko.BloodFlow
                 KeyGate.Hook();
                 if (Open || !KeyGate.Swallow("hit designer")) Show(!Open);
             }
-            if (!Open) return;
+            if (!Open) { if (Range.Active && (wantFire || queue.Count > 0)) RunQueue(); return; }   // 1.2.30: click-fire runs with the window shut
             if (!World.Ready) { Show(false); return; }
             Map();
             // 1.2.0: the room, the dummy and the picture live in the test range (Range.cs ticks them); elsewhere: settings only
@@ -1123,7 +1136,7 @@ namespace Atsuko.BloodFlow
             GUILayout.BeginArea(r);
             if (!Range.Active) { DrawNoRange(); GUILayout.EndArea(); return; }
             var ev = events[evIx];
-            float pw = r.width, ph = pw * 0.625f;
+            float pw = r.width, ph = Mathf.Min(pw * 0.625f, r.height * 0.42f);   // 1.2.30: smaller in a short window (the buttons under it were cut off)
             var pic = GUILayoutUtility.GetRect(pw, ph, GUILayout.Width(pw), GUILayout.Height(ph));
             if (TestRoom.Rt != null) GUI.DrawTexture(pic, TestRoom.Rt, ScaleMode.ScaleToFit, false);
             // turn the camera: drag in the picture, zoom with the wheel
@@ -1147,19 +1160,22 @@ namespace Atsuko.BloodFlow
             bool bySrc = TestRoom.BySource;
             bool nb = GUILayout.Toggle(bySrc, "Lines by where from");
             if (nb != bySrc) Set(Plugin.RangeLineColours, nb ? "Where it came from" : "What it leaves");
+            TestRoom.RealColours = GUILayout.Toggle(TestRoom.RealColours, "Red blood (real colours)");   // 1.2.30
             GUILayout.EndHorizontal();
+            rightScroll = GUILayout.BeginScrollView(rightScroll);   // 1.2.30
+            DrawLineKinds();
 
             // 1.2.5: tests or the flight path editor
             int nTab = GUILayout.Toolbar(tab, new[] { "Tests", $"Flight paths{(FlightPaths.Active > 0 ? $" ({FlightPaths.Active} in use)" : "")}" }, GUILayout.Height(26));
             if (nTab != tab) tab = nTab;
             FlightPaths.ShowPreview = tab == 1;
-            if (tab == 1) { DrawPaths(); GUILayout.EndArea(); return; }
+            if (tab == 1) { DrawPaths(); GUILayout.EndScrollView(); GUILayout.EndArea(); return; }
             GUILayout.Space(4);
             GUILayout.Label("Test: " + ev.Name, sHead);
             GUILayout.BeginHorizontal(); GUILayout.Label("Where", GUILayout.Width(48)); partIx = GUILayout.Toolbar(partIx, partNames, GUILayout.Height(24)); GUILayout.EndHorizontal();
             if (ev.T != Test.Blast && ev.T != Test.Knife)
             {
-                if (!roundsMapped) { Dummy.LoadRounds(); if (Dummy.Rounds.Count > 0) { roundsMapped = true; PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(ev.Round, 0, Dummy.Legacy.Length - 1)])); } }
+                MapRounds(ev);
                 GUILayout.BeginHorizontal(); GUILayout.Label("Round", GUILayout.Width(48));
                 if (GUILayout.Button("<", GUILayout.Width(24), GUILayout.Height(22))) PickRound(roundIx - 1);
                 GUILayout.Label(CurRound != null ? CurRound.Name : "(no ammo list yet)", sHead, GUILayout.Width(150));
@@ -1255,6 +1271,11 @@ namespace Atsuko.BloodFlow
             // 1.2.17: auto clean up is a clear on / off (off by default)
             GUILayout.BeginHorizontal();
             bool ac = Plugin.RangeAutoCleanOn.Value;
+            bool cf = Plugin.RangeClickFire.Value;   // 1.2.30
+            bool ncf = GUILayout.Toggle(cf, " Left click with no weapon out = Fire test (cleans up first)");
+            if (ncf != cf) Set(Plugin.RangeClickFire, ncf);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
             bool nac = GUILayout.Toggle(ac, $" Clean up by itself {Plugin.RangeAutoClean.Value:0} s after the last hit (off: only Clear / New dummy / {Plugin.RangeCleanKey.Value})");
             if (nac != ac) Plugin.RangeAutoCleanOn.Value = nac;
             GUILayout.EndHorizontal();
@@ -1282,7 +1303,36 @@ namespace Atsuko.BloodFlow
                 GUILayout.Label($"{kv.Value[0]} floor, {kv.Value[1]} wall", sSmall);
                 GUILayout.EndHorizontal();
             }
+            GUILayout.EndScrollView();
             GUILayout.EndArea();
+        }
+
+        // 1.2.30 (user: once the lines are drawn, tick which effects get lines; all of them overlapping is messy)
+        static List<(string key, Color col, int n, int missed)> kinds = new List<(string, Color, int, int)>();
+        static float kindsAt;
+        static void DrawLineKinds()
+        {
+            if (Event.current.type == EventType.Layout && Time.unscaledTime >= kindsAt) { kinds = TestRoom.Legend(false); kindsAt = Time.unscaledTime + 0.25f; }
+            if (kinds.Count == 0) return;
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(TestRoom.BySource ? "Lines for (where from):" : "Lines for (what it leaves):", sSmall, GUILayout.Width(150));
+            if (GUILayout.Button("All", GUILayout.Width(40), GUILayout.Height(18))) TestRoom.ShowAllKinds();
+            if (GUILayout.Button("None", GUILayout.Width(48), GUILayout.Height(18))) foreach (var k in kinds) TestRoom.HideKind(k.key, true);
+            GUILayout.EndHorizontal();
+            for (int i = 0; i < kinds.Count; i += 3)
+            {
+                GUILayout.BeginHorizontal();
+                for (int j = i; j < i + 3 && j < kinds.Count; j++)
+                {
+                    var k = kinds[j];
+                    bool on = !TestRoom.Hidden.Contains(k.key);
+                    var c0 = GUI.contentColor; GUI.contentColor = on ? k.col : new Color(0.55f, 0.55f, 0.55f);
+                    bool non = GUILayout.Toggle(on, $"{k.key} ({k.n})", GUILayout.Width(150));
+                    GUI.contentColor = c0;
+                    if (non != on) TestRoom.HideKind(k.key, !non);
+                }
+                GUILayout.EndHorizontal();
+            }
         }
 
         // 1.2.0: not in the test range: settings only, and the way there

@@ -329,6 +329,7 @@ namespace Atsuko.BloodFlow
                 Cam.enabled = draw;
                 if (draw) nextPicture = Time.unscaledTime + 1f / 30f;
             }
+            if (Cam != null && Cam.allowHDR != RealColours) Cam.allowHDR = RealColours;   // 1.2.30
             if (Live && Cam != null && Cam.enabled)
             {
                 cb.Clear();
@@ -351,6 +352,13 @@ namespace Atsuko.BloodFlow
         internal static float HitAt = -99f;
         internal static double MsSum, MsPeak; internal static int MsFrames;
         internal static bool ShowMarks = true, ShowPaths = true, ShowRings = true;
+        // 1.2.30 (user: blood in the picture is white, make it red): the game's blood decals are made for its HDR picture; drawn into
+        // the room camera without HDR their dark red comes out white. On = the room camera draws in HDR (real colours).
+        internal static bool RealColours = true;
+        // 1.2.30 (user: once drawn, tick which effects get lines; all overlapping is messy): line kinds hidden in the picture / room
+        internal static readonly HashSet<string> Hidden = new HashSet<string>();
+        internal static void HideKind(string k, bool hide) { if (hide ? Hidden.Add(k) : Hidden.Remove(k)) dirty = true; }
+        internal static void ShowAllKinds() { if (Hidden.Count > 0) { Hidden.Clear(); dirty = true; } }
         internal static readonly List<(Vector3 c, float r, Color col)> Rings = new List<(Vector3, float, Color)>();
 
         internal static void Clear() { Marks.Clear(); Count.Clear(); Lines.Clear(); MsSum = MsPeak = 0; MsFrames = 0; dirty = true; }
@@ -496,6 +504,7 @@ namespace Atsuko.BloodFlow
             var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
             foreach (var m in Marks)
             {
+                if (Hidden.Count > 0 && BySource && Hidden.Contains(m.Src)) continue;   // 1.2.30
                 Vector3 n = m.N.sqrMagnitude > 0.1f ? m.N.normalized : Vector3.up;
                 Vector3 a = Vector3.Cross(n, Mathf.Abs(n.y) > 0.9f ? Vector3.right : Vector3.up).normalized, b = Vector3.Cross(n, a);
                 Vector3 p = m.P + n * 0.006f; float s = 0.018f;
@@ -516,6 +525,7 @@ namespace Atsuko.BloodFlow
             Vector3 g = Physics.gravity;
             foreach (var l in Lines)
             {
+                if (Hidden.Count > 0 && Hidden.Contains(KeyOf(l))) continue;   // 1.2.30
                 bool w = worldAll || l.OnLines;
                 var v = w ? wv : pv; var c = w ? wc : pc; var idx = w ? wi : pi;
                 var col = LineColor(l); col.a = l.Landed ? 0.9f : 0.35f;
