@@ -385,10 +385,25 @@ namespace Atsuko.BloodFlow
             sTitle = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold };
             sStage = new GUIStyle(GUI.skin.button) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(10, 10, 6, 6), richText = true };
             sEv = new GUIStyle(GUI.skin.button) { fontSize = 14, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(10, 8, 6, 6), wordWrap = true, richText = true };
-            sEvOn = new GUIStyle(sEv) { fontStyle = FontStyle.Bold }; sEvOn.normal.textColor = new Color(1f, 0.55f, 0.55f); sEvOn.hover.textColor = sEvOn.normal.textColor;
+            sEvOn = new GUIStyle(sEv) { fontStyle = FontStyle.Bold }; sEvOn.normal.textColor = new Color(0.45f, 0.9f, 1f);   // 1.2.26: cyan (was the same red as changes) sEvOn.hover.textColor = sEvOn.normal.textColor;
             sBox = new GUIStyle(GUI.skin.box);
         }
 
+        // 1.2.26 window opacity: its own background (the text stays solid)
+        static GUIStyle sWin; static Texture2D winTex; static float winOp = -1f;
+        static GUIStyle WinStyle()
+        {
+            float op = Plugin.DesignerOpacity != null ? Mathf.Clamp(Plugin.DesignerOpacity.Value, 0.2f, 1f) : 0.95f;
+            if (sWin == null) { sWin = new GUIStyle(GUI.skin.window); winTex = new Texture2D(1, 1, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave }; }
+            if (Mathf.Abs(op - winOp) > 1e-3f)
+            {
+                winOp = op;
+                winTex.SetPixel(0, 0, new Color(0.11f, 0.115f, 0.125f, op)); winTex.Apply();
+                sWin.normal.background = winTex; sWin.onNormal.background = winTex; sWin.focused.background = winTex; sWin.onFocused.background = winTex;
+                sWin.border = new RectOffset(0, 0, 0, 0);
+            }
+            return sWin;
+        }
         internal static void OnGUI()
         {
             if (!Open) return;
@@ -399,55 +414,88 @@ namespace Atsuko.BloodFlow
             GUI.matrix = Matrix4x4.Scale(new Vector3(s, s, 1f));
             float sw = Screen.width / s, sh = Screen.height / s;
             if (!winSet) { float w = Mathf.Min(sw - 30f, 1640f), h = Mathf.Min(sh - 30f, 940f); win = new Rect((sw - w) * 0.5f, (sh - h) * 0.5f, w, h); winSet = true; }
-            win = GUI.Window(0x6B6F7232, win, DrawWindow, "Blood & Gore · Hit designer");
+            win = GUI.Window(0x6B6F7232, win, DrawWindow, "Blood & Gore · Hit designer", WinStyle());
             GUI.matrix = keep;
         }
 
         static void DrawWindow(int id)
         {
             float W = win.width, H = win.height;
-            // top bar
-            GUILayout.BeginArea(new Rect(10, 24, W - 20, 34));
+            // top bar (1.2.26: two rows: the preset buttons overlapped the search / undo on narrower windows)
+            GUILayout.BeginArea(new Rect(10, 24, W - 20, 28));
             GUILayout.BeginHorizontal();
             // 1.2.17: the preset in use by name, and a list to load any other from
             GUILayout.Label("Preset:", GUILayout.Width(48));
-            GUILayout.Label(Presets.Current, sHead, GUILayout.Width(150));
+            GUILayout.Label(Presets.Current, sHead, GUILayout.Width(160));
             if (GUILayout.Button(presetList ? "Close the list" : "Load a preset...", GUILayout.Width(120))) presetList = !presetList;
-            if (!Presets.IsBuiltIn(Presets.Current) && GUILayout.Button("Save over '" + Presets.Current + "'", GUILayout.Width(170))) Presets.SaveCurrent();
-            saveName = GUILayout.TextField(saveName, 40, GUILayout.Width(130));
-            if (GUILayout.Button("Save as new", GUILayout.Width(95))) { Presets.SaveAs(saveName); saveName = ""; }
-            GUILayout.Space(16);
+            GUILayout.Space(8);
+            if (!Presets.IsBuiltIn(Presets.Current) && GUILayout.Button("Save over '" + Presets.Current + "'", GUILayout.Width(190))) { Presets.SaveCurrent(); Feedback(); }
+            GUILayout.Space(8);
+            GUILayout.Label("New name", GUILayout.Width(66));
+            saveName = GUILayout.TextField(saveName, 40, GUILayout.Width(140));
+            if (GUILayout.Button("Save as new", GUILayout.Width(100))) { Presets.SaveAs(saveName); if (Feedback()) saveName = ""; }
+            GUILayout.Space(10);
+            if (Time.unscaledTime < savedUntil) GUILayout.Label((savedOk ? "<color=#7dff8a><b>" : "<color=#ff6b6b><b>") + savedMsg + "</b></color>", sSmall);
+            else if (Presets.Status.Length > 0) GUILayout.Label(Presets.Status, sHelp);
+            GUILayout.FlexibleSpace();
+            if (GUILayout.Button("Close", GUILayout.Width(70))) Show(false);
+            GUILayout.EndHorizontal();
+            GUILayout.EndArea();
+            GUILayout.BeginArea(new Rect(10, 54, W - 20, 26));
+            GUILayout.BeginHorizontal();
             GUILayout.Label("Search", GUILayout.Width(48));
-            search = GUILayout.TextField(search, 60, GUILayout.Width(200));
+            search = GUILayout.TextField(search, 60, GUILayout.Width(220));
             if (search.Length > 0 && GUILayout.Button("x", GUILayout.Width(24))) search = "";
             GUILayout.Space(10);
             GUI.enabled = undo.Count > 0;
             if (GUILayout.Button($"Undo ({undo.Count})", GUILayout.Width(80))) Undo();
             GUI.enabled = true;
+            GUILayout.Space(10);
             showHelp = GUILayout.Toggle(showHelp, "Explanations", GUILayout.Width(100));
+            GUILayout.Space(16);
+            // 1.2.26 (user: change the UI opacity in the menu)
+            if (Plugin.DesignerOpacity != null)
+            {
+                GUILayout.Label("Window opacity", GUILayout.Width(100));
+                float op = GUILayout.HorizontalSlider(Plugin.DesignerOpacity.Value, 0.2f, 1f, GUILayout.Width(140));
+                op = Mathf.Round(op * 20f) / 20f;
+                GUILayout.Label((op * 100f).ToString("0") + "%", GUILayout.Width(40));
+                if (Mathf.Abs(op - Plugin.DesignerOpacity.Value) > 1e-4f) Set(Plugin.DesignerOpacity, op);
+            }
             GUILayout.FlexibleSpace();
-            if (GUILayout.Button("Close", GUILayout.Width(70))) Show(false);
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
-            // 1.2.17: what is being edited, always in view
-            var bc = GUI.backgroundColor; GUI.backgroundColor = calMode ? new Color(1f, 0.55f, 0.15f) : new Color(0.25f, 0.55f, 1f);
-            GUI.Box(new Rect(10, 56, W * 0.55f, 18), ""); GUI.Box(new Rect(10, 56, W * 0.55f, 18), "");
+            // 1.2.17: what is being edited, always in view (1.2.26: blue = master, purple = one calibre; red is only for changes)
+            var bc = GUI.backgroundColor; GUI.backgroundColor = calMode ? CalModeCol : MasterCol;
+            GUI.Box(new Rect(10, 82, W * 0.62f, 20), ""); GUI.Box(new Rect(10, 82, W * 0.62f, 20), "");
             GUI.backgroundColor = bc;
             string banner = calMode
-                ? $"<b>EDITING: {CalName(calSel).ToUpperInvariant()} ONLY</b> — orange rows are its own values, the rest follow the master; other rounds are not touched"
+                ? $"<b>EDITING: {CalName(calSel).ToUpperInvariant()} ONLY</b> — red rows are its own values, the rest follow the master; other rounds are not touched"
                 : $"<b>EDITING: MASTER SETTINGS</b> — they apply to every round{(nCalBanner > 0 ? $" ({nCalBanner} calibre(s) have their own values: PER CALIBRE)" : "")}";
-            GUI.Label(new Rect(16, 56, W * 0.55f - 12, 18), banner, sHelp);
-            if (Presets.Status.Length > 0) GUI.Label(new Rect(W * 0.55f + 20, 56, W * 0.45f - 30, 18), Presets.Status, sHelp);
+            GUI.Label(new Rect(16, 83, W * 0.62f - 12, 18), banner, sHelp);
 
-            float top = 76, leftW = 210, rightW = Mathf.Min(660f, W * 0.42f), midX = leftW + 18, midW = W - leftW - rightW - 34;
+            float top = 106, leftW = 210, rightW = Mathf.Min(660f, W * 0.42f), midX = leftW + 18, midW = W - leftW - rightW - 34;
             DrawLeft(new Rect(8, top, leftW, H - top - 8));
             DrawMiddle(new Rect(midX, top, midW, H - top - 8));
             DrawRight(new Rect(W - rightW - 8, top, rightW, H - top - 8));
-            if (presetList) DrawPresetList(new Rect(56, 52, 330, Mathf.Min(H - 70, 60 + Presets.Names.Count * 32)));
+            if (presetList) DrawPresetList(new Rect(56, 52 + 2, 330, Mathf.Min(H - 70, 60 + Presets.Names.Count * 32)));
             GUI.DragWindow(new Rect(0, 0, 10000, 22));
         }
 
         static bool presetList; static Vector2 presetScroll;
+        // 1.2.26: a clear "saved" line after saving (user: did not know if anything was saved)
+        static string savedMsg = ""; static float savedUntil; static bool savedOk;
+        // what the preset action really did (Presets.Status): green = saved / loaded, red = it did not (name taken, Default, an error)
+        static bool Feedback()
+        {
+            string st = Presets.Status ?? "";
+            savedOk = st.StartsWith("Saved") || st.StartsWith("Loaded") || st.StartsWith("All ");
+            savedMsg = (st.Length > 0 ? st : "nothing happened") + $"  ({DateTime.Now:HH:mm:ss})";
+            savedUntil = Time.unscaledTime + 10f; info = savedMsg;
+            return savedOk;
+        }
+        // 1.2.26 colours: red = something you changed; blue = master; purple = per calibre; cyan text = the one picked
+        static readonly Color MasterCol = new Color(0.25f, 0.55f, 1f), CalModeCol = new Color(0.62f, 0.4f, 1f), ChangedCol = new Color(1f, 0.35f, 0.35f);
 
         // ---------------- 1.2.18 PER CALIBRE ----------------
         static bool calMode; static string calSel = "Caliber762x51"; static string calPresetName = "";
@@ -457,12 +505,12 @@ namespace Atsuko.BloodFlow
         static void DrawCalList()
         {
             GUILayout.Label("Calibre", sHead);
-            GUILayout.Label("Orange = has its own values.", sHelp);
+            GUILayout.Label("Red = has its own values.", sHelp);
             foreach (var r in Dummy.Rounds)
             {
                 int n = CalMods.Total(r.Cal);
                 bool on = r.Cal == calSel;
-                var c0 = GUI.backgroundColor; if (n > 0) GUI.backgroundColor = new Color(1f, 0.6f, 0.2f);
+                var c0 = GUI.backgroundColor; if (n > 0) GUI.backgroundColor = ChangedCol;
                 if (GUILayout.Button(r.Name + (n > 0 ? $"   <size=11>({n} changed)</size>" : ""), on ? sEvOn : sEv, GUILayout.MinHeight(28)))
                 { calSel = r.Cal; texts.Clear(); int ix = Dummy.IndexOf(r.Cal); PickRound(ix); }
                 GUI.backgroundColor = c0;
@@ -502,7 +550,7 @@ namespace Atsuko.BloodFlow
                 }
                 GUILayout.Label("A calibre preset holds the own values of every calibre; loading one replaces them all (the master settings stay).", sHelp);
             }
-            if (showHelp) GUILayout.Label("Change any setting below and this calibre gets its own value for it (orange). Settings you leave alone follow the master settings, also when you change the master later. 'Master' puts one back. The test round on the right is this calibre.", sHelp);
+            if (showHelp) GUILayout.Label("Change any setting below and this calibre gets its own value for it (red). Settings you leave alone follow the master settings, also when you change the master later. 'Master' puts one back. The test round on the right is this calibre.", sHelp);
             GUILayout.Space(4);
         }
         static string Shown(object v) => v is float f ? f.ToString("0.###") : v?.ToString() ?? "";
@@ -510,7 +558,7 @@ namespace Atsuko.BloodFlow
         {
             bool ok = CalOk(e), own = ok && CalOwn.Has(calSel, e);
             GUILayout.BeginHorizontal();
-            var c0 = GUI.color; if (own) GUI.color = new Color(1f, 0.7f, 0.35f); else if (!ok) GUI.color = new Color(1f, 1f, 1f, 0.5f);
+            var c0 = GUI.color; if (own) GUI.color = new Color(1f, 0.42f, 0.42f); else if (!ok) GUI.color = new Color(1f, 1f, 1f, 0.5f);
             GUILayout.Label(e.Definition.Key, sKey, GUILayout.Width(w * 0.40f));
             GUI.color = c0;
             if (ok) Value(e, w * 0.46f);
@@ -518,7 +566,7 @@ namespace Atsuko.BloodFlow
             if (own) { if (GUILayout.Button("Master", GUILayout.Width(56))) CalOwn.Clear(calSel, e); }
             else GUILayout.Space(60);
             GUILayout.EndHorizontal();
-            if (own) GUILayout.Label($"<color=#ffa040>own value</color> - the master is {Shown(e.BoxedValue)}", sHelp, GUILayout.Width(w));
+            if (own) GUILayout.Label($"<color=#ff6b6b>own value</color> - the master is {Shown(e.BoxedValue)}", sHelp, GUILayout.Width(w));
             if (showHelp) { string h = Help(e); if (h.Length > 0) GUILayout.Label(h, sHelp, GUILayout.Width(w)); }
             GUILayout.Space(3);
         }
@@ -536,7 +584,7 @@ namespace Atsuko.BloodFlow
                 float v = CalMods.Get(calSel, i);
                 bool ch = Mathf.Abs(v - 1f) > 1e-3f;
                 GUILayout.BeginHorizontal();
-                GUILayout.Label((ch ? "<color=#ffa040>" : "") + k.Name + (ch ? "</color>" : ""), GUILayout.Width(170));
+                GUILayout.Label((ch ? "<color=#ff6b6b>" : "") + k.Name + (ch ? "</color>" : ""), GUILayout.Width(170));
                 float nv = GUILayout.HorizontalSlider(v, 0f, k.Max, GUILayout.ExpandWidth(true));
                 nv = Mathf.Round(nv * 20f) / 20f;
                 GUILayout.Label($"x{nv:0.00}", GUILayout.Width(50));
@@ -556,7 +604,7 @@ namespace Atsuko.BloodFlow
         {
             var e = Plugin.DecalPicks;
             GUILayout.Label("Splat picture sheets" + (calMode ? "  —  " + CalName(calSel) + " only" : "  —  every round"), sTitle);
-            if (showHelp) GUILayout.Label("Pick a kind of splat, then click pictures to allow or stop them. Bright = this kind may use it; dark with OFF = it never does. Nothing ticked = that kind leaves no mark. Fire the test on the right to see it." + (calMode ? " These picks are for this calibre only (orange = its own picks)." : ""), sHelp);
+            if (showHelp) GUILayout.Label("Pick a kind of splat, then click pictures to allow or stop them. Bright = this kind may use it; dark with OFF = it never does. Nothing ticked = that kind leaves no mark. Fire the test on the right to see it." + (calMode ? " These picks are for this calibre only (red = its own picks)." : ""), sHelp);
             if (e == null) { GUILayout.Label("(setting missing)", sSmall); return; }
             var t = DecalPick.Parse(DecalText());
             bool own = calMode && CalOwn.Has(calSel, e);
@@ -571,7 +619,7 @@ namespace Atsuko.BloodFlow
                 int on = t[g].Count(b => b);
                 bool def = DecalPick.IsDefault(t, g);
                 var bc = GUI.backgroundColor;
-                if (!def) GUI.backgroundColor = calMode && own ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);
+                if (!def) GUI.backgroundColor = ChangedCol;
                 if (GUILayout.Button($"{G.Name}\n<size=11>{on} of {t[g].Length}{(def ? "" : "  (changed)")}</size>", g == decalGroup ? sEvOn : sEv, GUILayout.MinHeight(40))) decalGroup = g;
                 GUI.backgroundColor = bc;
             }
@@ -665,7 +713,7 @@ namespace Atsuko.BloodFlow
                 bool set = !string.IsNullOrEmpty(u.Impact);
                 GUILayout.BeginVertical(sBox);
                 GUILayout.BeginHorizontal();
-                var c0 = GUI.color; if (set) GUI.color = calMode ? new Color(1f, 0.7f, 0.35f) : new Color(1f, 0.42f, 0.42f);
+                var c0 = GUI.color; if (set) GUI.color = new Color(1f, 0.42f, 0.42f);
                 GUILayout.Label(S.Name, sKey, GUILayout.Width(250));
                 GUI.color = c0;
                 int cur = Mathf.Max(0, names.IndexOf(u.Impact));
@@ -841,7 +889,7 @@ namespace Atsuko.BloodFlow
                 GUILayout.BeginHorizontal();
                 bool cur = n == Presets.Current;
                 GUILayout.Label((cur ? "> " : "   ") + n + (Presets.IsBuiltIn(n) ? "  (defaults)" : ""), cur ? sHead : sSmall, GUILayout.Width(r.width - 110));
-                if (GUILayout.Button(cur ? "Reload" : "Load", GUILayout.Width(70), GUILayout.Height(26))) { Presets.Pick(n); presetList = false; }
+                if (GUILayout.Button(cur ? "Reload" : "Load", GUILayout.Width(70), GUILayout.Height(26))) { Presets.Pick(n); Feedback(); presetList = false; }
                 GUILayout.EndHorizontal();
             }
             GUILayout.EndScrollView();
@@ -856,9 +904,9 @@ namespace Atsuko.BloodFlow
             // 1.2.18: what you are editing, as two big buttons
             GUILayout.Label("What you are editing", sHead);
             var bc0 = GUI.backgroundColor;
-            GUI.backgroundColor = !calMode ? new Color(0.35f, 0.6f, 1f) : bc0;
+            GUI.backgroundColor = !calMode ? MasterCol : bc0;
             if (GUILayout.Button("MASTER SETTINGS\n<size=11>every round</size>", !calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) { calMode = calQuick = decalPage = impPage = false; texts.Clear(); }
-            GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : bc0;
+            GUI.backgroundColor = calMode ? CalModeCol : bc0;
             int nCal = CalMods.AllCalibres().Count();
             if (GUILayout.Button($"PER CALIBRE\n<size=11>one round's own values ({nCal} have some)</size>", calMode ? sEvOn : sEv, GUILayout.MinHeight(44))) { calMode = true; texts.Clear(); Dummy.LoadRounds(); PickRound(Dummy.IndexOf(calSel)); }
             GUI.backgroundColor = bc0;
@@ -867,7 +915,7 @@ namespace Atsuko.BloodFlow
             {
                 // 1.2.20: the calibre being edited (the list folds away), then the same events as the master
                 int own = CalMods.Total(calSel);
-                var c1 = GUI.backgroundColor; GUI.backgroundColor = new Color(1f, 0.6f, 0.2f);
+                var c1 = GUI.backgroundColor; GUI.backgroundColor = CalModeCol;
                 if (GUILayout.Button($"Calibre: {CalName(calSel)}\n<size=11>{(own > 0 ? own + " own values" : "follows the master")}  -  {(calListOpen ? "close the list" : "pick another")}</size>", sEv, GUILayout.MinHeight(40))) calListOpen = !calListOpen;
                 GUI.backgroundColor = c1;
                 if (calListOpen) DrawCalList();
@@ -877,9 +925,9 @@ namespace Atsuko.BloodFlow
             for (int i = 0; i < events.Length; i++)
             {
                 bool on = !showAll && !showChanged && !calQuick && search.Length == 0 && i == evIx;
-                // 1.2.20: red (orange for a calibre) with a count when something in it was changed
+                // 1.2.20: red with a count when something in it was changed
                 int evCh = 0; foreach (var sid in events[i].St) if (stages.TryGetValue(sid, out var est) && (!calMode || calStages.Contains(sid))) evCh += ChangedIn(est.E);
-                var eb = GUI.backgroundColor; if (evCh > 0) GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);
+                var eb = GUI.backgroundColor; if (evCh > 0) GUI.backgroundColor = ChangedCol;
                 string evSub = events[i].Sub + (evCh > 0 ? $"  ({evCh} {(calMode ? "own" : "changed")})" : "");
                 bool evClick = GUILayout.Button(events[i].Name + "\n<size=11>" + evSub + "</size>", on ? sEvOn : sEv, GUILayout.MinHeight(46));
                 GUI.backgroundColor = eb;
@@ -890,18 +938,18 @@ namespace Atsuko.BloodFlow
             GUILayout.Label("Everything", sHead);
             if (GUILayout.Button($"All settings ({allEntries.Count})", showAll ? sEvOn : sEv, GUILayout.MinHeight(34))) { showAll = true; showChanged = calQuick = decalPage = impPage = false; search = ""; }
             int nc = calMode ? CalOwn.Count(calSel) : ChangedIn(allEntries);
-            var cb = GUI.backgroundColor; if (nc > 0) GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);
+            var cb = GUI.backgroundColor; if (nc > 0) GUI.backgroundColor = ChangedCol;
             bool chClick = GUILayout.Button(calMode ? $"Its own values ({nc})" : $"Changed from default ({nc})", showChanged ? sEvOn : sEv, GUILayout.MinHeight(34));
             GUI.backgroundColor = cb;
             if (chClick) { showChanged = true; showAll = calQuick = decalPage = impPage = false; search = ""; }
 
             {
                 int nd = DecalKindsChanged();   // 1.2.21
-                var db = GUI.backgroundColor; if (nd > 0) GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);
+                var db = GUI.backgroundColor; if (nd > 0) GUI.backgroundColor = ChangedCol;
                 if (GUILayout.Button($"Splat picture sheets\n<size=11>which pictures each kind may use{(nd > 0 ? $" ({nd} kinds changed)" : "")}</size>", decalPage ? sEvOn : sEv, GUILayout.MinHeight(40))) { decalPage = true; impPage = false; showAll = showChanged = calQuick = false; search = ""; }
                 GUI.backgroundColor = db;
                 int ni = ImpactSlotsUsed();   // 1.2.22
-                var ib = GUI.backgroundColor; if (ni > 0) GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);
+                var ib = GUI.backgroundColor; if (ni > 0) GUI.backgroundColor = ChangedCol;
                 if (GUILayout.Button($"Impact builder\n<size=11>your own impacts{(ni > 0 ? $" ({ni} places in use)" : "")}</size>", impPage ? sEvOn : sEv, GUILayout.MinHeight(40))) { impPage = true; decalPage = showAll = showChanged = calQuick = false; search = ""; }
                 GUI.backgroundColor = ib;
             }
@@ -968,7 +1016,7 @@ namespace Atsuko.BloodFlow
                     int ch = ChangedIn(st.E);
                     bool open = openStages.Contains(sid);
                     string label = (showAll ? "" : k + ".  ") + st.Title + $"   <size=11>({st.E.Count} settings{(ch > 0 ? $", {ch} changed" : "")})</size>" + (open ? "" : "   ›");
-                    var sb = GUI.backgroundColor; if (ch > 0) GUI.backgroundColor = calMode ? new Color(1f, 0.6f, 0.2f) : new Color(1f, 0.35f, 0.35f);   // 1.2.20
+                    var sb = GUI.backgroundColor; if (ch > 0) GUI.backgroundColor = ChangedCol;   // 1.2.20
                     if (GUILayout.Button(label, sStage, GUILayout.MinHeight(32))) { if (open) openStages.Remove(sid); else openStages.Add(sid); }
                     GUI.backgroundColor = sb;
                     if (!open) continue;
@@ -1123,7 +1171,7 @@ namespace Atsuko.BloodFlow
                 {
                     int cn = CalMods.Total(CurRound.Cal);
                     GUILayout.BeginHorizontal();
-                    GUILayout.Label(cn > 0 ? $"<color=#ffa040>{CurRound.Name} has its own values ({cn}); the rest follow the master.</color>" : $"{CurRound.Name} follows the master settings.", sHelp);
+                    GUILayout.Label(cn > 0 ? $"<color=#ff6b6b>{CurRound.Name} has its own values ({cn}); the rest follow the master.</color>" : $"{CurRound.Name} follows the master settings.", sHelp);
                     if (!calMode && GUILayout.Button(cn > 0 ? "Edit them" : "Give it its own", GUILayout.Width(110), GUILayout.Height(20))) { calMode = true; calSel = CurRound.Cal; texts.Clear(); }
                     GUILayout.EndHorizontal();
                 }

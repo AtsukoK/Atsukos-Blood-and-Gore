@@ -221,7 +221,7 @@ namespace Atsuko.BloodFlow
         {
             int n = 0;
             bool save = cfg.SaveOnConfigSet; cfg.SaveOnConfigSet = false;
-            try { foreach (var kv in Entries()) { kv.Value.BoxedValue = value(kv.Value); n++; } }
+            try { foreach (var kv in Entries()) { if (kv.Value == Plugin.ImpactLib) continue; kv.Value.BoxedValue = value(kv.Value); n++; } }   // 1.2.26: your impact library stays (it is a library, like the presets)
             finally { cfg.SaveOnConfigSet = save; cfg.Save(); }
             selected.Value = BuiltIn;
             Say($"All {n} settings back to {what}");
