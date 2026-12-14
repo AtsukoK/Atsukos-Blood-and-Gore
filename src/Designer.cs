@@ -686,6 +686,7 @@ namespace Atsuko.BloodFlow
             if (changed) Put(e, DecalPick.Serialize(t));
         }
         // ---------------- 1.2.22 impact builder ----------------
+        static bool builtinsOpen;   // 1.2.37
         static bool impPage; static int impSel, impPicsOpen = -1; static Vector2 impScroll; static string impName = "";
         static string edLibText; static List<ImpactBuilder.Impact> edLib = new List<ImpactBuilder.Impact>();
         static List<ImpactBuilder.Impact> Lib()
@@ -788,7 +789,28 @@ namespace Atsuko.BloodFlow
             }
             if (GUILayout.Button("Delete", GUILayout.Width(60)) && has) { lib.RemoveAt(impSel); impSel = Mathf.Min(impSel, lib.Count - 1); SaveLib(); has = false; }
             GUI.enabled = true;
+            if (GUILayout.Button(builtinsOpen ? "Close the built-in list" : "Copy a built-in impact...", GUILayout.Width(190))) builtinsOpen = !builtinsOpen;   // 1.2.37
             GUILayout.EndHorizontal();
+            // 1.2.37 (user: copy a preset of the default impacts to edit slowly)
+            if (builtinsOpen)
+            {
+                GUILayout.BeginVertical(sBox);
+                GUILayout.Label("The built-in splats are worked out for each landing (size, speed, how far it flew, the angle). These are lists made to look like each of them at its usual size: copy one, then change it bit by bit. Copying uses nothing yet: pick the copy in a place above.", sHelp);
+                foreach (var b in ImpactBuilder.Builtins)
+                {
+                    GUILayout.BeginHorizontal();
+                    if (GUILayout.Button("Copy", GUILayout.Width(60)))
+                    {
+                        string n = b.Name; while (lib.Any(x => x.Name == n)) n += "+";
+                        lib.Add(new ImpactBuilder.Impact { Name = n, Items = b.Items().ToList() });
+                        impSel = lib.Count - 1; impName = ""; impPicsOpen = -1; SaveLib(); builtinsOpen = false;
+                        info = $"'{n}' copied into your impacts";
+                    }
+                    GUILayout.Label($"<b>{b.Name}</b>  <size=11>{b.Help}</size>", sHelp);
+                    GUILayout.EndHorizontal();
+                }
+                GUILayout.EndVertical();
+            }
             if (has && impSel < lib.Count) DrawImpact(lib[impSel]);
             GUILayout.EndScrollView();
         }

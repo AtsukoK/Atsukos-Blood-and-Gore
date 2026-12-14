@@ -72,6 +72,36 @@ namespace Atsuko.BloodFlow
                     F(i.SizeMin), F(i.SizeMax), F(i.Scatter), i.Along ? "1" : "0", F(i.Chance), "0")))));   // last field: room for later
         }
 
+        // ---------------- 1.2.37 built-in looks to copy ----------------
+        // (user: let users copy a preset of the default impacts and slowly edit them). The built-in splats are worked out per landing
+        // (size, speed, how far it flew, the angle), not stored lists; these are lists made to look like each of them at its usual
+        // size, as a starting point. Sizes are half sizes (m), as on the page.
+        static Item I(int kind, int c0, int c1, float s0, float s1, float scatter, bool along = true, float chance = 1f)
+            => new Item { Kind = kind, CountMin = c0, CountMax = c1, SizeMin = s0, SizeMax = s1, Scatter = scatter, Along = along, Chance = chance };
+        internal static readonly (string Name, string Help, Func<Item[]> Items)[] Builtins =
+        {
+            ("Wall behind a body hit", "the cluster a hit throws on the wall close behind: one big splat, slanted spray round it, drops further out, sometimes a drip picture",
+                () => new[] { I(DecalPick.GLarge, 1, 1, 0.2f, 0.35f, 0f), I(DecalPick.GDirSpray, 1, 3, 0.1f, 0.22f, 0.2f), I(DecalPick.GDrops, 4, 9, 0.04f, 0.09f, 0.45f, false), I(DecalPick.GRound, 6, 14, 0.012f, 0.03f, 0.6f, false), I(DecalPick.GDrips, 1, 1, 0.12f, 0.3f, 0.15f, true, 0.35f) }),
+            ("Floor under a body hit", "what lands under a hit: a floor splat with spines the way it went and drops round it",
+                () => new[] { I(DecalPick.GFloor, 1, 1, 0.12f, 0.25f, 0f), I(DecalPick.GRound, 4, 9, 0.012f, 0.03f, 0.4f, false), I(DecalPick.GAngled, 2, 5, 0.015f, 0.035f, 0.5f) }),
+            ("Big wall splat (main cluster)", "the big splat of the main cluster close behind a hit",
+                () => new[] { I(DecalPick.GLarge, 1, 1, 0.2f, 0.4f, 0f) }),
+            ("Slanted wall spray", "a cluster that came in at a slant: a directional spray, its tail along the flight",
+                () => new[] { I(DecalPick.GDirSpray, 1, 1, 0.1f, 0.25f, 0f) }),
+            ("Fine wall spray", "the other clusters: fine spray",
+                () => new[] { I(DecalPick.GSpray, 1, 1, 0.08f, 0.2f, 0f) }),
+            ("Far drops", "clusters that flew far break up into drops",
+                () => new[] { I(DecalPick.GDrops, 1, 1, 0.06f, 0.15f, 0f, false) }),
+            ("Lower wall drips", "lower-wall clusters: a drip picture, its drips running down",
+                () => new[] { I(DecalPick.GDrips, 1, 1, 0.12f, 0.35f, 0f) }),
+            ("Drop impact", "a single drop: round when it came in square, a teardrop when at an angle",
+                () => new[] { I(DecalPick.GRound, 1, 1, 0.02f, 0.045f, 0f, false, 0.5f), I(DecalPick.GAngled, 1, 1, 0.02f, 0.045f, 0f, true, 0.5f) }),
+            ("Big floor splat", "a big blob on the floor (head drops, under hits)",
+                () => new[] { I(DecalPick.GFloor, 1, 1, 0.15f, 0.3f, 0f), I(DecalPick.GRound, 3, 7, 0.012f, 0.03f, 0.35f, false) }),
+            ("Blast burst", "next to an explosion",
+                () => new[] { I(DecalPick.GBlast, 1, 1, 0.3f, 0.6f, 0f, false), I(DecalPick.GDrops, 3, 6, 0.05f, 0.12f, 0.8f, false) }),
+        };
+
         // ---------------- the slots ----------------
         internal sealed class Slot { public string Id, Name, Help; public bool Landing; }
         // the ids are stored: never rename one
