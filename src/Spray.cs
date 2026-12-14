@@ -1481,7 +1481,11 @@ namespace Atsuko.BloodFlow
             }
             if (HoldForKill(ref l)) return;              // 1.1.23
             NoteCentre(l.Burst, l.P, l.N, l.Main || l.Big > 0f);   // 1.2.23
-            runCentreOn = CentreOf(l.Burst, out runCentre, out runCentreN);
+            // 1.2.29 (user: streaks do not look like they came from where the drop started, the base of the head): runs fan out from the
+            // point on the wall straight in front of where this blood was thrown from (its flight's start); the burst's first splat if unknown
+            if (l.From.sqrMagnitude > 1e-6f && Mathf.Abs(l.N.y) < 0.4f) { runCentre = l.From - l.N * Vector3.Dot(l.From - l.P, l.N); runCentreN = l.N; runCentreOn = true; }
+            else runCentreOn = CentreOf(l.Burst, out runCentre, out runCentreN);
+            if (Mathf.Abs(l.N.y) < 0.4f && !extraLanding && Plugin.SlashShare != null && Plugin.SlashShare.Value > 0f) TrySlash(l);   // 1.2.29
             if (l.Burst != 0 && !extraLanding && ImpactBuilder.OnLand(l.P, l.N, l.Dir, l.Big > 0f || l.Main || l.Keep)) return;   // 1.2.22 impact builder (replace = no normal splat)
             if (l.N.y < -0.6f && Mathf.Abs(Plugin.CeilSize.Value - 1f) > 1e-3f) { l.Size *= Plugin.CeilSize.Value; if (l.Big > 0f) l.Big *= Plugin.CeilSize.Value; }   // 1.2.19
             // 1.2.18 per-calibre: floor / wall (and ceiling) splat amount and size
@@ -2013,6 +2017,56 @@ namespace Atsuko.BloodFlow
         }
 
         static bool forceBendOn, forking; static float forceTan, forceK, startDelay;   // 1.2.23 forks
+        static bool forceDirOn; static Vector3 forceDir; static float forceDur;        // 1.2.29 slashes
+
+        // 1.2.29 (user: no streaks with enough momentum to go up and fork into a slash): a fast drop hitting a wall slides on along its
+        // way (up, sideways, down) as a thin slash: v0 = a share of its speed along the wall, slowed by the wall and, going up, by gravity
+        // (length v0^2 / 2 decel). Some split into a feather of thinner slashes; some drip down from their end. Drawn by the run shader
+        // grown along the slash's way.
+        internal static int Slashes;
+        static void TrySlash(Landing l)
+        {
+            if (Random.value >= Plugin.SlashShare.Value) return;
+            Vector3 n = l.N;
+            Vector3 tv = Vector3.ProjectOnPlane(l.Dir, n) * l.Speed; float vt = tv.magnitude;
+            if (vt < Plugin.SlashFrom.Value || vt < 0.3f) return;
+            Vector3 dir = tv / vt;
+            if (runCentreOn && Plugin.SlashFromSource.Value > 0f)
+            {
+                Vector3 rad = Vector3.ProjectOnPlane(l.P - runCentre, n);
+                if (rad.sqrMagnitude > 1e-4f) dir = Vector3.Lerp(dir, rad.normalized, Plugin.SlashFromSource.Value).normalized;
+            }
+            Vector3 upW = Vector3.ProjectOnPlane(Vector3.up, n).normalized;
+            float v0 = vt * Rand(0.45f, 0.7f);
+            float decel = 10f + 9.81f * 0.5f * Mathf.Max(0f, Vector3.Dot(dir, upW));
+            float len = Mathf.Clamp(v0 * v0 / (2f * decel), 0.03f, 0.9f) * Plugin.SlashLen.Value * Rand(0.75f, 1.25f);
+            float w = Rand(0.003f, 0.007f) * Mathf.Clamp(l.Size / 0.02f, 0.6f, 1.6f) * Plugin.SlashWidth.Value;
+            float dur = len / Mathf.Max(0.3f, v0) * 2f;
+            var r = MakeSlash(l.P, n, dir, w, len, dur, 0f);
+            if (r == null) return;
+            Slashes++;
+            if (Random.value < Plugin.SlashSplit.Value)
+            {
+                int k = Random.Range(1, 3);
+                for (int i = 0; i < k; i++)
+                {
+                    float a = (i % 2 == 0 ? 1f : -1f) * Rand(7f, 22f);
+                    MakeSlash(l.P, n, Quaternion.AngleAxis(a, n) * dir, w * Rand(0.45f, 0.8f), len * Rand(0.4f, 0.85f), dur, 0f);
+                }
+            }
+            if (Random.value < Plugin.SlashDrip.Value)
+            {
+                Vector3 end = l.P + r.Down * r.Len;
+                startDelay = r.Dur * 0.8f;
+                try { StartRun(end, n, 0.06f, 0f, default, Rand(0.4f, 1.1f)); } finally { startDelay = 0f; }
+            }
+        }
+        static Run MakeSlash(Vector3 p, Vector3 n, Vector3 dir, float w, float len, float dur, float delay)
+        {
+            forking = true; forceDirOn = true; forceDir = dir; forceDur = dur; forceBendOn = true; forceTan = Rand(-0.06f, 0.06f); forceK = 0.3f; startDelay = delay;
+            try { return StartRun(p, n, 0.06f, w / Mathf.Max(0.01f, Plugin.RunWidth.Value), default, 1f, 0.02f, len); }
+            finally { forking = false; forceDirOn = false; forceBendOn = false; startDelay = 0f; }
+        }
         static float BendAt(float s, float tan0, float k) => tan0 * k * (1f - Mathf.Exp(-Mathf.Max(0f, s) / k));
 
         // 1.0.105 (user: too many long streaks; they can be as short as a few cm): the length is drawn mostly short
@@ -2042,7 +2096,7 @@ namespace Atsuko.BloodFlow
         }
         static Run StartRun(Vector3 p, Vector3 n, float size, float width = 0f, Vector3 momentum = default, float lenMul = 1f, float minLen = 0.05f, float wantLen = -1f)
         {
-            Vector3 down = Vector3.ProjectOnPlane(Vector3.down, n).normalized;
+            Vector3 down = Vector3.ProjectOnPlane(forceDirOn ? forceDir : Vector3.down, n).normalized;   // 1.2.29: a slash runs its own way (up too)
             if (down.sqrMagnitude < 0.5f) return null;
             Vector3 rightB = Vector3.Cross(n, down).normalized;
             // 1.2.23: the run's start leans away from the splat centre (blended with the drop's own flight: "point away from the splat centre")
@@ -2051,7 +2105,7 @@ namespace Atsuko.BloodFlow
             {
                 Vector3 rad = Vector3.ProjectOnPlane(p - runCentre, n);
                 float rl = rad.magnitude;
-                if (rl > 0.015f && rl < 3f)
+                if (rl > 0.015f && rl < 8f)
                 {
                     Vector3 md = Vector3.ProjectOnPlane(momentum, n); float msp = md.magnitude;
                     if (msp > 1e-3f)   // the speed stays the drop's own (a head-on drop keeps next to none: straight)
@@ -2079,6 +2133,7 @@ namespace Atsuko.BloodFlow
                 bool on = Physics.Raycast(p + down * s + rightB * BendAt(s, tan0, kb) + n * 0.05f, -n, out var wh, 0.1f, mask, QueryTriggerInteraction.Ignore);
                 // a ledge, skirting or step (the surface turns or stands out / back): the run stops there (it was drawn bent over it, 2026-12-05)
                 if (on && (Vector3.Dot(wh.normal, n) < 0.96f || Mathf.Abs(wh.distance - 0.05f) > 0.012f)) break;
+                if (!on && forceDirOn) break;   // 1.2.29: a slash just ends at an edge
                 if (!on)
                 {
                     // is it the floor? then it pools there instead of dripping off
@@ -2097,7 +2152,7 @@ namespace Atsuko.BloodFlow
             {
                 P = p, N = n, Down = down, Len = ok,
                 W = (width > 0f ? width : Rand(0.0035f, 0.008f) * Mathf.Clamp(size / 0.05f, 0.7f, 1.5f)) * Plugin.RunWidth.Value,   // thin straight lines (user 2026-12-05; was 8-18 mm); 1.2.19 thickness
-                Start = Time.time + startDelay, Dur = ok / (Rand(0.18f, 0.45f) * Plugin.FlowSpeed.Value * (Mathf.Abs(n.y) < 0.7f ? Plugin.WallRunSpeed.Value : 1f)),   // 0.14.15 wall runs slower
+                Start = Time.time + startDelay, Dur = forceDirOn ? Mathf.Max(0.02f, forceDur) : ok / (Rand(0.18f, 0.45f) * Plugin.FlowSpeed.Value * (Mathf.Abs(n.y) < 0.7f ? Plugin.WallRunSpeed.Value : 1f)),   // 0.14.15 wall runs slower
                 DripAtEnd = wallEnded, Id = id, Tile = World.RandomTile(World.Runs),
             };
             if (floor) { r.FloorEnd = true; r.FloorP = fh.point; r.FloorN = fh.normal; }
@@ -2247,6 +2302,6 @@ namespace Atsuko.BloodFlow
             FlySend();   // perf branch
         }
 
-        internal static string Summary() => $"sprays {Bursts}, edge drips {DripsStarted} ({EdgesFound} edges, side runs at {EdgeRuns}, edge curtains {Curtains}, {drippers.Count} dripping), stains {Stains}, spatters {Spatters}, drops {Drops}, runs {RunsMade} ({ShortRunsMade} short, {Forks} forks, {runs.Count} running), leftover stains {World.LeftoversMade}, smears {Smears}, pool arms {Fingers} (stopped uphill {ArmsStoppedUphill}), slopes measured {SlopesMeasured} (corrected {SlopesCorrected}), pools growing {pools.Count}, raycasts {Raycasts}, head fountains {Fountains}, head sprays {HeadSprays}, splash satellites {Satellites}, big floor splats {BigSplats} (under hits {UnderDrops}, open floor behind {OpenSplats}, head straight drops {BigDrops}, hit a wall first {WallBlobs}), lower wall sprays {LowerSprays}, head hit floor {HeadFloors}, strands {StrandsMade}, splash pools {SplashPoolsMade} (drops taken in {Absorbed}), spread to next frame {Spread}, drops traced in batches {FlightsBatched} ({BatchesSent} batches, {BatchRays} rays){(flyBroken ? " BATCH OFF (error)" : "")}, held for the killing blow {KillWaits}";
+        internal static string Summary() => $"sprays {Bursts}, edge drips {DripsStarted} ({EdgesFound} edges, side runs at {EdgeRuns}, edge curtains {Curtains}, {drippers.Count} dripping), stains {Stains}, spatters {Spatters}, drops {Drops}, runs {RunsMade} ({ShortRunsMade} short, {Forks} forks, {Slashes} slashes, {runs.Count} running), leftover stains {World.LeftoversMade}, smears {Smears}, pool arms {Fingers} (stopped uphill {ArmsStoppedUphill}), slopes measured {SlopesMeasured} (corrected {SlopesCorrected}), pools growing {pools.Count}, raycasts {Raycasts}, head fountains {Fountains}, head sprays {HeadSprays}, splash satellites {Satellites}, big floor splats {BigSplats} (under hits {UnderDrops}, open floor behind {OpenSplats}, head straight drops {BigDrops}, hit a wall first {WallBlobs}), lower wall sprays {LowerSprays}, head hit floor {HeadFloors}, strands {StrandsMade}, splash pools {SplashPoolsMade} (drops taken in {Absorbed}), spread to next frame {Spread}, drops traced in batches {FlightsBatched} ({BatchesSent} batches, {BatchRays} rays){(flyBroken ? " BATCH OFF (error)" : "")}, held for the killing blow {KillWaits}";
     }
 }
