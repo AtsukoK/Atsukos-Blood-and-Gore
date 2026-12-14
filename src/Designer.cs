@@ -1175,7 +1175,6 @@ namespace Atsuko.BloodFlow
             TestRoom.RealColours = GUILayout.Toggle(TestRoom.RealColours, "Red blood (real colours)");   // 1.2.30
             GUILayout.EndHorizontal();
             rightScroll = GUILayout.BeginScrollView(rightScroll);   // 1.2.30
-            DrawLineKinds();
 
             // 1.2.5: tests or the flight path editor
             int nTab = GUILayout.Toolbar(tab, new[] { "Tests", $"Flight paths{(FlightPaths.Active > 0 ? $" ({FlightPaths.Active} in use)" : "")}" }, GUILayout.Height(26));
@@ -1280,6 +1279,7 @@ namespace Atsuko.BloodFlow
             if (GUILayout.Button("Clear", GUILayout.Height(38), GUILayout.Width(70))) { int n = TestRoom.ClearBlood(); info = $"{n} marks and pieces cleared"; }
             if (GUILayout.Button("New dummy", GUILayout.Height(38), GUILayout.Width(95))) { TestRoom.ClearBlood(); Range.NewDummy(); }
             GUILayout.EndHorizontal();
+            DrawLineKinds();   // 1.2.34: under the fire buttons (above them its changing size moved the buttons)
             // 1.2.17: auto clean up is a clear on / off (off by default)
             GUILayout.BeginHorizontal();
             bool ac = Plugin.RangeAutoCleanOn.Value;
