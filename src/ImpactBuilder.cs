@@ -125,6 +125,24 @@ namespace Atsuko.BloodFlow
         }
         static int frame, madeThisFrame;
         internal static int Made, Replaced;
+        // 1.2.35 (user: how can I tell they are active? I see no difference): what each place did last, shown on the builder page and
+        // under the test buttons, and logged (at most once a second a place)
+        internal static readonly string[] SlotNote = new string[5];
+        internal static readonly float[] SlotAt = { -1f, -1f, -1f, -1f, -1f };
+        internal static readonly int[] SlotMade = new int[5], SlotTimes = new int[5];
+        static readonly float[] logAt = new float[5];
+        static void Note(int s, string what, int made)
+        {
+            SlotNote[s] = what; SlotAt[s] = Time.unscaledTime;
+            if (made > 0) { SlotMade[s] += made; SlotTimes[s]++; }
+            if (Time.unscaledTime >= logAt[s]) { logAt[s] = Time.unscaledTime + 1f; Plugin.Log.LogInfo($"[Blood & Gore] impact builder, {Slots[s].Name}: {what}"); }
+        }
+        internal static string Status(int s)
+        {
+            if (SlotAt[s] < 0f) return "not used yet since the game started";
+            return $"{Time.unscaledTime - SlotAt[s]:0} s ago: {SlotNote[s]}   (in all: {SlotMade[s]} splats from {SlotTimes[s]} times)";
+        }
+        internal static void ResetStatus() { for (int i = 0; i < 5; i++) { SlotNote[i] = null; SlotAt[i] = -1f; SlotMade[i] = SlotTimes[i] = 0; } }
         static bool Budget() { if (Time.frameCount != frame) { frame = Time.frameCount; madeThisFrame = 0; } return madeThisFrame < 60; }
 
         // a body was hit (Hooks.Hit, under the round's calibre)
@@ -135,11 +153,22 @@ namespace Atsuko.BloodFlow
             if (dir.sqrMagnitude < 1e-6f) dir = Vector3.forward;
             dir.Normalize();
             var uf = uses[0];
-            if (Get(uf, out var fimp) && Physics.Raycast(at + Vector3.up * 0.05f, Vector3.down, out var fh, 3f, Spray.WorldMask, QueryTriggerInteraction.Ignore))
-                Run(fimp, fh.point, fh.normal, dir);
+            if (Get(uf, out var fimp))
+            {
+                if (Physics.Raycast(at + Vector3.up * 0.05f, Vector3.down, out var fh, 3f, Spray.WorldMask, QueryTriggerInteraction.Ignore))
+                { int m = Run(fimp, fh.point, fh.normal, dir); Note(0, m > 0 ? $"'{fimp.Name}' made {m} splats" : $"'{fimp.Name}' made nothing ({Why})", m); }
+                else Note(0, "no floor within 3 m under the hit", 0);
+            }
+            else if (!string.IsNullOrEmpty(uf.Impact)) Note(0, $"'{uf.Impact}' not found or empty", 0);
             var uw = uses[1];
-            if (Get(uw, out var wimp) && Physics.Raycast(at + dir * 0.25f, dir, out var wh, Mathf.Max(0.3f, uw.Reach), Spray.WorldMask, QueryTriggerInteraction.Ignore) && Mathf.Abs(wh.normal.y) < 0.6f)
-                Run(wimp, wh.point, wh.normal, dir);
+            if (Get(uw, out var wimp))
+            {
+                float reach = Mathf.Max(0.3f, uw.Reach);
+                if (Physics.Raycast(at + dir * 0.25f, dir, out var wh, reach, Spray.WorldMask, QueryTriggerInteraction.Ignore) && Mathf.Abs(wh.normal.y) < 0.6f)
+                { int m = Run(wimp, wh.point, wh.normal, dir); Note(1, m > 0 ? $"'{wimp.Name}' made {m} splats on the wall {wh.distance + 0.25f:0.00} m behind" : $"'{wimp.Name}' made nothing ({Why})", m); }
+                else Note(1, $"no wall within the reach ({reach:0.0} m) along the shot behind the hit", 0);
+            }
+            else if (!string.IsNullOrEmpty(uw.Impact)) Note(1, $"'{uw.Impact}' not found or empty", 0);
         }
         // a drop / blob landed (Spray.Land): true = the normal splat is replaced
         internal static bool OnLand(Vector3 p, Vector3 n, Vector3 dir, bool big)
@@ -148,28 +177,33 @@ namespace Atsuko.BloodFlow
             Sync(); if (!anyUse) return false;
             int s = n.y > 0.6f ? 2 : n.y < -0.6f ? 4 : 3;
             var u = uses[s];
-            if (!Get(u, out var imp) || (u.BigOnly && !big)) return false;
-            Run(imp, p, n, dir);
+            if (!Get(u, out var imp)) { if (!string.IsNullOrEmpty(u.Impact)) Note(s, $"'{u.Impact}' not found or empty", 0); return false; }
+            if (u.BigOnly && !big) return false;
+            int m = Run(imp, p, n, dir);
+            Note(s, m > 0 ? $"'{imp.Name}' made {m} splats" + (u.Replace ? " (instead of the normal splat)" : "") : $"'{imp.Name}' made nothing ({Why})", m);
             if (u.Replace) Replaced++;
             return u.Replace;
         }
         static bool Get(Use u, out Impact imp) { imp = null; return u != null && !string.IsNullOrEmpty(u.Impact) && lib.TryGetValue(u.Impact, out imp) && imp.Items.Count > 0; }
 
         static readonly int[] stampGroup = { World.StampLarge, World.StampDrops, World.StampSpray, World.SprayDirectional, World.ImpactRound, World.ImpactAngled, World.WallDrips, World.FloorHeavy, World.BlastBurst };
-        internal static void Run(Impact imp, Vector3 p, Vector3 n, Vector3 dir)
+        static string Why = "";
+        internal static int Run(Impact imp, Vector3 p, Vector3 n, Vector3 dir)
         {
-            if (imp == null || !World.Ready || !World.Stamps) return;
+            int made = 0, off = 0, noPics = 0, chance = 0; bool full = false;
+            Why = "";
+            if (imp == null || !World.Ready || !World.Stamps) { Why = "splats are off"; return 0; }
             n = n.sqrMagnitude > 1e-6f ? n.normalized : Vector3.up;
             Vector3 t1 = Vector3.Cross(n, Mathf.Abs(n.y) > 0.9f ? Vector3.right : Vector3.up).normalized, t2 = Vector3.Cross(n, t1);
             foreach (var it in imp.Items)
             {
-                if (it.Chance < 1f && UnityEngine.Random.value > it.Chance) continue;
+                if (it.Chance < 1f && UnityEngine.Random.value > it.Chance) { chance++; continue; }
                 int cnt = UnityEngine.Random.Range(Mathf.Max(0, it.CountMin), Mathf.Max(it.CountMin, it.CountMax) + 1);
                 int[] pics = it.Pics == null ? null : Enumerable.Range(0, it.Pics.Length).Where(i => it.Pics[i]).ToArray();
-                if (pics != null && pics.Length == 0) continue;
+                if (pics != null && pics.Length == 0) { noPics++; continue; }
                 for (int c = 0; c < cnt; c++)
                 {
-                    if (!Budget()) return;
+                    if (!Budget()) { full = true; break; }
                     Vector3 q = p;
                     if (it.Scatter > 0.001f)
                     {
@@ -177,16 +211,23 @@ namespace Atsuko.BloodFlow
                         Vector3 cand = p + t1 * o.x + t2 * o.y;
                         // onto the surface there (a scattered splat must not hang in the air past an edge)
                         if (Physics.Raycast(cand + n * 0.15f, -n, out var h, 0.4f, Spray.WorldMask, QueryTriggerInteraction.Ignore) && Vector3.Dot(h.normal, n) > 0.8f) q = h.point;
-                        else continue;
+                        else { off++; continue; }
                     }
                     Vector3 along = it.Along ? dir : Quaternion.AngleAxis(UnityEngine.Random.Range(0f, 360f), n) * t1;
                     float half = UnityEngine.Random.Range(Mathf.Min(it.SizeMin, it.SizeMax), Mathf.Max(it.SizeMin, it.SizeMax));
                     DecalPick.Force(it.Kind, pics);
                     try { World.Stamp(q + n * 0.002f, n, along, half, stampGroup[Mathf.Clamp(it.Kind, 0, stampGroup.Length - 1)]); }
                     finally { DecalPick.Force(-1, null); }
-                    madeThisFrame++; Made++;
+                    madeThisFrame++; Made++; made++;
                 }
             }
+            var w = new List<string>();
+            if (off > 0) w.Add($"{off} scattered off the surface");
+            if (noPics > 0) w.Add($"{noPics} splat rows have no pictures ticked");
+            if (chance > 0) w.Add($"{chance} rows skipped by chance");
+            if (full) w.Add("60 a frame reached");
+            Why = w.Count > 0 ? string.Join(", ", w) : "no splats in it";
+            return made;
         }
     }
 }

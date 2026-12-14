@@ -742,6 +742,7 @@ namespace Atsuko.BloodFlow
                     GUILayout.EndHorizontal();
                     if (rp != u.Replace || bo != u.BigOnly) { u.Replace = rp; u.BigOnly = bo; usesChanged = true; }
                 }
+                if (set) GUILayout.Label((ImpactBuilder.SlotAt[s] >= 0f && ImpactBuilder.SlotNote[s] != null && ImpactBuilder.SlotNote[s].Contains(" made ") && !ImpactBuilder.SlotNote[s].Contains("made nothing") ? "<color=#7dff7d>Working: " : "<color=#ffd27d>") + ImpactBuilder.Status(s) + "</color>", sHelp);   // 1.2.35
                 if (set && S.Id == "bodywall") { float nr = Slide("Reach", u.Reach, 0.5f, 10f, 0.25f, " m"); if (Mathf.Abs(nr - u.Reach) > 1e-4f) { u.Reach = nr; usesChanged = true; } }
                 if (showHelp) GUILayout.Label(S.Help, sHelp);
                 GUILayout.EndVertical();
@@ -1306,6 +1307,9 @@ namespace Atsuko.BloodFlow
             // what it made
             int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
             double avg = TestRoom.MsFrames > 0 ? TestRoom.MsSum / TestRoom.MsFrames : 0;
+            // 1.2.35: what the impact builder's places did (user could not tell if their impacts were used)
+            for (int s = 0; s < ImpactBuilder.Slots.Length; s++)
+                if (ImpactBuilder.SlotAt[s] >= 0f) GUILayout.Label($"Impact builder, {ImpactBuilder.Slots[s].Name}: {ImpactBuilder.Status(s)}", sSmall);
             GUILayout.Label($"Since the last clean up: {floor + wall} marks ({floor} floor, {wall} walls){(TestRoom.MsFrames > 0 ? $"  ·  blood work {avg:0.00} ms a frame, most {TestRoom.MsPeak:0.0} ms" : "")}", sSmall);
             foreach (var kv in TestRoom.Count.OrderByDescending(k => k.Value[0] + k.Value[1]))
             {
