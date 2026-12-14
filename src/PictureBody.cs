@@ -13,6 +13,7 @@ namespace Atsuko.BloodFlow
     {
         static bool hooked;
         static readonly List<Renderer> shown = new List<Renderer>(), hidden = new List<Renderer>();
+        static readonly HashSet<Renderer> handSet = new HashSet<Renderer>(); static readonly List<Renderer> scanList = new List<Renderer>();
         static readonly List<Renderer> cacheShadow = new List<Renderer>(), cacheHands = new List<Renderer>();
         static float nextScan;
         static Player cachedFor;
@@ -30,17 +31,22 @@ namespace Atsuko.BloodFlow
         {
             cacheShadow.Clear(); cacheHands.Clear();
             cachedFor = p; nextScan = Time.unscaledTime + 1f;
-            var hands = new HashSet<Renderer>();
+            var hands = handSet; hands.Clear();   // 1.2.25: reused (no new set / array each second)
             var body = p.PlayerBody;
             if (body != null && body.BodySkins != null && body.BodySkins.TryGetValue(EBodyModelPart.Hands, out var hs) && hs != null)
                 foreach (var r in hs.GetRenderers()) if (r != null) { hands.Add(r); cacheHands.Add(r); }
-            foreach (var r in p.GetComponentsInChildren<Renderer>(true))
+            p.GetComponentsInChildren(true, scanList);
+            foreach (var r in scanList)
                 if (r != null && !hands.Contains(r) && r.shadowCastingMode == ShadowCastingMode.ShadowsOnly) cacheShadow.Add(r);
         }
 
         static void Pre(Camera c)
         {
             if (c == null || c != TestRoom.Cam || !Plugin.RangePictureBody.Value || !Range.Active) return;
+            long am = AllocMeter.Now(); try { PreInner(c); } finally { AllocMeter.End(AllocMeter.PCams, am); }
+        }
+        static void PreInner(Camera c)
+        {
             try
             {
                 var gw = Comfort.Common.Singleton<GameWorld>.Instance;

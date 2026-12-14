@@ -334,7 +334,7 @@ namespace Atsuko.BloodFlow
                 cb.Clear();
                 cb.GetTemporaryRT(normalsId, -1, -1);
                 cb.Blit(BuiltinRenderTextureType.GBuffer2, normalsId);
-                cb.SetRenderTarget(new RenderTargetIdentifier[] { BuiltinRenderTextureType.GBuffer0, BuiltinRenderTextureType.GBuffer1, BuiltinRenderTextureType.GBuffer2, BuiltinRenderTextureType.GBuffer3 }, BuiltinRenderTextureType.CameraTarget);
+                cb.SetRenderTarget(gbufs, BuiltinRenderTextureType.CameraTarget);   // 1.2.25: one array (was a new one every picture)
                 foreach (var kv in World.AllMeshes())
                     if (kv.Key != null && kv.Value != null && kv.Value.Mesh != null) cb.DrawMesh(kv.Value.Mesh, Matrix4x4.identity, kv.Key);
                 cb.ReleaseTemporaryRT(normalsId);
@@ -446,6 +446,7 @@ namespace Atsuko.BloodFlow
         internal static readonly List<(List<Vector3> pts, Color col)> Preview = new List<(List<Vector3>, Color)>();
         static bool dirty = true;
         static float nextBuild, nextPicture;
+        static readonly RenderTargetIdentifier[] gbufs = { BuiltinRenderTextureType.GBuffer0, BuiltinRenderTextureType.GBuffer1, BuiltinRenderTextureType.GBuffer2, BuiltinRenderTextureType.GBuffer3 };
         static int ringsHash;
 
         static int pathN, worldN;

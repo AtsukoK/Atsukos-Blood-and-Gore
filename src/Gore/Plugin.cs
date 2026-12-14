@@ -282,16 +282,18 @@ namespace Atsuko.Gore
             catch (Exception e) { Log.LogError("[Gore] shader: " + e.Message); }
         }
 
-        static void HitPost(EFT.Ballistics.Shot info, EFT.PlayerHitInfo playerHitInfo) => Shots.Hit(info, playerHitInfo);
+        static void HitPost(EFT.Ballistics.Shot info, EFT.PlayerHitInfo playerHitInfo) { long a = Atsuko.BloodFlow.AllocMeter.Now(); Shots.Hit(info, playerHitInfo); Atsuko.BloodFlow.AllocMeter.End(Atsuko.BloodFlow.AllocMeter.PHits, a); }
 
         // 1.1.11: shader holes follow their bones after animation and ragdoll physics
-        private void LateUpdate()
+        private void LateUpdate() { long a = Atsuko.BloodFlow.AllocMeter.Now(); try { LateInner(); } finally { Atsuko.BloodFlow.AllocMeter.End(Atsuko.BloodFlow.AllocMeter.PGoreLate, a); } }   // 1.2.25
+        private void LateInner()
         {
             try { BodyCopy.Late(); } catch (Exception e) { Log.LogError("[Gore] body copy holes: " + e.Message); }
             try { Atsuko.BloodFlow.Bodies.PushOpenings(); } catch (Exception e) { Log.LogError("[Gore] openings for wound paint: " + e.Message); }
         }
 
-        private void Update()
+        private void Update() { long a = Atsuko.BloodFlow.AllocMeter.Now(); try { UpdateInner(); } finally { Atsuko.BloodFlow.AllocMeter.End(Atsuko.BloodFlow.AllocMeter.PGore, a); } }   // 1.2.25
+        private void UpdateInner()
         {
             // 1.0.79: each part on its own (one part failing used to skip every part after it, every frame, with an error each frame)
             try

@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.24")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.25")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -58,7 +58,8 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<string> CalibreOwnCfg;
         internal static ConfigEntry<string> DecalPicks;
         internal static ConfigEntry<string> ImpactLib, ImpactUses;
-        internal static ConfigEntry<float> CurveVariety, CurveOutward, CurveStraight, RunFork;   // 1.2.23 curved runs   // 1.2.22 impact builder (ImpactBuilder)       // 1.2.21 splat picture sheets (DecalPick)    // 1.2.20 per-calibre own settings (CalOwn)
+        internal static ConfigEntry<float> CurveVariety, CurveOutward, CurveStraight, RunFork;
+        internal static ConfigEntry<float> RangeFreeMemGB;   // 1.2.25   // 1.2.23 curved runs   // 1.2.22 impact builder (ImpactBuilder)       // 1.2.21 splat picture sheets (DecalPick)    // 1.2.20 per-calibre own settings (CalOwn)
         internal static ConfigEntry<KeyboardShortcut> PathDrawKey;
         internal static ConfigEntry<bool> RangeLeftMortal, RangeRightMortal;   // 1.2.7
         internal static ConfigEntry<bool> RoundVariety,SplashPools, OffViewTrickles, BehindWalls;
@@ -225,6 +226,7 @@ RangeWallDist = Config.Bind(Layout.S(W, "Test range wall behind the dummies (m)"
             ShotSide = Config.Bind(Layout.S(W, "Test shot from the side (degrees)"), "Test shot from the side (degrees)", 0f, new ConfigDescription("1.2.4: where the hit designer's test rounds come from, round the dummy: 0 = from the front (your side of the range), 90 / -90 = from its sides, 180 = from behind. Your own shots come from wherever you stand.", new AcceptableValueRange<float>(-180f, 180f)));
             ShotAbove = Config.Bind(Layout.S(W, "Test shot from above (degrees)"), "Test shot from above (degrees)", 0f, new ConfigDescription("1.2.4: the test rounds come down at this angle (0 = level, 45 = from high up, negative = from below).", new AcceptableValueRange<float>(-40f, 75f)));
             ShotDist = Config.Bind(Layout.S(W, "Test shot distance (m)"), "Test shot distance (m)", 2.6f, new ConfigDescription("1.2.4: how far from the dummy the test rounds start (they start closer when a wall is in the way).", new AcceptableValueRange<float>(0.5f, 8f)));
+RangeFreeMemGB = Config.Bind(Layout.S(W, "Test range memory clean-up past (GB)"), "Test range memory clean-up past (GB)", 4f, new ConfigDescription("1.2.25 (user: memory leak in the test range, 23 GB+): the game turns its garbage collector off in raids and the range counts as one, so memory only grows there. Once it has grown this much since you came in, one clean-up is forced (a short pause), and one when you leave the range. 0 = never.", new AcceptableValueRange<float>(0f, 20f)));
 RunFork = Config.Bind(Layout.S(W, "Wall runs: share that fork"), "Wall runs: share that fork", 0.15f, new ConfigDescription("1.2.23: this share of wall runs splits partway down: a thinner branch leaves at an angle. 0 = none. Live.", new AcceptableValueRange<float>(0f, 1f)));
 CurveVariety = Config.Bind(Layout.S(W, "Curved runs: bend variety"), "Curved runs: bend variety", 0.7f, new ConfigDescription("1.2.23 (user: the curved streaks all look the same): how different each curved run is: its start angle, how sharp it turns (tight hook to long sweeping line). 0 = all the same shape (as before). Needs Curved runs on. Live.", new AcceptableValueRange<float>(0f, 1f)));
 CurveOutward = Config.Bind(Layout.S(W, "Curved runs: point away from the splat centre"), "Curved runs: point away from the splat centre", 0.7f, new ConfigDescription("1.2.23: curved runs start out away from the middle of their splat (a fan), instead of only along the drop's flight (all one way). 0 = the flight only (as before), 1 = straight out from the middle. Live.", new AcceptableValueRange<float>(0f, 1f)));
@@ -430,7 +432,9 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
         }
 
         static Harmony harmony;
-        private void Update()
+        // 1.2.25: our parts' allocations measured (AllocMeter)
+        private void Update() { long a = AllocMeter.Now(); try { UpdateInner(); } finally { AllocMeter.End(AllocMeter.PUpdate, a); } if (Enabled != null) AllocMeter.Tick(); }
+        private void UpdateInner()
         {
             if (Enabled == null) return;   // 1.0.106: headless host (settings never bound): was a NullReferenceException every frame
             CalOwn.Off();   // 1.2.20: never a calibre's own values left in the settings between frames
@@ -438,10 +442,11 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             Blood.Tick();
         }
 
-        private void OnGUI() { CalOwn.Off(); if (Enabled != null && Enabled.Value) try { Range.OnGUI(); Designer.OnGUI(); } catch (Exception e) { Log.LogWarning("[Blood & Gore] hit designer window: " + e.Message); } }   // 1.1.25
+        private void OnGUI() { CalOwn.Off(); long a = AllocMeter.Now(); if (Enabled != null && Enabled.Value) try { Range.OnGUI(); Designer.OnGUI(); } catch (Exception e) { Log.LogWarning("[Blood & Gore] hit designer window: " + e.Message); } AllocMeter.End(AllocMeter.PGui, a); }   // 1.1.25
 
         // 1.0.94: the wall checks' ray batch (scheduled in Update, run on Unity's worker threads) is read here, the same frame
-        private void LateUpdate()
+        private void LateUpdate() { long a = AllocMeter.Now(); try { LateInner(); } finally { AllocMeter.End(AllocMeter.PLate, a); } }
+        private void LateInner()
         {
             if (Enabled == null) return;
             try { CorpseLod.Late(); } catch (Exception e) { Log.LogWarning("[BloodFlow] wall check batch: " + e.Message); }
@@ -454,11 +459,12 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
         internal static void Hit(Shot info, PlayerHitInfo playerHitInfo)
         {
             if (!Plugin.Enabled.Value) return;
+            long am = AllocMeter.Now();
             try { CalMods.ForShot(info); Blood.OnShot(info, playerHitInfo); }   // 1.2.20: the calibre's own settings from the start of the hit
             catch (Exception e) { Blood.Fault("hit", e); }
             try { if (info != null && info.HittedBallisticCollider is BodyPartCollider) ImpactBuilder.OnBodyHit(info.HitPoint, info.Direction); }   // 1.2.22 impact builder
             catch (Exception e) { Blood.Fault("hit", e); }
-            finally { Spray.HitBody = null; Spray.ShotDir = UnityEngine.Vector3.zero; CalMods.Done(); }   // 1.1.23, 1.2.5, 1.2.18
+            finally { Spray.HitBody = null; Spray.ShotDir = UnityEngine.Vector3.zero; CalMods.Done(); AllocMeter.End(AllocMeter.PHits, am); }   // 1.1.23, 1.2.5, 1.2.18
         }
 
         internal static void Knife(DamageInfo info)

@@ -270,12 +270,22 @@ namespace Atsuko.BloodFlow
         {
             if (!Active || Designer.Open) return;
             FlightPaths.OnGUI();
+            if (Event.current.type != EventType.Repaint) return;   // 1.2.25: labels only (they were built for every GUI event)
             if (box == null)
             {
                 box = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 13, richText = true, padding = new RectOffset(10, 10, 6, 6) };
                 box.normal.textColor = new Color(0.92f, 0.92f, 0.9f);
                 small = new GUIStyle(box) { fontSize = 15, alignment = TextAnchor.MiddleCenter };
             }
+            if (Time.unscaledTime >= nextText || hudText == null) { nextText = Time.unscaledTime + 0.25f; hudText = HudText(); }   // 1.2.25: the text 4 times a second (was every event)
+            GUI.Label(new Rect(12, 12, 860, 44), hudText, box);
+            DrawLegend(new Rect(Screen.width - 292, 12, 280, 0), true);
+            if (Time.unscaledTime < noteUntil && Note.Length > 0)
+                GUI.Label(new Rect(Screen.width / 2f - 300f, Screen.height * 0.18f, 600, 34), Note, small);
+        }
+        static string hudText; static float nextText;
+        static string HudText()
+        {
             string K(BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> k) => k == null || k.Value.MainKey == KeyCode.None ? "-" : k.Value.ToString();
             string D(int i) => Dummy.Ps[i] == null ? Dummy.States[i] : !Dummy.AliveAt(i) ? "down" : Dummy.Mortal(i) ? "<color=#ffb347>dies from hits</color>" : KillArmed ? "<color=#ff6b6b>next hit kills</color>" : "does not die";
             string ds = Dummy.Count > 1 ? $"left (plain): {D(0)}   right (lines): {D(1)}" : $"dummy: {D(0)}";
@@ -283,21 +293,20 @@ namespace Atsuko.BloodFlow
             string clean = Plugin.RangeAutoCleanOn.Value && Plugin.RangeAutoClean.Value > 0f && LastHit > 0f ? $"  ·  cleans itself in {Mathf.Max(0f, Plugin.RangeAutoClean.Value - (Time.unscaledTime - LastHit)):0}s" : "";
             string txt = $"<b>BLOOD TEST RANGE</b>   {ds}   ·   {floor + wall} marks{clean}\n" +
                          $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeKillKey)} next hit kills   {K(Plugin.PathDrawKey)} draw paths   {K(Plugin.RangeTurnLeftKey)}/{K(Plugin.RangeTurnRightKey)} turn ({Plugin.RangeDummyTurn.Value:0}°)   {K(Plugin.RangeWallCloserKey)}/{K(Plugin.RangeWallFurtherKey)} wall closer/further ({(TestRoom.WallDist > 0.05f ? $"{TestRoom.WallDist:0.00} m" : "off")})";
-            GUI.Label(new Rect(12, 12, 860, 44), txt, box);
-            DrawLegend(new Rect(Screen.width - 292, 12, 280, 0), true);
-            if (Time.unscaledTime < noteUntil && Note.Length > 0)
-                GUI.Label(new Rect(Screen.width / 2f - 300f, Screen.height * 0.18f, 600, 34), Note, small);
+            return txt;
         }
 
         // what the line colours mean (1.2.1), with counts; also used by the designer window
+        static GUIStyle legHead, legSt;
         internal static void DrawLegend(Rect at, bool onlyLines)
         {
             var leg = TestRoom.Legend(onlyLines);
             if (leg.Count == 0) return;
             float h = 26 + leg.Count * 18;
             GUI.Box(new Rect(at.x, at.y, at.width, h), "");
-            GUI.Label(new Rect(at.x + 8, at.y + 4, at.width - 16, 18), TestRoom.BySource ? "<b>Lines: where the drop came from</b>" : "<b>Lines: what the drop leaves</b>", new GUIStyle(GUI.skin.label) { richText = true, fontSize = 12 });
-            var st = new GUIStyle(GUI.skin.label) { fontSize = 12 };
+            if (legHead == null) { legHead = new GUIStyle(GUI.skin.label) { richText = true, fontSize = 12 }; legSt = new GUIStyle(GUI.skin.label) { fontSize = 12 }; }   // 1.2.25: made once (were 2 new styles per call)
+            GUI.Label(new Rect(at.x + 8, at.y + 4, at.width - 16, 18), TestRoom.BySource ? "<b>Lines: where the drop came from</b>" : "<b>Lines: what the drop leaves</b>", legHead);
+            var st = legSt;
             for (int i = 0; i < leg.Count; i++)
             {
                 var e = leg[i]; float y = at.y + 22 + i * 18;
