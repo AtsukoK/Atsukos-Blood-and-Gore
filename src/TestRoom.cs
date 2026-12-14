@@ -27,7 +27,8 @@ namespace Atsuko.BloodFlow
         const float Depth = 1500f;
         internal static Vector3 D => O + new Vector3(0f, 0f, 3f);                   // 1.2.0: the dummy's spot (far end of the range)
         // 1.2.1: two spots (plain dummy left, lines dummy right); one dummy stands in the middle
-        internal static Vector3 StandOf(int i) => D + new Vector3(Dummy.Count > 1 ? (i == 0 ? -1.3f : 1.3f) : 0f, 0.05f, 0f);
+        internal static float HalfApart => Plugin.RangeSpacing != null ? Mathf.Clamp(Plugin.RangeSpacing.Value, 1f, 6f) * 0.5f : 1.3f;   // 1.2.39
+        internal static Vector3 StandOf(int i) => D + new Vector3(Dummy.Count > 1 ? (i == 0 ? -HalfApart : HalfApart) : 0f, 0.05f, 0f);
         internal static Vector3 Stand => StandOf(Dummy.Target);                     // where the dummy the tests go to stands
         internal static Vector3 Muzzle => MuzzleFor(Stand + new Vector3(0f, 1.4f, 0f));   // where test rounds come from
 
@@ -120,6 +121,7 @@ namespace Atsuko.BloodFlow
             Broadphase(false);
             if (root != null) UnityEngine.Object.Destroy(root);
             root = null; Cam = null; cb = null; standIn = null; movVis = movWalk = null; wallKey = "";
+            for (int i = 0; i < sideVis.Length; i++) { sideVis[i] = null; sideWalk[i] = null; } sideKey = "";
             if (Rt != null) { Rt.Release(); UnityEngine.Object.Destroy(Rt); Rt = null; }
             Clear();
         }
@@ -171,6 +173,11 @@ namespace Atsuko.BloodFlow
             // the movable wall behind the dummies (TestRoom.PlaceWall: distance and which dummy from the settings)
             movVis = Box3("movable wall", Vector3.zero, Vector3.one, MakeMat(new Color(0.62f, 0.64f, 0.66f)), ballistic, walk, out movWalk);
             wallKey = "";
+            // 1.2.39: hallway side walls (2 per dummy) + the wall between the dummies, placed by PlaceSides
+            var sideMat = MakeMat(new Color(0.64f, 0.63f, 0.61f));
+            for (int i = 0; i < sideVis.Length; i++) sideVis[i] = Box3("side wall " + i, Vector3.zero, Vector3.one, sideMat, ballistic, walk, out sideWalk[i]);
+            sideKey = "";
+            HookCam();
             // a stand-in where the dummy stands (no collider; hidden while a real dummy is there)
             var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
             body.name = "stand-in";
@@ -287,13 +294,72 @@ namespace Atsuko.BloodFlow
             if (on)
             {
                 float cx = 0f, w = 7.2f;
-                if (n > 1 && which == "Left dummy only") { cx = -1.3f; w = 2.4f; }
-                else if (n > 1 && which == "Right dummy only") { cx = 1.3f; w = 2.4f; }
+                float hx = HalfApart, ow = Mathf.Min(2.4f, hx * 2f - 0.2f);   // 1.2.39: follows the dummies' spacing
+                if (n > 1 && which == "Left dummy only") { cx = -hx; w = ow; }
+                else if (n > 1 && which == "Right dummy only") { cx = hx; w = ow; }
                 var at = new Vector3(cx, 1.8f, 3f + d + 0.1f); var size = new Vector3(w, 3.6f, 0.2f);
                 movVis.transform.localPosition = at; movVis.transform.localScale = size;
                 if (movWalk != null) { movWalk.transform.localPosition = at; movWalk.transform.localScale = size; }
             }
             if (!first && Range.Active) { ClearBlood(); Range.Tell(on ? $"Wall {d:0.0} m behind {(n > 1 && which != "Both dummies" ? which.Replace(" only", "").ToLower() : "the dummies")}" : "No movable wall (the far wall is 6.6 m behind)"); }
+        }
+
+        // ---------------- 1.2.39: hallway walls and the wall between the dummies ----------------
+        static readonly GameObject[] sideVis = new GameObject[5], sideWalk = new GameObject[5];
+        static string sideKey = "";
+        // the window picture orbits outside the hallway: a side wall between its camera and the dummy is not drawn in the picture
+        static readonly Renderer[] sideHidden = new Renderer[5];
+        static bool camHooked;
+        static void HookCam() { if (camHooked) return; camHooked = true; Camera.onPreCull += SidePre; Camera.onPostRender += SidePost; }
+        static void SidePre(Camera c)
+        {
+            if (c == null || c != Cam || sideVis[0] == null) return;
+            float cx = c.transform.position.x - O.x, dx = Stand.x - O.x;
+            for (int i = 0; i < sideVis.Length; i++)
+            {
+                sideHidden[i] = null;
+                var g = sideVis[i]; if (g == null || !g.activeSelf) continue;
+                float wx = g.transform.localPosition.x;
+                if (Mathf.Sign(cx - wx) != Mathf.Sign(dx - wx)) { var r = g.GetComponent<Renderer>(); if (r != null && r.enabled) { r.enabled = false; sideHidden[i] = r; } }
+            }
+        }
+        static void SidePost(Camera c)
+        {
+            if (c == null || c != Cam) return;
+            for (int i = 0; i < sideHidden.Length; i++) if (sideHidden[i] != null) { sideHidden[i].enabled = true; sideHidden[i] = null; }
+        }
+        static void PlaceSides()
+        {
+            if (sideVis[0] == null) return;
+            float hall = Plugin.RangeHall != null ? Plugin.RangeHall.Value : 0f;
+            bool div = Plugin.RangeDivider != null && Plugin.RangeDivider.Value;
+            int n = Dummy.Count; float half = HalfApart;
+            string key = $"{hall:0.00}|{div}|{n}|{half:0.00}";
+            if (key == sideKey) return;
+            bool first = sideKey.Length == 0;
+            sideKey = key;
+            var xs = new List<float>();
+            if (hall > 0.05f)
+            {
+                float hw = hall * 0.5f;
+                if (n > 1 && hw < half - 0.15f) { xs.Add(-half - hw); xs.Add(-half + hw); xs.Add(half - hw); xs.Add(half + hw); }   // a hallway each
+                else if (n > 1) { xs.Add(-half - hw); xs.Add(half + hw); }                                                         // one shared
+                else { xs.Add(-hw); xs.Add(hw); }
+            }
+            if (div && n > 1) xs.Add(0f);
+            // from 4 m in front of the dummies (z 3) to the back wall's face (z 9.5)
+            const float z0 = -1f, z1 = 9.5f;
+            for (int i = 0; i < sideVis.Length; i++)
+            {
+                bool on = i < xs.Count && Mathf.Abs(xs[i]) < 3.45f;
+                sideVis[i].SetActive(on); if (sideWalk[i] != null) sideWalk[i].SetActive(on);
+                if (!on) continue;
+                var at = new Vector3(xs[i], 1.8f, (z0 + z1) * 0.5f); var size = new Vector3(0.2f, 3.6f, z1 - z0);
+                sideVis[i].transform.localPosition = at; sideVis[i].transform.localScale = size;
+                if (sideWalk[i] != null) { sideWalk[i].transform.localPosition = at; sideWalk[i].transform.localScale = size; }
+            }
+            wallKey = "";   // the movable wall's width follows the dummies' spots
+            if (!first && Range.Active) { ClearBlood(); Range.Tell(xs.Count == 0 ? "No hallway walls" : (hall > 0.05f ? $"Hallway {hall:0.0} m wide" : "") + (div && n > 1 ? (hall > 0.05f ? ", " : "") + "wall between the dummies" : "")); }
         }
 
         static void Light(string name, Vector3 at, float intensity)
@@ -317,6 +383,7 @@ namespace Atsuko.BloodFlow
         {
             if (root == null) return;
             PlaceWall();
+            PlaceSides();   // 1.2.39
             if (standIn != null)
             {
                 standIn.gameObject.SetActive(Dummy.Ps[0] == null);

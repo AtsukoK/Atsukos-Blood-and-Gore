@@ -1291,6 +1291,23 @@ namespace Atsuko.BloodFlow
                 if (nwi != wi) Set(Plugin.RangeWallBehind, wn[nwi]);
             }
             GUILayout.EndHorizontal();
+            // 1.2.39 (user: move the walls closer to simulate a hallway, a wall between the dummies, or space them out)
+            GUILayout.BeginHorizontal();
+            float hl = Plugin.RangeHall.Value;
+            GUILayout.Label(hl > 0.05f ? $"Hallway {hl:0.00} m" : "Hallway: off", GUILayout.Width(132));
+            float nhl = Mathf.Round(GUILayout.HorizontalSlider(hl, 0f, 6f, GUILayout.Width(170), GUILayout.Height(20)) * 4f) / 4f;
+            if (Mathf.Abs(nhl - hl) > 0.01f) Set(Plugin.RangeHall, nhl);
+            if (Dummy.Count > 1) { bool dv = GUILayout.Toggle(Plugin.RangeDivider.Value, "Wall between the dummies"); if (dv != Plugin.RangeDivider.Value) Set(Plugin.RangeDivider, dv); }
+            GUILayout.EndHorizontal();
+            if (Dummy.Count > 1)
+            {
+                GUILayout.BeginHorizontal();
+                float sp = Plugin.RangeSpacing.Value;
+                GUILayout.Label($"Dummies apart {sp:0.00} m", GUILayout.Width(132));
+                float nsp = Mathf.Round(GUILayout.HorizontalSlider(sp, 1f, 6f, GUILayout.Width(170), GUILayout.Height(20)) * 4f) / 4f;
+                if (Mathf.Abs(nsp - sp) > 0.01f) Set(Plugin.RangeSpacing, nsp);
+                GUILayout.EndHorizontal();
+            }
             GUILayout.BeginHorizontal();
             if (Dummy.Count > 1)
             {
