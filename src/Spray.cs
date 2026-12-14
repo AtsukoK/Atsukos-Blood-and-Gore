@@ -1485,7 +1485,7 @@ namespace Atsuko.BloodFlow
             // point on the wall straight in front of where this blood was thrown from (its flight's start); the burst's first splat if unknown
             if (l.From.sqrMagnitude > 1e-6f && Mathf.Abs(l.N.y) < 0.4f) { runCentre = l.From - l.N * Vector3.Dot(l.From - l.P, l.N); runCentreN = l.N; runCentreOn = true; }
             else runCentreOn = CentreOf(l.Burst, out runCentre, out runCentreN);
-            if (Mathf.Abs(l.N.y) < 0.4f && !extraLanding && Plugin.SlashShare != null && Plugin.SlashShare.Value > 0f) TrySlash(l);   // 1.2.29
+            if (Mathf.Abs(l.N.y) < 0.4f && !extraLanding && Plugin.SlashShare != null) TrySlash(l);   // 1.2.29 (1.2.32: drops still going up too)
             if (l.Burst != 0 && !extraLanding && ImpactBuilder.OnLand(l.P, l.N, l.Dir, l.Big > 0f || l.Main || l.Keep)) return;   // 1.2.22 impact builder (replace = no normal splat)
             if (l.N.y < -0.6f && Mathf.Abs(Plugin.CeilSize.Value - 1f) > 1e-3f) { l.Size *= Plugin.CeilSize.Value; if (l.Big > 0f) l.Big *= Plugin.CeilSize.Value; }   // 1.2.19
             // 1.2.18 per-calibre: floor / wall (and ceiling) splat amount and size
@@ -1966,6 +1966,7 @@ namespace Atsuko.BloodFlow
             if (!Plugin.Runs.Value || !World.Ready || chance <= 0f) return;
             if (Mathf.Abs(n.y) < 0.4f)
             {
+                if (noRunFrame == Time.frameCount && (p - noRunAt).sqrMagnitude < 0.05f * 0.05f) return;   // 1.2.32: it slashed up, its run starts at the slash end
                 if (Random.value < chance * Plugin.RunChance.Value) StartRun(p, n, size, 0f, momentum);   // 1.2.19 run chance
             }
             else if (n.y < -0.6f && Plugin.CeilDrips.Value > 0f && Random.value < chance + 0.3f)
@@ -2005,10 +2006,13 @@ namespace Atsuko.BloodFlow
             if (Plugin.CurveStraight != null && Random.value < Plugin.CurveStraight.Value) return;
             float keep = Mathf.Lerp(0.32f, Random.Range(0.18f, 0.48f), vr);
             float lat = Vector3.Dot(momentum, right) * keep, dn = Vector3.Dot(momentum, down) * keep;
+            // 1.2.32 (user: drops landing high should not still have so much momentum as to curve slowly left): a drop still going UP
+            // spends its slide climbing; by the time it stops and starts down most of its sideways speed is gone too
+            if (dn < 0f) lat *= Mathf.Exp(dn * 1.6f);
             if (Mathf.Abs(lat) < 0.2f) return;                       // (almost) head-on or straight down: runs straight
             const float g0 = 0.35f;
             float cap = Mathf.Lerp(70f, Random.Range(45f, 75f), vr) * Mathf.Deg2Rad;
-            float th = Mathf.Clamp(Mathf.Atan2(lat, Mathf.Max(dn, -0.2f) + g0) + Random.Range(-12f, 12f) * Mathf.Deg2Rad * vr, -cap, cap);
+            float th = Mathf.Clamp(Mathf.Atan2(lat, Mathf.Max(dn, 0f) + g0) + Random.Range(-12f, 12f) * Mathf.Deg2Rad * vr, -cap, cap);
             tan0 = Mathf.Tan(th);
             if (Mathf.Abs(tan0) < 0.05f) { tan0 = 0f; return; }
             float decel = Mathf.Lerp(14f, Random.Range(8f, 22f), vr);
@@ -2024,12 +2028,18 @@ namespace Atsuko.BloodFlow
         // (length v0^2 / 2 decel). Some split into a feather of thinner slashes; some drip down from their end. Drawn by the run shader
         // grown along the slash's way.
         internal static int Slashes;
+        // 1.2.32 (user: drops landing high should slash upwards, fork, then streak down a little): a drop still going up along the
+        // wall fast enough always may slash ("going up" settings), then its own run starts from the slash's end, short, instead of
+        // where it landed (the landing's run is skipped: noRunAt)
+        static Vector3 noRunAt; static int noRunFrame = -1;
         static void TrySlash(Landing l)
         {
-            if (Random.value >= Plugin.SlashShare.Value) return;
             Vector3 n = l.N;
             Vector3 tv = Vector3.ProjectOnPlane(l.Dir, n) * l.Speed; float vt = tv.magnitude;
-            if (vt < Plugin.SlashFrom.Value || vt < 0.3f) return;
+            if (vt < 0.3f) return;
+            Vector3 upW0 = Vector3.ProjectOnPlane(Vector3.up, n).normalized;
+            bool up = Plugin.SlashUpShare.Value > 0f && Vector3.Dot(tv, upW0) >= Plugin.SlashUpFrom.Value && Random.value < Plugin.SlashUpShare.Value;
+            if (!up && (Plugin.SlashShare.Value <= 0f || vt < Plugin.SlashFrom.Value || Random.value >= Plugin.SlashShare.Value)) return;
             Vector3 dir = tv / vt;
             if (runCentreOn && Plugin.SlashFromSource.Value > 0f)
             {
@@ -2039,13 +2049,14 @@ namespace Atsuko.BloodFlow
             Vector3 upW = Vector3.ProjectOnPlane(Vector3.up, n).normalized;
             float v0 = vt * Rand(0.45f, 0.7f);
             float decel = 10f + 9.81f * 0.5f * Mathf.Max(0f, Vector3.Dot(dir, upW));
-            float len = Mathf.Clamp(v0 * v0 / (2f * decel), 0.03f, 0.9f) * Plugin.SlashLen.Value * Rand(0.75f, 1.25f);
+            float len = Mathf.Clamp(v0 * v0 / (2f * decel), 0.03f, up ? 0.3f : 0.9f) * Plugin.SlashLen.Value * Rand(0.75f, 1.25f);
             float w = Rand(0.003f, 0.007f) * Mathf.Clamp(l.Size / 0.02f, 0.6f, 1.6f) * Plugin.SlashWidth.Value;
             float dur = len / Mathf.Max(0.3f, v0) * 2f;
             var r = MakeSlash(l.P, n, dir, w, len, dur, 0f);
             if (r == null) return;
             Slashes++;
-            if (Random.value < Plugin.SlashSplit.Value)
+            if (up) { noRunAt = l.P; noRunFrame = Time.frameCount; }
+            if (Random.value < (up ? Plugin.SlashUpSplit.Value : Plugin.SlashSplit.Value))
             {
                 int k = Random.Range(1, 3);
                 for (int i = 0; i < k; i++)
@@ -2054,11 +2065,11 @@ namespace Atsuko.BloodFlow
                     MakeSlash(l.P, n, Quaternion.AngleAxis(a, n) * dir, w * Rand(0.45f, 0.8f), len * Rand(0.4f, 0.85f), dur, 0f);
                 }
             }
-            if (Random.value < Plugin.SlashDrip.Value)
+            if (Random.value < (up ? Plugin.SlashUpDrip.Value : Plugin.SlashDrip.Value))
             {
-                Vector3 end = l.P + r.Down * r.Len;
+                Vector3 end = l.P + r.Down * r.Len + r.Side;
                 startDelay = r.Dur * 0.8f;
-                try { StartRun(end, n, 0.06f, 0f, default, Rand(0.4f, 1.1f)); } finally { startDelay = 0f; }
+                try { StartRun(end, n, 0.06f, 0f, default, up ? Rand(0.25f, 0.7f) : Rand(0.4f, 1.1f)); } finally { startDelay = 0f; }
             }
         }
         static Run MakeSlash(Vector3 p, Vector3 n, Vector3 dir, float w, float len, float dur, float delay)

@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.31")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.32")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -62,7 +62,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> RangeFreeMemGB;   // 1.2.25
         internal static ConfigEntry<float> DesignerOpacity;  // 1.2.26
         internal static ConfigEntry<float> ForkMax, ForkAt, ForkAtVary, ForkLen, ForkLenVary, ForkAngle, ForkAngleVary, ForkWidth, SplitContact, SplitStrands, SplitSpread, SplitLen, SplitLenVary, RangeStretch;   // 1.2.27
-        internal static ConfigEntry<float> SlashShare, SlashFrom, SlashLen, SlashWidth, SlashSplit, SlashDrip, SlashFromSource;   // 1.2.29   // 1.2.23 curved runs   // 1.2.22 impact builder (ImpactBuilder)       // 1.2.21 splat picture sheets (DecalPick)    // 1.2.20 per-calibre own settings (CalOwn)
+        internal static ConfigEntry<float> SlashUpShare, SlashUpFrom, SlashUpSplit, SlashUpDrip, SlashShare, SlashFrom, SlashLen, SlashWidth, SlashSplit, SlashDrip, SlashFromSource;   // 1.2.29   // 1.2.23 curved runs   // 1.2.22 impact builder (ImpactBuilder)       // 1.2.21 splat picture sheets (DecalPick)    // 1.2.20 per-calibre own settings (CalOwn)
         internal static ConfigEntry<KeyboardShortcut> PathDrawKey;
         internal static ConfigEntry<bool> RangeLeftMortal, RangeRightMortal;   // 1.2.7
         internal static ConfigEntry<bool> RoundVariety,SplashPools, OffViewTrickles, BehindWalls;
@@ -239,7 +239,11 @@ ForkLenVary = Config.Bind(Layout.S(W, "Wall runs: fork: branch length variation"
 ForkAngle = Config.Bind(Layout.S(W, "Wall runs: fork: branch angle"), "Wall runs: fork: branch angle", 0.45f, new ConfigDescription("1.2.27: how far a branch leans out (sideways per down: 0.45 = about 24 degrees, 1 = 45). Live.", new AcceptableValueRange<float>(0f, 2f)));
 ForkAngleVary = Config.Bind(Layout.S(W, "Wall runs: fork: branch angle variation"), "Wall runs: fork: branch angle variation", 0.5f, new ConfigDescription("1.2.27: 0 = all at the same angle. Live.", new AcceptableValueRange<float>(0f, 1f)));
 ForkWidth = Config.Bind(Layout.S(W, "Wall runs: fork: branch width (x the run)"), "Wall runs: fork: branch width (x the run)", 0.62f, new ConfigDescription("1.2.27: how thick a branch is against its run. Live.", new AcceptableValueRange<float>(0.1f, 1.5f)));
-SlashShare = Config.Bind(Layout.S(W, "Wall slashes: share"), "Wall slashes: share", 0f, new ConfigDescription("1.2.29: fast drops hitting a wall slide on along their way (up, sideways, down) as a thin slash: this share of them. 0 = none. Live.", new AcceptableValueRange<float>(0f, 1f)));
+SlashUpShare = Config.Bind(Layout.S(W, "Wall slashes going up: share"), "Wall slashes going up: share", 1f, new ConfigDescription("1.2.32: drops still going UP the wall when they land (the high ones) slash on upwards, short (gravity slows them), and their run starts from the slash end instead of curving off sideways: this share of them. Works also with the other slashes off. 0 = none. Live.", new AcceptableValueRange<float>(0f, 1f)));
+            SlashUpFrom = Config.Bind(Layout.S(W, "Wall slashes going up: from upward speed (m/s)"), "Wall slashes going up: from upward speed (m/s)", 1f, new ConfigDescription("1.2.32: how fast a drop must still be going up the wall to slash up. Live.", new AcceptableValueRange<float>(0.2f, 10f)));
+            SlashUpSplit = Config.Bind(Layout.S(W, "Wall slashes going up: fork (share)"), "Wall slashes going up: fork (share)", 0.5f, new ConfigDescription("1.2.32: this share of the upward slashes forks into 2-3 thinner ones. Live.", new AcceptableValueRange<float>(0f, 1f)));
+            SlashUpDrip = Config.Bind(Layout.S(W, "Wall slashes going up: streak down from the end (share)"), "Wall slashes going up: streak down from the end (share)", 0.85f, new ConfigDescription("1.2.32: this share of the upward slashes has a short run down from where the slash stopped. Live.", new AcceptableValueRange<float>(0f, 1f)));
+            SlashShare = Config.Bind(Layout.S(W, "Wall slashes: share"), "Wall slashes: share", 0f, new ConfigDescription("1.2.29: fast drops hitting a wall slide on along their way (up, sideways, down) as a thin slash: this share of them. 0 = none. Live.", new AcceptableValueRange<float>(0f, 1f)));
 SlashFrom = Config.Bind(Layout.S(W, "Wall slashes: from speed (m/s)"), "Wall slashes: from speed (m/s)", 3f, new ConfigDescription("1.2.29: a drop needs this much speed along the wall to slash. Live.", new AcceptableValueRange<float>(0.5f, 15f)));
 SlashLen = Config.Bind(Layout.S(W, "Wall slashes: length"), "Wall slashes: length", 1f, new ConfigDescription("1.2.29: x the length from its speed (fast = longer; going up, gravity makes them shorter). Live.", new AcceptableValueRange<float>(0.1f, 4f)));
 SlashWidth = Config.Bind(Layout.S(W, "Wall slashes: width"), "Wall slashes: width", 1f, new ConfigDescription("1.2.29: how thick a slash is. Live.", new AcceptableValueRange<float>(0.2f, 4f)));
