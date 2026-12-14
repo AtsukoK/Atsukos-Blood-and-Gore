@@ -119,6 +119,7 @@ namespace Atsuko.Gore
                 if (!On) return;
                 if (__instance.Ragdoll != null) __instance.Ragdoll._keepRigidbody = true;
                 Track(__instance);
+                BodySync.OnRagdoll(__instance);   // 1.2.47
             }
             catch { }
         }
@@ -207,6 +208,7 @@ namespace Atsuko.Gore
         static bool ReadyBody(Corpse c, bool blast)
         {
             if (c == null || c.Ragdoll == null || !(Old(c) || (blast && BlastFree(c)))) return false;
+            if (BodySync.Following(c)) return false;   // 1.2.47: its pose comes from another player's machine
             var r = c.Ragdoll;
             if (r._isPhysicsDone) { if (!Rewake(c)) return false; }
             else { try { r.WakeUp(); } catch (Exception e) { Fail("ragdoll wake", e); } }
@@ -239,7 +241,7 @@ namespace Atsuko.Gore
         static int moveSkips;
         static bool MoveToPre(ObservedCorpse __instance, float corpseSyncThreshold, ref float __result)
         {
-            if (!PushOn || __instance == null || !pushedEver.Contains(__instance)) return true;
+            if (!PushOn || __instance == null || !(pushedEver.Contains(__instance) || BodySync.Synced(__instance))) return true;   // 1.2.47: synced bodies too
             __result = corpseSyncThreshold;   // "still that far": the allowance does not shrink, the body is not moved
             if (moveSkips++ == 0) Plugin.Log.LogInfo("[Gore] Fika corpse sync: our pushed bodies are no longer pulled back to the host's copy");
             return false;
@@ -264,6 +266,7 @@ namespace Atsuko.Gore
             {
                 var c = ((Component)p).GetComponentInChildren<Corpse>(true) ?? ((Component)p).GetComponentInParent<Corpse>();
                 if (c == null || c.Ragdoll == null) return false;
+                if (BodySync.Following(c)) return false;   // 1.2.47
                 if (c.Ragdoll._isPhysicsDone) Rewake(c); else c.Ragdoll.WakeUp();
                 Poke(c);
                 return true;
@@ -512,7 +515,7 @@ namespace Atsuko.Gore
                             rb.AddExplosionForce(speed, b.P, b.R, 0.8f, ForceMode.VelocityChange);
                             parts++;
                         }
-                        if (parts > 0) { Poke(c); BlastPushes++; bodiesNow++; partsNow += parts; }
+                        if (parts > 0) { Poke(c); BlastPushes++; bodiesNow++; partsNow += parts; if (BodySync.On && BodySync.IAmLead) BodySync.Claim(c, "blast push"); }
                         else waiting++;
                     }
                     catch (Exception e) { Fail("blast push (one body)", e); }

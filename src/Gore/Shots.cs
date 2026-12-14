@@ -87,7 +87,14 @@ namespace Atsuko.Gore
                 // (0.8.4) the round's energy where it hit (J): drives the killing-shot burst and how much of the head goes
                 float mass = Mass(s);
                 float e = mass > 0f ? 0.5f * mass * 0.001f * s.VelocitySqrMagnitude : 0f;
-                if (!alive) Ragdolls.Shot(col, dir, s.HitPoint, e > 0f ? e : 1500f * energy);   // 0.9.3: push the dead body
+                string shooter0 = !string.IsNullOrEmpty(s.PlayerProfileID) ? s.PlayerProfileID : s.Player?.iPlayer?.ProfileId;
+                if (!alive)
+                {
+                    // 1.2.47 Fika ragdoll sync: the shooter's machine pushes and sends the pose; another player's shot is not pushed here
+                    int au = BodySync.On ? GoreSync.Authority(shooter0) : 0;
+                    if (au == 1) BodySync.Claim(p, "shot");
+                    if (au != 2) Ragdolls.Shot(col, dir, s.HitPoint, e > 0f ? e : 1500f * energy);   // 0.9.3: push the dead body
+                }
                 // shotgun pellets landing together on one body part count as one bigger hit
                 foreach (var q in pending)
                     if (q.P == p && q.Frame == Time.frameCount && q.Part == bpc.BodyPartType)
@@ -95,7 +102,7 @@ namespace Atsuko.Gore
                         q.Energy += e; q.Pellets++; q.Strength = Mathf.Max(q.Strength, cal * (0.7f + 0.6f * energy)) + 0.08f;
                         return;
                     }
-                string shooter = !string.IsNullOrEmpty(s.PlayerProfileID) ? s.PlayerProfileID : s.Player?.iPlayer?.ProfileId;
+                string shooter = shooter0;
                 pending.Add(new Pending
                 {
                     Auth = GoreSync.Authority(shooter), Cal = Atsuko.BloodFlow.CalMods.CurrentCal,

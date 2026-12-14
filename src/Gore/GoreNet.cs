@@ -17,7 +17,7 @@ namespace Atsuko.Gore
     {
         internal static int Missed;
         static Func<bool> isServer, inRaid;
-        static Action<object[]> send;
+        static Action<object[]> send, sendPose, sendOp;   // 1.2.47: + ragdoll poses, gore ops
         static Func<string> stats;
 
         internal static bool IsServer => isServer == null || isServer();
@@ -37,6 +37,10 @@ namespace Atsuko.Gore
             t.GetField("Headless").SetValue(null, (Func<bool>)(() => GoreSync.Headless));
             t.GetField("MyId").SetValue(null, (Func<string>)GoreSync.MyId);
             t.GetField("Received").SetValue(null, (Action<object[]>)OnReceived);
+            t.GetField("ReceivedPose").SetValue(null, (Action<object[]>)(a => { try { BodySync.FromNet(a); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] pose sync: " + e.Message); } }));
+            t.GetField("ReceivedOp").SetValue(null, (Action<object[]>)(a => { try { GoreOps.FromNet(a); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] op sync: " + e.Message); } }));
+            sendPose = (Action<object[]>)Delegate.CreateDelegate(typeof(Action<object[]>), t.GetMethod("SendPose"));
+            sendOp = (Action<object[]>)Delegate.CreateDelegate(typeof(Action<object[]>), t.GetMethod("SendOp"));
             isServer = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), t.GetMethod("IsServer"));
             inRaid = (Func<bool>)Delegate.CreateDelegate(typeof(Func<bool>), t.GetMethod("InRaid"));
             send = (Action<object[]>)Delegate.CreateDelegate(typeof(Action<object[]>), t.GetMethod("Send"));
@@ -50,6 +54,9 @@ namespace Atsuko.Gore
             if (send == null) return;
             send(new object[] { h.Sender, h.Victim, h.BonePath, h.Part, h.Pellets, h.Seed, h.Gate, h.Neck, h.WasAlive, h.At, h.Dir, h.N, h.Strength, h.Energy });
         }
+
+        internal static void SendPose(object[] a) { if (sendPose != null) sendPose(a); }
+        internal static void SendOp(object[] a) { if (sendOp != null) sendOp(a); }
 
         static void OnReceived(object[] a)
         {

@@ -238,6 +238,8 @@ namespace Atsuko.Gore
         static void DeadBlast(Vector3 at, float reach)
         {
             if (!Plugin.DeadBlasts.Value || Plugin.Flesh == null || reach < 1.5f) return;   // explosive rounds' tiny blasts: no
+            bool sync = GoreOps.Blasts;   // 1.2.47: in a synced Fika raid the lead decides and sends
+            if (sync && !BodySync.IAmLead) return;
             float r = Mathf.Min(reach, 4f);
             int n = Physics.OverlapSphereNonAlloc(at, r, near, ~0, QueryTriggerInteraction.Collide);
             var seen = new HashSet<Player>();
@@ -258,17 +260,9 @@ namespace Atsuko.Gore
                 float d = Vector3.Distance(c, at);
                 if (d > r) continue;
                 Plugin.Detail($"[Gore] blast {d:0.0} m from the dead body of {p.Profile?.Nickname}");
-                // 1.0.51: as jobs over the next frames (VcLink.RunJobs)
-                Later("upper body blast (dead)", () =>
-                {
-                    if (p == null) return;
-                    bool upper = false;
-                    try { upper = UpperBlast(p, at, true, true); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] upper body blast (dead): " + e.Message); }
-                    if (upper) return;
-                    if (Plugin.Cutting && Plugin.BlastOpens.Value && d < 3f) { try { BlastOpen(p, at, true); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast opening (dead): " + e.Message); } }
-                    Later("cut in half (dead)", () => { if (p != null) Half(p, at, true, true); });
-                });
-                if (Plugin.Dismember.Value && Plugin.BlastLimbs.Value) TearLimbs(p, at, true, "blast on a dead body");
+                int seed = GoreOps.NewSeed();
+                if (sync) { GoreOps.SendBlast(p, at, true, true, d, seed); BodySync.Claim(p, "blast on a dead body"); }
+                BodyBlast(p, at, true, true, d, seed);   // 1.2.47: the steps as before (1.0.51 jobs), seeded
             }
             if (halfBonus.Count > 200) { var hg = new List<Player>(); foreach (var k in halfBonus.Keys) if (k == null) hg.Add(k); foreach (var k in hg) halfBonus.Remove(k); }
             if (blastDone.Count > 300) { var gone = new List<Player>(); foreach (var k in blastDone.Keys) if (k == null) gone.Add(k); foreach (var k in gone) blastDone.Remove(k); }

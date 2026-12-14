@@ -25,13 +25,25 @@ namespace Atsuko.Gore
             {
                 if (p == null || hit == null || p.IsYourPlayer || GoreSync.Headless || !Plugin.Dismember.Value) return false;
                 if (p.HealthController == null || Shots.Living(p)) return false;
-                var bone = Cutter.CutBone(hit);
-                if (bone == null || bone.name.Contains("Head")) return false;
-                bool ok = Plugin.LimbFling.Value > 0f ? LimbFling.Start(p, hit, at, dir, 2f) : Cutter.Sever(p, hit, at, dir, 2f);
-                if (ok) Plugin.Detail($"[Gore] limb off by a mod weapon: {p.Profile?.Nickname} {bone.name}");
+                // 1.2.47 Fika: done here, sent to the others (same seed), and this machine owns the body's pose for a while
+                if (!GoreOps.Cuts) return CutLimbHere(p, hit, at, dir);
+                int seed = GoreOps.NewSeed();
+                BodySync.Claim(p, "limb cut");
+                bool ok = GoreOps.Seeded(seed, () => CutLimbHere(p, hit, at, dir));
+                if (ok) GoreOps.SendLimb(p, hit, at, dir, seed);
                 return ok;
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] limb cut (weapon): " + e.Message); return false; }
+        }
+
+        internal static bool CutLimbHere(Player p, Transform hit, Vector3 at, Vector3 dir)
+        {
+            if (p == null || hit == null || !Plugin.Dismember.Value) return false;
+            var bone = Cutter.CutBone(hit);
+            if (bone == null || bone.name.Contains("Head")) return false;
+            bool ok = Plugin.LimbFling.Value > 0f ? LimbFling.Start(p, hit, at, dir, 2f) : Cutter.Sever(p, hit, at, dir, 2f);
+            if (ok) Plugin.Detail($"[Gore] limb off by a mod weapon: {p.Profile?.Nickname} {bone.name}");
+            return ok;
         }
 
         // 1.0.100: a mod weapon asks that this body's arms and legs are not taken
@@ -152,7 +164,15 @@ namespace Atsuko.Gore
 
         public static bool CutInHalf(Player p, Vector3 at)
         {
-            try { return VcLink.HalfNow(p, at); }
+            try
+            {
+                if (!GoreOps.Cuts || p == null || p.IsYourPlayer) return VcLink.HalfNow(p, at);
+                int seed = GoreOps.NewSeed();   // 1.2.47 Fika: done here, sent to the others
+                BodySync.Claim(p, "cut in half");
+                bool ok = GoreOps.Seeded(seed, () => VcLink.HalfNow(p, at));
+                if (ok) GoreOps.SendHalf(p, at, seed);
+                return ok;
+            }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] cut in half (weapon): " + e.Message); return false; }
         }
     }

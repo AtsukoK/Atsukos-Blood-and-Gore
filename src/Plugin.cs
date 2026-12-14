@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.46")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.47")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -536,6 +536,8 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             long am = AllocMeter.Now();
             try { CalMods.ForShot(info); Blood.OnShot(info, playerHitInfo); }   // 1.2.20: the calibre's own settings from the start of the hit
             catch (Exception e) { Blood.Fault("hit", e); }
+            try { Atsuko.Gore.GoreOps.MaybeSendBlood(info); }   // 1.2.47: a mod weapon's hit: its blood to the other Fika players
+            catch (Exception e) { Blood.Fault("hit sync", e); }
             try { if (info != null && info.HittedBallisticCollider is BodyPartCollider) ImpactBuilder.OnBodyHit(info.HitPoint, info.Direction); }   // 1.2.22 impact builder
             catch (Exception e) { Blood.Fault("hit", e); }
             finally { Spray.HitBody = null; Spray.ShotDir = UnityEngine.Vector3.zero; CalMods.Done(); AllocMeter.End(AllocMeter.PHits, am); }   // 1.1.23, 1.2.5, 1.2.18

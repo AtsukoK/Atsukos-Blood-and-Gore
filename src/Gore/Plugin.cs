@@ -44,7 +44,7 @@ namespace Atsuko.Gore
         internal static ConfigEntry<bool> ReadAhead;   // perf branch
         internal static ConfigEntry<bool> KeepCutData;
         internal static ConfigEntry<float> GearReach;
-        internal static ConfigEntry<bool> FullInsides, FromShots, Dismember, SolidHead, HoleRim, InsidePaint, InsidesWhole, MoreGuts, RibMeat, CleanCuts, HeadFull, SyncGore, HelmetShootOff, HalfOn, HalfRagdoll, UpperOn, DeadBlasts, LimbInsides, LimbGashes, BlastOpens, BlastGibs, HeadPop, CutThrough;
+        internal static ConfigEntry<bool> FullInsides, FromShots, Dismember, SolidHead, HoleRim, InsidePaint, InsidesWhole, MoreGuts, RibMeat, CleanCuts, HeadFull, SyncGore, HelmetShootOff, SyncRagdolls, SyncDeathFalls, SyncBlood, HalfOn, HalfRagdoll, UpperOn, DeadBlasts, LimbInsides, LimbGashes, BlastOpens, BlastGibs, HeadPop, CutThrough;
         internal static ConfigEntry<int> LimbGashMax, ChestOpenings, LobeMax, HoleExtMax;
         internal static ConfigEntry<bool> WoundLobes;
         internal static ConfigEntry<float> LobeEdge;
@@ -66,6 +66,9 @@ namespace Atsuko.Gore
             Log = Logger;
             const string S = "Gore 3. Shots";
             SyncGore = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync gore in Fika"), "Sync gore in Fika", true, "1.0.33: see the client's setting. On the headless host: passes the gore packets on.");
+            SyncRagdolls = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync ragdolls in Fika"), "Sync ragdolls in Fika", true, "1.2.47 (user: ragdolls desynced after torso splits): in a Fika raid the machine that acts on a dead body (its player's shot push, a mod weapon cut, an explosion) sends the body's pose 10 times a second until it lies still; the other players' bodies follow it. Explosion gore on bodies (openings, limbs off, cut in half) is decided by one player and sent. Needs Sync gore in Fika, and this version on every player.");
+            SyncDeathFalls = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync every death fall"), "Sync every death fall", true, "1.2.47: every body's fall after death is also sent (from one player, the first by profile id), so bodies lie in the same place for everyone. Off = only bodies someone shoots, cuts or blasts are synced.");
+            SyncBlood = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync mod weapon blood in Fika"), "Sync mod weapon blood in Fika", true, "1.2.47 (user: no blood drops from the other player's hits): hits from mod weapons that make their own shots on one machine only (stakes, blades, beams) send their blood to the other players.");
             HelmetShootOff = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Helmets can be shot off"), "Helmets can be shot off", true, "1.0.33: a hit on a bot's helmet can knock it off (the host decides).");
             HelmetOffChance = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Helmet shot off chance"), "Helmet shot off chance", 0.15f, new ConfigDescription("1.0.33", new AcceptableValueRange<float>(0f, 1f)));
             var h = new HarmonyLib.Harmony("atsuko.gore");
@@ -166,6 +169,9 @@ namespace Atsuko.Gore
             GoreFrameMs = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion gore: work per frame (ms)"), "Explosion gore: work per frame (ms)", 4f, new ConfigDescription("1.0.51 (small stutters on explosions): the heavy steps of a blast kill (openings, limbs off, cut in half, head + chest top) are spread over the next frames: after a step, the next one waits for a new frame once this much time is used. Each step itself still takes about 10-25 ms. Higher = all at once (bigger hitch), lower = more spread.", new AcceptableValueRange<float>(0f, 100f)));
             RibMeat = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Meat round the ribcage (cut mode)"), "Meat round the ribcage (cut mode)", true, "1.0.29: a thick layer of muscle between the skin and the ribs, the ribs half buried in it: the sides of a chest / belly opening show meat instead of an empty gap. Off: as before. New openings only.");
             SyncGore = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync gore in Fika"), "Sync gore in Fika", true, "1.0.33: in a Fika raid the gore from a player's shot (limbs off, openings, gashes, heads) is decided on the shooter's machine and sent to everyone, so all players see the same. Bots' shots are still decided on each machine. Needs this mod on the host too (a headless host only passes it on). Off: every machine decides by itself.");
+            SyncRagdolls = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync ragdolls in Fika"), "Sync ragdolls in Fika", true, "1.2.47 (user: ragdolls desynced after torso splits): in a Fika raid the machine that acts on a dead body (its player's shot push, a mod weapon cut, an explosion) sends the body's pose 10 times a second until it lies still; the other players' bodies follow it. Explosion gore on bodies (openings, limbs off, cut in half) is decided by one player and sent. Needs Sync gore in Fika, and this version on every player.");
+            SyncDeathFalls = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync every death fall"), "Sync every death fall", true, "1.2.47: every body's fall after death is also sent (from one player, the first by profile id), so bodies lie in the same place for everyone. Off = only bodies someone shoots, cuts or blasts are synced.");
+            SyncBlood = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync mod weapon blood in Fika"), "Sync mod weapon blood in Fika", true, "1.2.47 (user: no blood drops from the other player's hits): hits from mod weapons that make their own shots on one machine only (stakes, blades, beams) send their blood to the other players.");
             HelmetShootOff = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Helmets can be shot off"), "Helmets can be shot off", true, "1.0.33: a hit on a bot's helmet can knock it off (it drops as an item that can be looted). In Fika the host decides.");
             HelmetOffChance = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Helmet shot off chance"), "Helmet shot off chance", 0.15f, new ConfigDescription("1.0.33: the chance a hit on a helmet knocks it off.", new AcceptableValueRange<float>(0f, 1f)));
             CleanCuts = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Clean cut edges"), "Clean cut edges", true, "1.0.31 (user: cuts looked very jagged): holes and openings in bodies, clothes and gear are cut along a smooth line through the mesh (triangles split where the edge crosses them) instead of dropping whole triangles. Heads keep the old cut. Off: as before.");
@@ -332,7 +338,7 @@ namespace Atsuko.Gore
 
         static readonly (string what, Action run)[] parts =
         {
-            ("laser", Laser.Tick), ("background cuts", ThreadCuts.Tick) /* 1.0.92 */, ("shots", Shots.Tick), ("hidden gear", HiddenGear.Tick), ("ragdolls", Ragdolls.Tick),
+            ("laser", Laser.Tick), ("background cuts", ThreadCuts.Tick) /* 1.0.92 */, ("shots", Shots.Tick), ("hidden gear", HiddenGear.Tick), ("ragdolls", Ragdolls.Tick), ("ragdoll sync", BodySync.Tick), ("gore ops", GoreOps.Tick) /* 1.2.47 */,
             ("explosion gore", VcLink.Tick), ("head bursts", Head.TickBlow), ("limb fling", Atsuko.Gore.LimbFling.Tick) /* 1.0.67 */,
             ("rig", Rig.Learn), ("body copy", BodyCopy.Tick) /* 1.1.11 */, ("cleanup", Cutter.Tick), ("prepare bodies", Cutter.TickPrepare) /* 1.0.91 */, ("limb pieces", LimbBody.TickPlayers) /* 1.0.58 */,
         };

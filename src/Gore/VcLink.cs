@@ -109,27 +109,40 @@ namespace Atsuko.Gore
             DamageInfo di = default; bool has = false;
             try { if (lastInfo != null) { di = (DamageInfo)lastInfo.GetValue(p); has = true; } } catch { }
             if ((t & Blast) == 0 && !(has && (di.DamageType & Blast) != 0)) return;
+            // 1.2.47 Fika ragdoll sync: one player (the lead) decides the explosion gore and sends it (GoreOps), the rest wait for it
+            bool sync = GoreOps.Blasts;
+            if (sync && !BodySync.IAmLead) return;
             var eye = Cutter.Eye();
             Vector3 c = p.Position + Vector3.up;
-            if (eye != null && (eye.position - c).sqrMagnitude > 120f * 120f) return;
+            if (!sync && eye != null && (eye.position - c).sqrMagnitude > 120f * 120f) return;
             bool known = has && di.MasterOrigin != Vector3.zero && (di.MasterOrigin - c).sqrMagnitude < 30f * 30f;
             Vector3 src = known ? di.MasterOrigin : has && di.Direction.sqrMagnitude > 0.01f ? c - di.Direction.normalized * 2f : c + UnityEngine.Random.onUnitSphere * 2f;
             // 1.0.44 (log: a 40 mm kill measured 13.7 m from its blast: MasterOrigin is where it was FIRED from for launcher rounds):
             // the real explosion point (Grenade.Explosion, remembered) always wins when there is one
             if (Ragdolls.RecentBlast(c, out var rb, out _)) { src = rb; known = true; }   // 1.0.18
+            int seed = GoreOps.NewSeed();
+            if (sync) { GoreOps.SendBlast(p, src, known, false, 0f, seed); BodySync.Claim(p, "explosion kill"); }
+            BodyBlast(p, src, known, false, 0f, seed);
+        }
+
+        // 1.2.47: one body's explosion gore (killed by the blast, or dead 'd' m from it), each step with its own random seed so that
+        // every machine given the same seed does the same (GoreOps)
+        internal static void BodyBlast(Player p, Vector3 src, bool known, bool dead, float d, int seed)
+        {
+            if (p == null) return;
             blastDone[p] = Time.time;   // 1.0.39: the dead-body blast pass leaves this one alone
+            bool limbs = Plugin.Dismember.Value && Plugin.BlastLimbs.Value, chest = Plugin.Cutting && Plugin.BlastOpens.Value;
             // 1.0.51: as jobs, spread over the next frames (RunJobs)
-            Later("upper body blast", () =>
+            Later(dead ? "upper body blast (dead)" : "upper body blast", () => GoreOps.Seeded(seed, () =>
             {
                 if (p == null) return;
                 bool upper = false;
-                try { upper = UpperBlast(p, src, known, false); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] upper body blast: " + e.Message); }
+                try { upper = UpperBlast(p, src, known, dead); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] upper body blast: " + e.Message); }
                 if (upper) return;
-                if (chest) { try { BlastOpen(p, src, known); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast opening: " + e.Message); } }
-                if (Plugin.Dismember.Value) Later("cut in half", () => { if (p != null) Half(p, src, known, false); });
-            });
-            if (!limbs) return;
-            TearLimbs(p, src, known, "explosion kill");
+                if (chest && (!dead || d < 3f)) { try { BlastOpen(p, src, known); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast opening: " + e.Message); } }
+                if (Plugin.Dismember.Value) Later(dead ? "cut in half (dead)" : "cut in half", () => GoreOps.Seeded(seed + 1, () => { if (p != null) Half(p, src, known, dead); }));
+            }));
+            if (limbs) GoreOps.Seeded(seed + 2, () => TearLimbs(p, src, known, dead ? "blast on a dead body" : "explosion kill"));
         }
 
         static int TearLimbs(Player p, Vector3 src, bool known, string what)
