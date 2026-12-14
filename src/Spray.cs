@@ -2051,7 +2051,7 @@ namespace Atsuko.BloodFlow
             // 1.2.36 (user screenshot: slashes were long hair-thin scratches with nothing where the drop hit): shorter (the wall drags
             // the film harder), twice as thick, and each starts with an angled drop splat pointing its way (the drop's head)
             float decel = 18f + 9.81f * 0.5f * Mathf.Max(0f, Vector3.Dot(dir, upW));
-            float len = Mathf.Clamp(v0 * v0 / (2f * decel), 0.025f, up ? 0.22f : 0.4f) * Plugin.SlashLen.Value * Rand(0.7f, 1.2f);
+            float len = Mathf.Clamp(v0 * v0 / (2f * decel), 0.025f, up ? 0.22f : 0.4f) * (up ? Plugin.SlashUpLen.Value : Plugin.SlashLen.Value) * Rand(0.7f, 1.2f);   // 1.2.40 own length going up
             float w = Rand(0.006f, 0.013f) * Mathf.Clamp(l.Size / 0.02f, 0.6f, 1.6f) * Plugin.SlashWidth.Value;
             if (Plugin.SlashHead.Value) World.Stamp(l.P + n * 0.002f, n, dir, Mathf.Clamp(l.Size * 1.1f, 0.012f, 0.045f) * Mathf.Max(0.5f, Plugin.SlashWidth.Value), World.ImpactAngled);
             float dur = len / Mathf.Max(0.3f, v0) * 2f;
@@ -2076,7 +2076,7 @@ namespace Atsuko.BloodFlow
             {
                 Vector3 end = l.P + r.Down * r.Len + r.Side;
                 startDelay = r.Dur * 0.8f;
-                try { StartRun(end, n, 0.06f, 0f, default, up ? Rand(0.25f, 0.7f) : Rand(0.4f, 1.1f)); } finally { startDelay = 0f; }
+                try { StartRun(end, n, 0.06f, 0f, default, up ? Rand(0.25f, 0.7f) * Plugin.SlashUpDripLen.Value : Rand(0.4f, 1.1f)); } finally { startDelay = 0f; }
             }
         }
         static Run MakeSlash(Vector3 p, Vector3 n, Vector3 dir, float w, float len, float dur, float delay, float bendDeg = 0f)
