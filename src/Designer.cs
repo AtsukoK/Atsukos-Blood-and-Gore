@@ -257,9 +257,18 @@ namespace Atsuko.BloodFlow
                 case Test.Knife:
                     err = Dummy.Knife(part, TestRoom.Stand + new Vector3(0.1f, 1.2f, -0.7f)); break;
                 case Test.Blast:
-                    Dummy.KillNext = blastKills;
-                    err = Dummy.Blast(TestRoom.Stand + new Vector3(0.7f, 0.15f, -0.9f));
-                    After(0.8f, () => Dummy.KillNext = false); break;
+                    {
+                        Dummy.KillNext = blastKills;
+                        Vector3 at = TestRoom.Stand + new Vector3(0.5f, 0.15f, -0.6f);   // 1.2.38: 0.8 m from the dummy (was 1.15 m)
+                        err = Dummy.Blast(at);
+                        After(0.5f, () =>
+                        {
+                            bool fin = blastKills && Dummy.BlastFinish(at);
+                            info = $"Blast: {Dummy.BlastName}" + (blastKills ? (fin ? " - its own damage did not kill, finished off" : " - killed by the blast") : "");
+                        });
+                        After(0.8f, () => Dummy.KillNext = false);
+                        break;
+                    }
                 case Test.Limb:
                     {
                         int n = 3;
@@ -687,6 +696,7 @@ namespace Atsuko.BloodFlow
         }
         // ---------------- 1.2.22 impact builder ----------------
         static bool builtinsOpen;   // 1.2.37
+        static bool showBooms; static Vector2 boomScroll;   // 1.2.38
         static bool impPage; static int impSel, impPicsOpen = -1; static Vector2 impScroll; static string impName = "";
         static string edLibText; static List<ImpactBuilder.Impact> edLib = new List<ImpactBuilder.Impact>();
         static List<ImpactBuilder.Impact> Lib()
@@ -1289,6 +1299,27 @@ namespace Atsuko.BloodFlow
                 if (nt != Dummy.Target) { Dummy.Target = nt; TestRoom.PlaceCam(); }
             }
             if (ev.T == Test.Blast) blastKills = GUILayout.Toggle(blastKills, "The blast kills");
+            GUILayout.EndHorizontal();
+            // 1.2.38 (user: allow the user to select the grenade)
+            if (ev.T == Test.Blast)
+            {
+                int bi = Dummy.BoomIx; var bb = Dummy.CurBoom;
+                GUILayout.BeginHorizontal(); GUILayout.Label("Explosive", GUILayout.Width(64));
+                if (GUILayout.Button("<", GUILayout.Width(24), GUILayout.Height(22)) && Dummy.Booms.Count > 0) Set(Plugin.RangeExplosive, Dummy.Booms[(bi - 1 + Dummy.Booms.Count) % Dummy.Booms.Count].Tpl);
+                GUILayout.Label(bb != null ? bb.Name : "(none found)", sHead, GUILayout.Width(170));
+                if (GUILayout.Button(">", GUILayout.Width(24), GUILayout.Height(22)) && Dummy.Booms.Count > 0) Set(Plugin.RangeExplosive, Dummy.Booms[(bi + 1) % Dummy.Booms.Count].Tpl);
+                if (GUILayout.Button(showBooms ? "close list" : $"all {Dummy.Booms.Count}", GUILayout.Height(22))) showBooms = !showBooms;
+                GUILayout.EndHorizontal();
+                if (bb != null) GUILayout.Label($"{(bb.Grenade ? "hand grenade" : "explosive round")}: strength {bb.Strength:0}, full damage to {bb.Min:0.#} m, reaches {bb.Max:0.#} m, {bb.Frags} fragments; set off 0.8 m from the dummy", sSmall);
+                if (showBooms && Dummy.Booms.Count > 0)
+                {
+                    boomScroll = GUILayout.BeginScrollView(boomScroll, GUILayout.Height(110));
+                    int pick = GUILayout.SelectionGrid(bi, Dummy.Booms.Select(x => (x.Grenade ? "" : "(round) ") + x.Name).ToArray(), 3, GUILayout.Height(Mathf.Ceil(Dummy.Booms.Count / 3f) * 22f));
+                    GUILayout.EndScrollView();
+                    if (pick != bi && pick >= 0) { Set(Plugin.RangeExplosive, Dummy.Booms[pick].Tpl); showBooms = false; }
+                }
+            }
+            GUILayout.BeginHorizontal();
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal(); GUILayout.Label("Speed", GUILayout.Width(48));
             int si = Array.IndexOf(speeds, timeScale); int nsi = GUILayout.Toolbar(Mathf.Max(0, si), speedNames, GUILayout.Height(24));

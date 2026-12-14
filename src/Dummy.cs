@@ -315,7 +315,6 @@ namespace Atsuko.BloodFlow
         // ---------------- rounds (1.2.4: every caliber in the game, every load) ----------------
         internal sealed class Round { public string Cal, Name; public List<AmmoTemplate> Loads = new List<AmmoTemplate>(); public int Default; }
         internal static List<Round> Rounds = new List<Round>();
-        static string explosiveTpl;
         // the six rounds of 1.1.26 (the events' defaults point at these)
         internal static readonly string[] Legacy = { "Caliber9x19PARA", "Caliber545x39", "Caliber762x39", "Caliber762x54R", "Caliber86x70", "Caliber12g" };
 
@@ -424,33 +423,79 @@ namespace Atsuko.BloodFlow
             return null;
         }
 
+        internal static string BlastName = "";
+        // 1.2.38: "The blast kills" made sure: the blast's own damage may not reach the dummy (cover, its own colliders); then it is
+        // finished off with blast damage to the chest
+        internal static bool BlastFinish(Vector3 from)
+        {
+            var p = Ps[Target];
+            if (p == null || p.ActiveHealthController == null || !p.HealthController.IsAlive) return false;
+            var bpc = PartCollider(EBodyPartColliderType.RibcageUp);
+            Vector3 c = bpc != null ? bpc.transform.position : p.Position + Vector3.up * 1.3f;
+            Vector3 dir = (c - from).normalized;
+            var di = new DamageInfo { DamageType = EDamageType.Explosion, HitPoint = c, HitNormal = -dir, Direction = dir, Damage = 1000f };
+            if (bpc != null) di.HittedBallisticCollider = bpc;
+            bool k = KillNext; KillNext = true;
+            try { p.ActiveHealthController.ApplyDamage(EBodyPart.Chest, 1000f, di); }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] blast finish: " + e.Message); }
+            finally { KillNext = k; }
+            return true;
+        }
+
         // a real blast (the game's grenade explosion with a grenade launcher round's numbers)
+        // 1.2.38 (user: allow the user to select the grenade): every hand grenade and explosive round in the game, strongest first;
+        // the pick is kept in "Test range explosive"; none picked = the strongest hand grenade
+        internal sealed class Boom { public string Tpl, Name, Effect; public bool Grenade; public float Strength, Min, Max; public int Frags; }
+        internal static List<Boom> Booms = new List<Boom>();
+        internal static void LoadBooms()
+        {
+            if (Booms.Count > 0 || !Singleton<ItemFactory>.Instantiated) return;
+            try
+            {
+                foreach (var kv in Singleton<ItemFactory>.Instance.ItemTemplates)
+                {
+                    if (kv.Value is ThrowWeapTemplate g && g.Strength > 0f)
+                        Booms.Add(new Boom { Tpl = g._id.ToString(), Name = NameOf(g), Effect = g.ExplosionEffectType, Grenade = true, Strength = g.Strength, Min = g.MinExplosionDistance, Max = g.MaxExplosionDistance, Frags = g.FragmentsCount });
+                    else if (kv.Value is AmmoTemplate a && a.ExplosionStrength > 0f)
+                        Booms.Add(new Boom { Tpl = a._id.ToString(), Name = NameOf(a), Effect = a.ExplosionType, Grenade = false, Strength = a.ExplosionStrength, Min = a.MinExplosionDistance, Max = a.MaxExplosionDistance, Frags = a.FragmentsCount });
+                }
+                Booms.Sort((x, y) => (y.Grenade ? 1 : 0).CompareTo(x.Grenade ? 1 : 0) != 0 ? (y.Grenade ? 1 : 0).CompareTo(x.Grenade ? 1 : 0) : y.Strength.CompareTo(x.Strength));
+                Plugin.Log.LogInfo($"[Blood & Gore] hit designer explosives: {Booms.Count} ({string.Join(", ", Booms.Select(b => b.Name))})");
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] explosives list: " + e.Message); }
+        }
+        static string NameOf(ItemTemplate t) { string n = null; try { n = t.ShortName; } catch { } return string.IsNullOrEmpty(n) ? t.Name : n; }
+        internal static int BoomIx
+        {
+            get
+            {
+                LoadBooms();
+                string want = Plugin.RangeExplosive != null ? Plugin.RangeExplosive.Value : "";
+                int i = Booms.FindIndex(b => b.Tpl == want);
+                return i >= 0 ? i : (Booms.Count > 0 ? 0 : -1);
+            }
+        }
+        internal static Boom CurBoom { get { int i = BoomIx; return i >= 0 ? Booms[i] : null; } }
+
         internal static string Blast(Vector3 at)
         {
             var gw = Singleton<GameWorld>.Instance;
             if (gw == null) return "no game world";
-            if (explosiveTpl == null)
-            {
-                try
-                {
-                    foreach (var kv in Singleton<ItemFactory>.Instance.ItemTemplates)
-                    {
-                        if (!(kv.Value is AmmoTemplate a) || a.ExplosionStrength <= 0f) continue;
-                        var it = MakeAmmo(a._id.ToString());
-                        if (it != null && it.GetItemComponent<ExplosiveAmmoComponent>() != null) { explosiveTpl = a._id.ToString(); Plugin.Log.LogInfo("[Blood & Gore] hit designer blast: " + a.Name); break; }
-                    }
-                }
-                catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] blast round: " + e.Message); }
-                if (explosiveTpl == null) { explosiveTpl = ""; }
-            }
-            if (explosiveTpl.Length == 0) return "no explosive round in the game's items";
-            var ammo = MakeAmmo(explosiveTpl);
-            var comp = ammo?.GetItemComponent<ExplosiveAmmoComponent>();
-            if (comp == null) return "explosive round without its explosive part";
+            var b = CurBoom;
+            if (b == null) return "no explosives in the game's items";
+            BlastName = $"{b.Name} (strength {b.Strength:0}, reach {b.Min:0.#}-{b.Max:0.#} m, {b.Frags} fragments)";
+            IExplosiveItem ex = null;
             try
             {
-                if (Singleton<Effects>.Instantiated && !string.IsNullOrEmpty(comp.Template.ExplosionType)) Singleton<Effects>.Instance.EmitGrenade(comp.Template.ExplosionType, at, Vector3.up);
-                Grenade.Explosion(null, comp, at, gw.MainPlayer != null ? gw.MainPlayer.ProfileId : null, gw.SharedBallisticsCalculator, null, Vector3.up * 0.08f);
+                var item = Singleton<ItemFactory>.Instance.CreateItem(MongoID.Generate(true).ToString(), b.Tpl, null);
+                ex = b.Grenade ? item as ThrowWeap as IExplosiveItem : item?.GetItemComponent<ExplosiveAmmoComponent>();
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] explosive item: " + e.Message); }
+            if (ex == null) return "could not make " + b.Name;
+            try
+            {
+                if (Singleton<Effects>.Instantiated && !string.IsNullOrEmpty(b.Effect)) Singleton<Effects>.Instance.EmitGrenade(b.Effect, at, Vector3.up);
+                Grenade.Explosion(null, ex, at, gw.MainPlayer != null ? gw.MainPlayer.ProfileId : null, gw.SharedBallisticsCalculator, null, Vector3.up * 0.08f);
                 return null;
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test blast: " + e); return "blast failed (log)"; }

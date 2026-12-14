@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.37")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.38")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -48,7 +48,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<bool> RangeLinesDummy;   // 1.2.1
         internal static ConfigEntry<string> RangeLineColours;
         internal static ConfigEntry<float> RangeWallDist;   // 1.2.2
-        internal static ConfigEntry<string> RangeWallBehind;
+        internal static ConfigEntry<string> RangeWallBehind, RangeExplosive;
         internal static ConfigEntry<KeyboardShortcut> RangeWallCloserKey, RangeWallFurtherKey;
         internal static ConfigEntry<float> RangeDummyTurn, ShotSide, ShotAbove, ShotDist;   // 1.2.4
         internal static ConfigEntry<KeyboardShortcut> RangeTurnLeftKey, RangeTurnRightKey;
@@ -221,6 +221,7 @@ namespace Atsuko.BloodFlow
             RangeLinesDummy = Config.Bind(Layout.S(W, "Test range lines dummy"), "Test range lines dummy", true, "1.2.1: a second dummy stands on the right of the range. Every drop thrown from it draws a coloured line along its real flight (from where it left the body to where it landed, the same flight the mod works out), with a small cross where it landed. A key on the screen says which colour is what. The dummy on the left stays plain (only the blood). Off: one dummy in the middle.");
             RangeLineColours = Config.Bind(Layout.S(W, "Test range line colours"), "Test range line colours", "What it leaves", new ConfigDescription("1.2.1: the lines of the lines dummy coloured by what the drop leaves where it lands (spatter, small drop, heavy drop, big splat, spatter with runs, gush) or by where it came from (entry squirt, exit spray, exit burst, under the hit, all-round drops, head blowout, ...). Live.", new AcceptableValueList<string>("What it leaves", "Where it came from")));
 RangeWallDist = Config.Bind(Layout.S(W, "Test range wall behind the dummies (m)"), "Test range wall behind the dummies (m)", 1.5f, new ConfigDescription("1.2.2: a movable wall this far behind the dummies (to see how the blood behind a hit lands at different distances). 0 = no movable wall: the far wall of the range is 6.6 m behind them. Moving it wipes the blood in the room. Live; also with the wall keys in the range.", new AcceptableValueRange<float>(0f, 6f)));
+            RangeExplosive = Config.Bind(Layout.S(W, "Test range explosive"), "Test range explosive", "", "1.2.38: the item id of the grenade / explosive round the hit designer's Explosion test sets off (picked in the window). Empty = the strongest hand grenade.");
             RangeWallBehind = Config.Bind(Layout.S(W, "Test range wall behind which dummy"), "Test range wall behind which dummy", "Both dummies", new ConfigDescription("1.2.2: the movable wall goes across the whole range, or only behind one dummy (the other then has the far wall 6.6 m behind, to compare both at once). Live.", new AcceptableValueList<string>("Both dummies", "Left dummy only", "Right dummy only")));
             RangeWallCloserKey = Config.Bind(Layout.S(W, "Test range wall closer key"), "Test range wall closer key", new KeyboardShortcut(KeyCode.PageDown), "1.2.2: in the test range, the movable wall 25 cm closer to the dummies (down to none). None = off.");
             RangeWallFurtherKey = Config.Bind(Layout.S(W, "Test range wall further key"), "Test range wall further key", new KeyboardShortcut(KeyCode.PageUp), "1.2.2: in the test range, the movable wall 25 cm further from the dummies (up to 6 m). None = off.");
