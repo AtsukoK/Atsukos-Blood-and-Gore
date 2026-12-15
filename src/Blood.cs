@@ -463,7 +463,7 @@ namespace Atsuko.BloodFlow
                 BodyPaint.Add(new BodyPaint.Stamp { B = body, P = hp, N = hn, Size = 0.045f * punch * Plugin.WoundSize.Value * (Bodies.Wet ? 0.55f : 1f), H = 0.15f, Tex = BodyPaint.Pick(Tex.Entry) }, true);
                 BodyPaint.Add(new BodyPaint.Stamp { B = body, P = hp, N = hn, Size = 0.07f * Mathf.Sqrt(punch) * Plugin.WoundSize.Value, H = 0.12f, Tex = BodyPaint.Pick(Tex.Soak) }, false);
             }
-            try { if (World.Ready) Flesh.Hit(body, pl, h.Bone, hp, hn, strength, h.Part, false, h.Neck); } catch (Exception ex) { Fault("corpse flesh", ex); }
+            try { if (h.Bare && World.Ready) Flesh.Hit(body, pl, h.Bone, hp, hn, strength, h.Part, false, h.Neck); } catch (Exception ex) { Fault("corpse flesh", ex); }   // 1.2.53: not on armour
             // the exit: same odds as a creature hit; only where the round really comes out of this bone's collider
             float pExit = Plugin.ExitAlways.Value ? 1f : Mathf.InverseLerp(0.6f, 1.1f, punch);
             if (h.Part == EBodyPart.Head) pExit = Mathf.Max(pExit, 0.5f);

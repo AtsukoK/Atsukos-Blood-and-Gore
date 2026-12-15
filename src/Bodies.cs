@@ -40,7 +40,7 @@ namespace Atsuko.BloodFlow
         public Vector3 LP, LN, LD;   // hit point, surface normal, shot direction (bone space)
         public float Punch;
         public EBodyPart Part;
-        public bool Neck;
+        public bool Neck, Bare;   // 1.2.53 Bare: no worn armour over the spot (else no flesh wound, as with real shots)
     }
 
     internal sealed class Trickle

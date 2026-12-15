@@ -164,22 +164,26 @@ namespace Atsuko.Gore
                 var parts = corpse.GetComponentsInChildren<BodyPartCollider>(true);
                 if (parts == null || parts.Length == 0) return false;
                 // the collider the round went into: a ray along the shot from 0.5 m before the point; else the nearest surface
-                BodyPartCollider best = null; Vector3 at = hitPoint, n = -dir; float bestD = float.MaxValue;
+                // 1.2.53: armour plates are colliders of their own (ArmorPlateCollider): never the wound's place, but a plate the line
+                // crosses before the body counts for the armour check below
+                BodyPartCollider best = null; Vector3 at = hitPoint, n = -dir; float bestD = float.MaxValue, bestRay = -1f;
+                var plates = new System.Collections.Generic.List<(ArmorPlateCollider P, float Dist)>();
                 foreach (var bp in parts)
                 {
                     var c = bp != null ? (bp.Collider != null ? bp.Collider : bp.GetComponent<Collider>()) : null;
                     if (c == null) continue;
                     if (c.Raycast(new Ray(hitPoint - dir * 0.5f, dir), out var h, 1f))
                     {
+                        if (bp is ArmorPlateCollider apc) { plates.Add((apc, h.distance)); continue; }
                         float d = Mathf.Abs(h.distance - 0.5f);
-                        if (d < bestD) { bestD = d; best = bp; at = h.point; n = h.normal; }
+                        if (d < bestD) { bestD = d; best = bp; at = h.point; n = h.normal; bestRay = h.distance; }
                     }
                 }
                 if (best == null)
                     foreach (var bp in parts)
                     {
                         var c = bp != null ? (bp.Collider != null ? bp.Collider : bp.GetComponent<Collider>()) : null;
-                        if (c == null || (c is MeshCollider mc && !mc.convex)) continue;
+                        if (c == null || bp is ArmorPlateCollider || (c is MeshCollider mc && !mc.convex)) continue;
                         Vector3 cp = c.ClosestPoint(hitPoint);
                         float d = (cp - hitPoint).magnitude;
                         if (d < bestD && d < 0.25f) { bestD = d; best = bp; at = cp; n = (cp - c.bounds.center).sqrMagnitude > 1e-6f ? (cp - c.bounds.center).normalized : -dir; }
@@ -214,17 +218,43 @@ namespace Atsuko.Gore
                 float cal = caliberMm > 0.5f ? Mathf.Clamp(caliberMm / 7.62f, 0.6f, 1.6f) : 1f;
                 float punch = Mathf.Clamp(cal * 1.18f / 0.92f, 0.5f, 2f) * Shots.Power;
                 bool neck = best.BodyPartColliderType == EBodyPartColliderType.NeckFront || best.BodyPartColliderType == EBodyPartColliderType.NeckBack;
+                string armour = Armoured(corpse, best, plates, bestRay);
                 b.Planted.Add(new Atsuko.BloodFlow.PlantedHit
                 {
                     Bone = bone, LP = bone.InverseTransformPoint(at), LN = bone.InverseTransformDirection(n), LD = bone.InverseTransformDirection(dir),
-                    Punch = punch, Part = best.BodyPartType, Neck = neck,
+                    Punch = punch, Part = best.BodyPartType, Neck = neck, Bare = armour == null,
                 });
-                if (corpseLogs++ < 6) Plugin.Detail($"[BloodFlow] corpse wound kept (other mod): {best.BodyPartType} {bone.name}, {caliberMm:0.##} mm, punch {punch:0.00}, {(owner != null ? "player body" : "own body")}");
+                if (corpseLogs++ < 6) Plugin.Detail($"[BloodFlow] corpse wound kept (other mod): {best.BodyPartType} {bone.name}, {caliberMm:0.##} mm, punch {punch:0.00}, {(armour != null ? "under " + armour : "bare")}, {(owner != null ? "player body" : "own body")}");
                 return true;
             }
             catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] corpse wound (other mod): " + e.Message); return false; }
         }
         static int corpseLogs;
+
+        // 1.2.53: the game's own armour rule for the corpse's worn gear (ArmorComponent.ShotMatches): soft armour / helmets by the hit
+        // collider's type, plates when the shot line crosses one of its plate colliders before the body. Destroyed armour does not
+        // count. The name of the covering item, or null = bare (gets a flesh wound, as a real shot on skin does).
+        static string Armoured(EFT.Interactive.Corpse corpse, BodyPartCollider hit, System.Collections.Generic.List<(ArmorPlateCollider P, float Dist)> plates, float bodyRay)
+        {
+            try
+            {
+                var gear = corpse.Item;
+                if (gear == null) return null;
+                var all = new System.Collections.Generic.List<EFT.InventoryLogic.Item>(64);
+                EFT.InventoryLogic.Item.TraverseTree(gear, all, (x, c) => true);   // every worn item, plates inside vests too
+                foreach (var it in all)
+                {
+                    var a = it?.GetItemComponent<EFT.InventoryLogic.ArmorComponent>();
+                    if (a == null || a.IsDestroyed) continue;
+                    if (a.ShotMatches(hit.BodyPartColliderType, 0)) return a.Item?.ShortName ?? "armour";
+                    foreach (var pl in plates)
+                        if ((bodyRay < 0f || pl.Dist <= bodyRay + 0.02f) && a.ShotMatches(pl.P.BodyPartColliderType, pl.P.ArmorPlateColliderType))
+                            return a.Item?.ShortName ?? "plate";
+                }
+            }
+            catch (Exception e) { if (corpseLogs++ < 6) Plugin.Log.LogWarning("[BloodFlow] corpse armour check: " + e.Message); }
+            return null;
+        }
 
         // 1.1.8: blood thrown from a point (gibs flying off), and a pool under a point
         public static void BloodBurst(Vector3 at, Vector3 dir, float punch)
