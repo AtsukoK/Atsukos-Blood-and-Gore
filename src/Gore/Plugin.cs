@@ -45,7 +45,7 @@ namespace Atsuko.Gore
         internal static ConfigEntry<bool> ReadAhead;   // perf branch
         internal static ConfigEntry<bool> KeepCutData;
         internal static ConfigEntry<float> GearReach;
-        internal static ConfigEntry<bool> FullInsides, FromShots, Dismember, SolidHead, HoleRim, InsidePaint, InsidesWhole, MoreGuts, RibMeat, CleanCuts, HeadFull, SyncGore, HelmetShootOff, SyncRagdolls, SyncDeathFalls, SyncBlood, HalfOn, HalfRagdoll, UpperOn, DeadBlasts, LimbInsides, LimbGashes, BlastOpens, BlastGibs, HeadPop, CutThrough;
+        internal static ConfigEntry<bool> FullInsides, FromShots, Dismember, SolidHead, HoleRim, InsidePaint, InsidesWhole, MoreGuts, RibMeat, CleanCuts, HeadFull, SyncGore, HelmetShootOff, SyncRagdolls, SyncDeathFalls, SyncBlood, HalfOn, HalfRagdoll, UpperOn, WeaponsFall, DeadBlasts, LimbInsides, LimbGashes, BlastOpens, BlastGibs, HeadPop, CutThrough;
         internal static ConfigEntry<int> LimbGashMax, ChestOpenings, LobeMax, HoleExtMax;
         internal static ConfigEntry<bool> WoundLobes;
         internal static ConfigEntry<float> LobeEdge;
@@ -179,6 +179,7 @@ namespace Atsuko.Gore
             SyncGore = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync gore in Fika"), "Sync gore in Fika", true, "1.0.33: in a Fika raid the gore from a player's shot (limbs off, openings, gashes, heads) is decided on the shooter's machine and sent to everyone, so all players see the same. Bots' shots are still decided on each machine. Needs this mod on the host too (a headless host only passes it on). Off: every machine decides by itself.");
             SyncRagdolls = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync ragdolls in Fika"), "Sync ragdolls in Fika", true, "1.2.47 (user: ragdolls desynced after torso splits): in a Fika raid the machine that acts on a dead body (its player's shot push, a mod weapon cut, an explosion) sends the body's pose (Ragdoll sync: poses per second) until it lies still; the other players' bodies follow it. Explosion gore on bodies (openings, limbs off, cut in half) is decided by one player and sent. Needs Sync gore in Fika, and this version on every player.");
             SyncDeathFalls = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync every death fall"), "Sync every death fall", true, "1.2.47: every body's fall after death is also sent (from one player, the first by profile id), so bodies lie in the same place for everyone. Off = only bodies someone shoots, cuts or blasts are synced.");
+            WeaponsFall = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Weapons fall off dead bodies"), "Weapons fall off dead bodies", true, "1.2.59 (user: weapons stuck to the enemies): the game ties a dead body's weapon to it with a strap, so it hangs on the body. On = the strap is cut and the weapon drops to the floor (what Visceral Combat did). Each player's own setting counts.");
             SyncRate = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Ragdoll sync: poses per second"), "Ragdoll sync: poses per second", 20f, new ConfigDescription("1.2.58 (user: synced bodies look jittery): how often the player who owns a falling body sends its pose (1.2.47: 10). More = smoother and closer, a little more network. Only the sender's value counts.", new AcceptableValueRange<float>(5f, 45f)));
             SyncDelay = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Ragdoll sync: smoothing delay (s)"), "Ragdoll sync: smoothing delay (s)", 0.1f, new ConfigDescription("1.2.58: bodies you follow are played this much behind, gliding evenly between the poses that came in, so late or lost packets do not make them stutter. Higher = smoother but later; 0 = chase the newest pose (as 1.2.47). About 1.5-2 x (1 / poses per second) works well.", new AcceptableValueRange<float>(0f, 0.4f)));
             SyncBlood = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Sync mod weapon blood in Fika"), "Sync mod weapon blood in Fika", true, "1.2.47 (user: no blood drops from the other player's hits): hits from mod weapons that make their own shots on one machine only (stakes, blades, beams) send their blood to the other players.");
@@ -296,6 +297,7 @@ namespace Atsuko.Gore
                 else h.Patch(m, postfix: new HarmonyLib.HarmonyMethod(typeof(Plugin), nameof(HitPost)));
                 Atsuko.Gore.Ragdolls.Init(h);
                 try { Atsuko.Gore.Helmets.Patch(h); } catch (System.Exception e) { Log.LogWarning("[Gore] helmets: " + e.Message); }
+                try { Atsuko.Gore.WeaponDrop.Patch(h); } catch (System.Exception e) { Log.LogWarning("[Gore] weapon drop: " + e.Message); }
                 InitFika();
             }
             catch (Exception e) { Log.LogError("[Gore] patch: " + e.Message); }

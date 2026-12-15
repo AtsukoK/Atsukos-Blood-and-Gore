@@ -289,6 +289,29 @@ namespace Atsuko.Gore
     // collider: it stays where it lies as a plain mesh, no physics or collision callbacks any more
     internal sealed class GibSettle : MonoBehaviour
     {
+        static int bodyMask = -1;
+        // what lies under the piece: the world (true), a body part (true, the piece is parented to it so it moves with the body), or nothing
+        bool Grounded()
+        {
+            int mask = Atsuko.BloodFlow.Spray.WorldMask; if (mask == 0) mask = Physics.DefaultRaycastLayers;
+            if (bodyMask < 0) { bodyMask = 0; foreach (var n in new[] { "Player", "HitCollider", "Deadbody" }) { int l = LayerMask.NameToLayer(n); if (l >= 0) bodyMask |= 1 << l; } }
+            var col = GetComponent<Collider>();
+            float down = (col != null ? col.bounds.extents.y : 0.08f) + 0.14f;
+            Vector3 from = transform.position + Vector3.up * 0.02f;
+            Transform onBody = null;
+            foreach (var h in Physics.RaycastAll(from, Vector3.down, down, mask | bodyMask, QueryTriggerInteraction.Ignore))
+            {
+                if (h.collider == null || h.collider == col) continue;
+                if (((1 << h.collider.gameObject.layer) & bodyMask) != 0 || h.collider.attachedRigidbody != null)
+                {
+                    if (h.collider.GetComponent<GibSettle>() == null && h.collider.GetComponentInParent<EFT.Player>() != null) onBody = h.collider.transform;
+                    continue;
+                }
+                return true;   // the world
+            }
+            if (onBody != null) { transform.SetParent(onBody, true); return true; }
+            return false;
+        }
         float born, still, next;
         void Awake() { born = Time.time; next = born + 2f; }
         void Update()
@@ -299,8 +322,17 @@ namespace Atsuko.Gore
             var rb = GetComponent<Rigidbody>();
             if (rb == null) { Destroy(this); return; }
             if (rb.IsSleeping() || rb.velocity.sqrMagnitude < 0.0025f) still += 0.5f; else still = 0f;
+            // 1.2.59 (user: head chunks frozen in the air for the other players): a piece can come to rest on a synced body, whose parts are
+            // moved by hand (kinematic) on the machines that follow it; moving them does not wake what lies on them, so the piece stayed
+            // asleep in the air after the body moved on, then lost its physics here. It now only settles with ground under it; otherwise it
+            // is woken to fall, and one still floating after 15 s is removed.
             if (still >= 1f || now - born > 15f)
             {
+                if (!Grounded())
+                {
+                    if (now - born > 15f) { Destroy(gameObject); return; }
+                    rb.WakeUp(); still = 0f; return;
+                }
                 Destroy(rb);
                 var col = GetComponent<Collider>(); if (col != null) Destroy(col);
                 var gb = GetComponent<GibBlood>(); if (gb != null) Destroy(gb);

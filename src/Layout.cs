@@ -52,7 +52,7 @@ namespace Atsuko.BloodFlow
             Put("11. Game and HollywoodFX blood", "Replace the game blood", "Darken the game blood", "Game wall blood behind every hit",
                 "HollywoodFX pictures for stains and spatter", "Turn off HollywoodFX stains and splatter");
             Put("12. Gore: general", "Round power", "Wound mode", "Cutting ease (cut mode)", "Cut size", "Gore from shots on the dead", "Clean cut edges",
-                "Cut edge wobble", "Sync gore in Fika", "Sync ragdolls in Fika", "Sync every death fall", "Ragdoll sync: poses per second", "Ragdoll sync: smoothing delay (s)", "Sync mod weapon blood in Fika", "Helmets can be shot off", "Helmet shot off chance", "Flesh light buffer", "Holes per body",
+                "Cut edge wobble", "Sync gore in Fika", "Sync ragdolls in Fika", "Sync every death fall", "Ragdoll sync: poses per second", "Ragdoll sync: smoothing delay (s)", "Weapons fall off dead bodies", "Sync mod weapon blood in Fika", "Helmets can be shot off", "Helmet shot off chance", "Flesh light buffer", "Holes per body",
                 "Shot hole size (m)");
             byOldAndKey["Gore 3. Shots\nWeakest round counts as"] = "12. Gore: general";
             Put("13. Gore: chest and belly", "Chest / belly opens from (strength)", "Chest / belly opening size (m)",
