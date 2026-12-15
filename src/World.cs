@@ -85,10 +85,12 @@ namespace Atsuko.BloodFlow
         // 1.1.25 test room: every decal mesh the game draws (ours + its own), for a camera the game does not draw decals into
         internal static IEnumerable<KeyValuePair<Material, DeferredDecalRenderer.ManagedMesh>> AllMeshes() => meshes ?? (IEnumerable<KeyValuePair<Material, DeferredDecalRenderer.ManagedMesh>>)new Dictionary<Material, DeferredDecalRenderer.ManagedMesh>();
         // 1.1.25 test room: every decal of ours inside the box drawn as nothing and its slot given back (the room's Clear)
-        internal static int ClearIn(Bounds b)
+        internal static int ClearIn(Bounds b, bool worldOnly = false)
         {
             int n = 0;
             foreach (var k in all)
+            {
+                if (worldOnly && (k == Wounds || k == Flesh || k == CutEdges)) continue;   // 1.2.58: these follow bodies
                 for (int c = 0; c < k.Meshes.Length; c++)
                 {
                     var m = k.Meshes[c];
@@ -107,6 +109,7 @@ namespace Atsuko.BloodFlow
                     }
                     if (any) { k.ChunkDirty[c] = true; k.Dirty = true; k.NextUpload = 0f; }
                 }
+            }
             return n;
         }
 

@@ -92,6 +92,22 @@ namespace Atsuko.Gore
             return n;
         }
 
+        // 1.2.58 (user: Body Cleanup should take all the blood too): every blood decal of ours in the world (stains, splats, pools,
+        // runs, drips, slashes) drawn as nothing and its slot given back, plus everything still under way: drops in the air, mist,
+        // arterial jets, gushes, pours, neck soaks, ceiling drips. Wounds painted on living bodies stay. Returns how many decals
+        // went. Called by name from Atsuko's Body Cleanup (0.2.0+), on every machine of a Fika raid.
+        public static int ClearBlood()
+        {
+            int n = 0;
+            try { n += Atsuko.BloodFlow.World.ClearIn(new Bounds(Vector3.zero, Vector3.one * 100000f), worldOnly: true); }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] clear blood: world " + e.Message); }
+            try { Atsuko.BloodFlow.Spray.Reset(); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] clear blood: spray " + e.Message); }
+            try { Atsuko.BloodFlow.Artery.Reset(); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] clear blood: jets " + e.Message); }
+            try { Atsuko.BloodFlow.NeckSoak.Clear(); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] clear blood: neck soak " + e.Message); }
+            Plugin.Log.LogInfo($"[Gore] cleared {n} blood decals + blood in the air (asked by another mod)");
+            return n;
+        }
+
         public static int ClearPieces()
         {
             int n = 0;

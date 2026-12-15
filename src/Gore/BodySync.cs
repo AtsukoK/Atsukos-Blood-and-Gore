@@ -26,7 +26,12 @@ namespace Atsuko.Gore
             public Transform[] T; public Rigidbody[] R;
             public Vector3[] TP; public Quaternion[] TQ; public bool HasTarget, SnapNext;
             public float[] Buf;
+            // 1.2.58 smoothing: poses kept with the sender's clock (unscaled seconds) and played a short delay behind
+            public int[] Order;                       // parts parent-first (a parent set after its child moved the child off its pose)
+            public float[] ST; public Vector3[][] SP; public Quaternion[][] SQ; public bool[] SF; public int SN;
+            public float Off; public bool HasOff;     // receive clock - sender clock (smallest seen = least delay)
         }
+        const int Ring = 10;
 
         static readonly Dictionary<Player, S> states = new Dictionary<Player, S>();
         static readonly List<S> active = new List<S>();
@@ -85,6 +90,12 @@ namespace Atsuko.Gore
             for (int i = 0; i < s.R.Length; i++) s.T[i] = s.R[i].transform;
             s.TP = new Vector3[s.T.Length]; s.TQ = new Quaternion[s.T.Length];
             s.Buf = new float[s.T.Length * 7];
+            // 1.2.58: parent-first order for setting world poses
+            int n = s.T.Length; var depth = new int[n]; s.Order = new int[n];
+            for (int i = 0; i < n; i++) { s.Order[i] = i; int d = 0; for (var t = s.T[i]; t != null && d < 64; t = t.parent) d++; depth[i] = d; }
+            Array.Sort(depth, s.Order);
+            s.ST = new float[Ring]; s.SF = new bool[Ring]; s.SP = new Vector3[Ring][]; s.SQ = new Quaternion[Ring][]; s.SN = 0;
+            for (int r = 0; r < Ring; r++) { s.SP[r] = new Vector3[n]; s.SQ[r] = new Quaternion[n]; }
             return true;
         }
 
@@ -180,18 +191,37 @@ namespace Atsuko.Gore
             // a lower claim, or the same claim from a higher id while another owner holds it: older news
             if (claim < s.Claim) return;
             if (claim == s.Claim && s.Owner != null && s.Owner != sender && string.CompareOrdinal(sender, s.Owner) > 0) return;
+            // 1.2.58: moving poses come unreliable + sequenced, the final one reliable: a moving pose of the same claim after the final is old
+            if (!settled && s.Settled && !s.Mine && claim == s.Claim && s.Owner == sender) return;
             if (s.Mine && s.Owner != sender && Claims <= 60) Plugin.Detail($"[Gore] ragdoll sync: {p.Profile?.Nickname} taken over by {sender} (claim {claim})");
+            bool fresh = claim != s.Claim || s.Owner != sender || !s.Following;
             s.Claim = claim; s.Owner = sender; s.Mine = false; s.Settled = settled; s.LastGot = Time.time;
             StartFollow(s);
             if (!Parts(s)) { s.HasTarget = false; return; }   // ragdoll not made here yet: the next pose tries again
             int n = data != null ? data.Length / 7 : 0;
             if (n != s.T.Length) { if (Mismatch++ < 10) Plugin.Log.LogWarning($"[Gore] ragdoll sync: {p.Profile?.Nickname} has {s.T.Length} parts here, {n} there: not followed"); return; }
+            float now = Time.realtimeSinceStartup;
+            bool stamped = data.Length == n * 7 + 1;            // 1.2.58+: the sender's clock is the last number
+            float sendT = stamped ? data[data.Length - 1] : now;
+            if (fresh || !stamped) { s.SN = 0; s.HasOff = false; }
+            float o = now - sendT;
+            if (!s.HasOff || o < s.Off) { s.Off = o; s.HasOff = true; } else s.Off += (o - s.Off) * 0.02f;   // follows a slowly growing lag
+            if (s.SN > 0 && sendT <= s.ST[s.SN - 1]) return;   // out of order
+            if (s.SN == Ring)
+            {   // drop the oldest, reuse its arrays
+                var p0 = s.SP[0]; var q0 = s.SQ[0];
+                for (int r = 1; r < Ring; r++) { s.ST[r - 1] = s.ST[r]; s.SF[r - 1] = s.SF[r]; s.SP[r - 1] = s.SP[r]; s.SQ[r - 1] = s.SQ[r]; }
+                s.SP[Ring - 1] = p0; s.SQ[Ring - 1] = q0; s.SN = Ring - 1;
+            }
+            int w = s.SN++;
+            s.ST[w] = sendT; s.SF[w] = settled;
             for (int i = 0, k = 0; i < n; i++, k += 7)
             {
-                s.TP[i] = new Vector3(data[k], data[k + 1], data[k + 2]);
-                s.TQ[i] = new Quaternion(data[k + 3], data[k + 4], data[k + 5], data[k + 6]);
+                s.SP[w][i] = s.TP[i] = new Vector3(data[k], data[k + 1], data[k + 2]);
+                s.SQ[w][i] = s.TQ[i] = new Quaternion(data[k + 3], data[k + 4], data[k + 5], data[k + 6]);
             }
-            if (!s.HasTarget || settled) s.SnapNext = !s.HasTarget || settled;
+            if (!s.HasTarget) s.SnapNext = true;               // the first pose: jump there
+            if (settled && s.SN < 2) s.SnapNext = true;        // a final pose with nothing to glide from (or an old sender's, as 1.2.47)
             s.HasTarget = true;
         }
 
@@ -199,7 +229,8 @@ namespace Atsuko.Gore
         {
             if (!Parts(s)) return;
             int n = s.T.Length;
-            if (s.Buf == null || s.Buf.Length != n * 7) s.Buf = new float[n * 7];
+            if (s.Buf == null || s.Buf.Length != n * 7 + 1) s.Buf = new float[n * 7 + 1];
+            s.Buf[n * 7] = Time.realtimeSinceStartup;   // 1.2.58: the send time, for the receiver's even playback
             for (int i = 0, k = 0; i < n; i++, k += 7)
             {
                 var t = s.T[i]; Vector3 pos = t.position; Quaternion q = t.rotation;
@@ -228,7 +259,7 @@ namespace Atsuko.Gore
                     {
                         if (s.Settled) { active.RemoveAt(i); continue; }
                         if (now < s.NextSend) continue;
-                        s.NextSend = now + 0.1f;
+                        s.NextSend = now + 1f / Mathf.Clamp(Plugin.SyncRate != null ? Plugin.SyncRate.Value : 10f, 5f, 45f);
                         if (!Parts(s)) { if (now - s.ClaimedAt > 4f) { s.Settled = true; active.RemoveAt(i); } continue; }   // no ragdoll here
                         bool moving = false; int loose = 0;
                         foreach (var rb in s.R) if (rb != null && !rb.isKinematic) { loose++; if (rb.velocity.sqrMagnitude > 0.04f) moving = true; }
@@ -243,18 +274,7 @@ namespace Atsuko.Gore
                     {
                         if (!s.HasTarget || !Parts(s)) { if (now - s.LastGot > 30f) { StopFollow(s); active.RemoveAt(i); } continue; }
                         if (Shots.Living(s.P)) { if (now - s.LastGot > 30f) { s.Following = false; active.RemoveAt(i); } continue; }   // the death is not here yet: its animated body is left alone
-                        float kk = s.SnapNext ? 1f : k;
-                        for (int j = 0; j < s.T.Length; j++)
-                        {
-                            var rb = s.R[j];
-                            if (rb != null && !rb.isKinematic) rb.isKinematic = true;
-                            var t = s.T[j];
-                            t.SetPositionAndRotation(Vector3.Lerp(t.position, s.TP[j], kk), Quaternion.Slerp(t.rotation, s.TQ[j], kk));
-                        }
-                        s.SnapNext = false;
-                        // a final pose was snapped to: the body stays kinematic where it lies; it is dropped from the frame loop
-                        // (still "following" for the push rules until someone claims it)
-                        if (s.Settled) active.RemoveAt(i);
+                        if (Follow(s, k)) active.RemoveAt(i);
                     }
                     else active.RemoveAt(i);
                 }
@@ -266,6 +286,57 @@ namespace Atsuko.Gore
                 foreach (var kv in states) if (kv.Key == null) dropList.Add(kv.Key);
                 foreach (var p in dropList) states.Remove(p);
             }
+        }
+
+        // 1.2.58: one frame of a followed body. Played 'Ragdoll sync: smoothing delay' behind the sender, evenly between the two poses
+        // round that moment; past the newest pose it eases towards it. Parts are set parent-first. True = the final pose is reached.
+        static bool Follow(S s, float k)
+        {
+            float delay = Plugin.SyncDelay != null ? Plugin.SyncDelay.Value : 0f;
+            int n = s.T.Length;
+            for (int j = 0; j < n; j++) { var rb = s.R[j]; if (rb != null && !rb.isKinematic) rb.isKinematic = true; }
+            if (s.SnapNext || delay <= 0f || s.SN < 2)
+            {
+                float kk = s.SnapNext ? 1f : k;
+                foreach (int j in s.Order)
+                {
+                    var t = s.T[j];
+                    t.SetPositionAndRotation(Vector3.Lerp(t.position, s.TP[j], kk), Quaternion.Slerp(t.rotation, s.TQ[j], kk));
+                }
+                bool snapped = s.SnapNext; s.SnapNext = false;
+                // a final pose reached: the body stays kinematic where it lies; it leaves the frame loop
+                // (still "following" for the push rules until someone claims it)
+                return s.Settled && (snapped || delay <= 0f || s.SN < 2);
+            }
+            float at = Time.realtimeSinceStartup - s.Off - delay;   // the sender's clock, a little back
+            int last = s.SN - 1;
+            if (at >= s.ST[last])
+            {   // past the newest pose (late packet, or the end): ease to it
+                bool end = s.SF[last];
+                float kk = end ? Mathf.Max(k, 0.25f) : k;
+                float err = 0f;
+                foreach (int j in s.Order)
+                {
+                    var t = s.T[j];
+                    var tp = s.SP[last][j];
+                    err = Mathf.Max(err, (t.position - tp).sqrMagnitude);
+                    t.SetPositionAndRotation(Vector3.Lerp(t.position, tp, kk), Quaternion.Slerp(t.rotation, s.SQ[last][j], kk));
+                }
+                if (end && err < 1e-6f) { foreach (int j in s.Order) s.T[j].SetPositionAndRotation(s.SP[last][j], s.SQ[last][j]); return true; }
+                return false;
+            }
+            int a = 0;
+            while (a < last - 1 && s.ST[a + 1] <= at) a++;
+            float span = s.ST[a + 1] - s.ST[a];
+            float u = span > 1e-4f ? Mathf.Clamp01((at - s.ST[a]) / span) : 1f;
+            if (at < s.ST[0]) u = 0f;
+            var PA = s.SP[a]; var PB = s.SP[a + 1]; var QA = s.SQ[a]; var QB = s.SQ[a + 1];
+            foreach (int j in s.Order) s.T[j].SetPositionAndRotation(Vector3.Lerp(PA[j], PB[j], u), Quaternion.Slerp(QA[j], QB[j], u));
+            if (a > 0)
+            {   // poses before 'a' are not needed any more
+                for (int r = 0; r < a; r++) { var p0 = s.SP[0]; var q0 = s.SQ[0]; for (int x = 1; x < s.SN; x++) { s.ST[x - 1] = s.ST[x]; s.SF[x - 1] = s.SF[x]; s.SP[x - 1] = s.SP[x]; s.SQ[x - 1] = s.SQ[x]; } s.SP[s.SN - 1] = p0; s.SQ[s.SN - 1] = q0; s.SN--; }
+            }
+            return false;
         }
 
         internal static void Clear() { states.Clear(); active.Clear(); leadId = null; }

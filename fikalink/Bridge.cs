@@ -155,7 +155,7 @@ namespace Atsuko.BloodAndGore.FikaLink
         {
             var m = Manager; if (m == null) return;
             var p = PosePacket.From(a);
-            m.SendData(ref p, DeliveryMethod.ReliableOrdered);
+            m.SendData(ref p, PoseWay(p));   // 1.2.58: moving poses unreliable + sequenced (a lost one no longer holds back the next)
             PosesSent++;
         }
         public static void SendOp(object[] a)
@@ -165,7 +165,8 @@ namespace Atsuko.BloodAndGore.FikaLink
             m.SendData(ref p, DeliveryMethod.ReliableOrdered);
             OpsSent++;
         }
-        static void OnHostPose(PosePacket p) { TakePose(p); var m = Manager; if (m != null) { m.SendData(ref p, DeliveryMethod.ReliableOrdered); Relayed++; } }
+        static DeliveryMethod PoseWay(PosePacket p) => p.Settled ? DeliveryMethod.ReliableOrdered : DeliveryMethod.Sequenced;
+        static void OnHostPose(PosePacket p) { TakePose(p); var m = Manager; if (m != null) { m.SendData(ref p, PoseWay(p)); Relayed++; } }
         static void OnClientPose(PosePacket p) => TakePose(p);
         static void TakePose(PosePacket p)
         {
