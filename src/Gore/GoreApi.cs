@@ -168,13 +168,115 @@ namespace Atsuko.Gore
             {
                 var a = FindAmmo(ammo);
                 if (a == null) { if (corpseLogs++ < 6) Plugin.Log.LogWarning($"[BloodFlow] corpse wound (other mod): ammo '{ammo}' not found"); return false; }
-                float v = a.InitialSpeed * 0.9f;   // a little slower than at the muzzle: the range is not known
-                float e = 0.5f * a.BulletMassGram * 0.001f * v * v;
-                float width = a.BulletDiameterMilimeters > 0.5f ? Mathf.Clamp(a.BulletDiameterMilimeters / 7.62f, 0.6f, 1.6f) : 1f;
-                float raw = Shots.Raw(e, width * (0.7f + 0.6f * Mathf.InverseLerp(150f, 900f, v)));
-                return PlantHit(corpse, hitPoint, direction, raw, Atsuko.BloodFlow.CalMods.KeyOf(a), $"{a.ShortName ?? a.Name} {e:0} J");
+                float raw = AmmoPunch(a, out string what);
+                return PlantHit(corpse, hitPoint, direction, raw, Atsuko.BloodFlow.CalMods.KeyOf(a), what);
             }
             catch (Exception ex) { Plugin.Log.LogWarning("[BloodFlow] corpse wound (other mod, ammo): " + ex.Message); return false; }
+        }
+
+        static float AmmoPunch(EFT.InventoryLogic.AmmoTemplate a, out string what)
+        {
+            float v = a.InitialSpeed * 0.9f;   // a little slower than at the muzzle: the range is not known
+            float e = 0.5f * a.BulletMassGram * 0.001f * v * v;
+            float width = a.BulletDiameterMilimeters > 0.5f ? Mathf.Clamp(a.BulletDiameterMilimeters / 7.62f, 0.6f, 1.6f) : 1f;
+            what = $"{a.ShortName ?? a.Name} {e:0} J";
+            return Shots.Raw(e, width * (0.7f + 0.6f * Mathf.InverseLerp(150f, 900f, v)));
+        }
+
+        // 1.2.55 (for the same author: "variations"): a whole made-up death on a laid-down corpse in one call. style = "head" (one shot
+        // to the head), "chest" (one or two to the chest / belly), "burst" (3-6 rounds over the torso, now and then an arm or the head),
+        // "shotgun" (one buckshot shell up close), "sniper" (one heavy round, chest or head), "execution" (a pistol to the head from
+        // above, close); null, "" or "any" = one of them by chance (bursts and chest shots most often). The round comes from a common
+        // calibre for the style, the shooter from a random side (mostly in front). seed 0 = new every call; the same seed and corpse
+        // pose give the same death. Returns how many hits were kept (0 = none: no body found, Blood & Gore off, or headless).
+        public static int WoundCorpseRandom(EFT.Interactive.Corpse corpse, string style, int seed)
+        {
+            try
+            {
+                if (corpse == null || GoreSync.Headless || !Atsuko.BloodFlow.Plugin.Enabled.Value) return 0;
+                var rnd = new System.Random(seed != 0 ? seed : Environment.TickCount ^ corpse.GetInstanceID() ^ (int)(Time.realtimeSinceStartup * 1000f));
+                float R(float a, float b) => a + (float)rnd.NextDouble() * (b - a);
+                T Pick<T>(params T[] xs) => xs[rnd.Next(xs.Length)];
+
+                string s = string.IsNullOrEmpty(style) ? "any" : style.Trim().ToLowerInvariant();
+                if (s == "any")
+                {
+                    double w = rnd.NextDouble();
+                    s = w < 0.32 ? "burst" : w < 0.55 ? "chest" : w < 0.72 ? "head" : w < 0.84 ? "shotgun" : w < 0.94 ? "sniper" : "execution";
+                }
+
+                // the body's own parts (not plates), by kind
+                var head = new System.Collections.Generic.List<Collider>(); var torso = new System.Collections.Generic.List<Collider>(); var arms = new System.Collections.Generic.List<Collider>();
+                foreach (var bp in corpse.GetComponentsInChildren<BodyPartCollider>(true))
+                {
+                    if (bp == null || bp is ArmorPlateCollider) continue;
+                    var c = bp.Collider != null ? bp.Collider : bp.GetComponent<Collider>(); if (c == null) continue;
+                    bool neck = bp.BodyPartColliderType == EBodyPartColliderType.NeckFront || bp.BodyPartColliderType == EBodyPartColliderType.NeckBack;
+                    if (bp.BodyPartType == EBodyPart.Head && !neck) head.Add(c);
+                    else if (bp.BodyPartType == EBodyPart.Chest || bp.BodyPartType == EBodyPart.Stomach) torso.Add(c);
+                    else if (bp.BodyPartType == EBodyPart.LeftArm || bp.BodyPartType == EBodyPart.RightArm) arms.Add(c);
+                }
+                if (torso.Count == 0 && head.Count == 0) return 0;
+                if (torso.Count == 0) torso = head; if (head.Count == 0) head = torso; if (arms.Count == 0) arms = torso;
+
+                // where the shooter stood: a side round the body (mostly in front of the torso), at a distance and eye height for the style
+                Vector3 mid = Vector3.zero; foreach (var c in torso) mid += c.bounds.center; mid /= torso.Count;
+                Vector3 front = corpse.transform.forward; front.y = 0f; if (front.sqrMagnitude < 0.01f) front = Vector3.forward; front.Normalize();
+                float yaw = rnd.NextDouble() < 0.7 ? R(-60f, 60f) : R(60f, 300f);
+                float dist = s == "sniper" ? R(60f, 200f) : s == "shotgun" || s == "execution" ? R(1.5f, 6f) : R(8f, 40f);
+                Vector3 shooter = mid + Quaternion.AngleAxis(yaw, Vector3.up) * front * dist + Vector3.up * (s == "execution" ? R(1.2f, 1.6f) : R(0.3f, 1.4f));
+
+                string[] cals = s == "sniper" ? new[] { "Caliber86x70", "Caliber762x54R", "Caliber762x51" }
+                    : s == "shotgun" ? new[] { "Caliber12g" }
+                    : s == "execution" ? new[] { "Caliber9x19PARA", "Caliber9x18PM", "Caliber1143x23ACP", "Caliber762x25TT" }
+                    : new[] { "Caliber545x39", "Caliber556x45NATO", "Caliber762x39", "Caliber545x39", "Caliber762x39", "Caliber9x19PARA", "Caliber762x51" };
+                string calName = Pick(cals);
+                var ammo = FindAmmo(calName);
+                float raw = ammo != null ? AmmoPunch(ammo, out string what) : WidthPunch(7.62f);
+                string ck = ammo != null ? Atsuko.BloodFlow.CalMods.KeyOf(ammo) : null;
+                bool pellets = ammo != null && ammo.ProjectileCount > 1;
+
+                int kept = 0;
+                // one round at a random spot inside the part (not the very edge), the aim wobbling a little between rounds
+                void Shoot(Collider c, float spread)
+                {
+                    var bb = c.bounds;
+                    Vector3 at = bb.center + Vector3.Scale(bb.extents, new Vector3(R(-0.45f, 0.45f), R(-0.45f, 0.45f), R(-0.45f, 0.45f)));
+                    Vector3 dir = (at - shooter).normalized;
+                    dir = Quaternion.Euler(R(-spread, spread), R(-spread, spread), 0f) * dir;
+                    if (PlantHit(corpse, at, dir, raw, ck, $"random {s}, {calName}")) kept++;
+                }
+                switch (s)
+                {
+                    case "head": Shoot(Pick(head.ToArray()), 1f); break;
+                    case "execution": Shoot(Pick(head.ToArray()), 0.5f); if (rnd.NextDouble() < 0.3) Shoot(Pick(head.ToArray()), 1f); break;
+                    case "sniper": Shoot(rnd.NextDouble() < 0.35 ? Pick(head.ToArray()) : Pick(torso.ToArray()), 0.5f); break;
+                    case "chest": { int n = rnd.NextDouble() < 0.5 ? 1 : 2; for (int i = 0; i < n; i++) Shoot(Pick(torso.ToArray()), 1.5f); break; }
+                    case "shotgun":
+                    {
+                        // the pellets of one shell, a tight group round one aim point (head or upper chest)
+                        var aim = rnd.NextDouble() < 0.3 ? Pick(head.ToArray()) : Pick(torso.ToArray());
+                        int n = pellets ? Mathf.Clamp(ammo.ProjectileCount, 2, 9) : 8;
+                        if (!pellets) raw = WidthPunch(8.5f);
+                        float group = Mathf.Lerp(1.5f, 4f, Mathf.InverseLerp(1.5f, 6f, dist));   // degrees: wider further away
+                        for (int i = 0; i < n; i++) Shoot(aim, group);
+                        break;
+                    }
+                    default:   // burst
+                    {
+                        int n = rnd.Next(3, 7);
+                        for (int i = 0; i < n; i++)
+                        {
+                            double w = rnd.NextDouble();
+                            Shoot(w < 0.75 ? Pick(torso.ToArray()) : w < 0.92 ? Pick(arms.ToArray()) : Pick(head.ToArray()), 2.5f);
+                        }
+                        break;
+                    }
+                }
+                if (corpseLogs++ < 12) Plugin.Detail($"[BloodFlow] random corpse death (other mod): {s}, {calName}, {kept} hits kept, shooter {dist:0} m at {yaw:0} deg");
+                return kept;
+            }
+            catch (Exception ex) { Plugin.Log.LogWarning("[BloodFlow] random corpse death (other mod): " + ex.Message); return 0; }
         }
 
         static EFT.InventoryLogic.AmmoTemplate FindAmmo(string ammo)
