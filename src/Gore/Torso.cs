@@ -92,6 +92,7 @@ namespace Atsuko.Gore
                         }
                 }
             }
+            Wobble.Watch(b, spine2);   // 1.2.48
             o.Start = o.Ribs.Count + o.Organs.Count;
             foreach (var t in o.Ribs) { var rr = t != null ? t.GetComponent<Renderer>() : null; if (rr != null) o.Cuttable.Add(rr); }
             foreach (var t in o.Organs) { var rr = t != null ? t.GetComponent<Renderer>() : null; if (rr != null) o.Cuttable.Add(rr); }
@@ -196,6 +197,7 @@ namespace Atsuko.Gore
             if (bowls > 0) Plugin.Detail($"[Gore] opening took {bowls} plain hole bowl(s) away");
             Blood.ClearFlesh(p, hitBone, at, r * 1.15f, Vector3.Dot(dir, outN) < 0f ? dir : -outN);   // 1.0.8: Blood Flow's painted wound no longer covers the real ribs / organs
             Blood.CutEdge(p, hitBone, skin, outN, r, size > 1.05f ? 1.3f : 1f);   // 1.0.27: painted torn edge, soaked cloth, blood runs
+            Wobble.Hit(b, dir, power, true);   // 1.2.48
             double tAll = sw.Elapsed.TotalMilliseconds;
             if (tAll >= 8.0 && slowLogs++ < 60) Plugin.Detail($"[Gore] opening timing on {p.Profile?.Nickname}: {tAll:0.0} ms = insides built {tBuild:0.0}, skin / gear cut {tHole:0.0}, insides cut {tCuts:0.0}, rest {tAll - tBuild - tHole - tCuts:0.0}");
             Plugin.Detail($"[Gore] torso opened on {p.Profile?.Nickname} at {hitBone.name}: hole r {r:0.000}, ribs {o.Ribs.Count}, organs {o.Organs.Count}, pits {o.Pits.Count} (grows to {o.Pits[o.Pits.Count - 1].Max:0.00} m), meat {chunks}, axes {(Rig.Known ? "learned" : "guessed")}");

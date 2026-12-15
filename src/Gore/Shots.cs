@@ -500,6 +500,7 @@ namespace Atsuko.Gore
             float cutEase = Mathf.Max(0.1f, Plugin.CutEase.Value);   // 1.0.9 "Cutting ease": fewer hits, less strength needed
             bool torsoPart = d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach;
             // 1.0.9: a hit into an opened chest / belly always carves it (deeper and wider, as the head bowl) - no waiting for more hits
+            if (torsoPart && b.Torso != null) Wobble.Hit(b, dir, d.Strength);   // 1.2.48
             if (torsoPart && b.Torso != null && Torso.NearPit(b, at, 0.06f))
             {
                 if (Torso.Carve(d.P, b, d.Bone, at, dir, Mathf.Max(d.Strength, 0.8f))) { made++; return; }

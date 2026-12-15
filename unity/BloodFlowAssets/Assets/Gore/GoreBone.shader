@@ -30,12 +30,20 @@ Shader "Atsuko/Gore/Bone"
         Tags { "LightMode" = "Deferred" }
         Cull Off
         CGPROGRAM
-        #pragma vertex gvert
+        #pragma vertex gvertw
         #pragma fragment frag
         #pragma target 4.0
         #pragma multi_compile_prepassfinal
         #include "GoreDeferred.cginc"
         #include "GoreCut.cginc"
+
+        #include "GoreWobble.cginc"
+        gv2f gvertw(appdata_full v)
+        {
+            gv2f o = gvert(v);
+            if (_WobP.w > 0.5) { goreWobble(v.vertex.xyz, o.wp, o.wn); o.pos = mul(UNITY_MATRIX_VP, float4(o.wp, 1)); }
+            return o;
+        }
 
         sampler2D _MainTex, _BumpMap, _RoughMap;
         float _Part, _Blood, _Seed, _Scale, _Bump;
@@ -138,8 +146,15 @@ Shader "Atsuko/Gore/Bone"
             #pragma multi_compile_shadowcaster
             #include "UnityCG.cginc"
             #include "GoreCut.cginc"
+            #include "GoreWobble.cginc"
             struct s2f { V2F_SHADOW_CASTER; float3 lp : TEXCOORD1; };
-            s2f sv(appdata_base v) { s2f o; TRANSFER_SHADOW_CASTER_NORMALOFFSET(o) o.lp = v.vertex.xyz; return o; }
+            s2f sv(appdata_base v)
+            {
+                s2f o; o.lp = v.vertex.xyz;
+                if (_WobP.w > 0.5) { float3 wp = mul(unity_ObjectToWorld, v.vertex).xyz, wn = UnityObjectToWorldNormal(v.normal); goreWobble(v.vertex.xyz, wp, wn); v.vertex = mul(unity_WorldToObject, float4(wp, 1)); }
+                TRANSFER_SHADOW_CASTER_NORMALOFFSET(o)
+                return o;
+            }
             float4 sf(s2f i) : SV_Target
             {
                 goreCuts(i.lp, 0);

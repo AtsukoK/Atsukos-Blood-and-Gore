@@ -143,6 +143,10 @@ namespace Atsuko.Gore
             }
         }
 
+        // 1.2.48: guts, meat and brain (not bone) wobble
+        static bool Soft(Material m) => m != null && (Is(gutsM, m) || Is(meatM, m) || Is(brainM, m));
+        static bool Is(Material[] l, Material m) { if (l != null) foreach (var x in l) if (x == m) return true; return false; }
+
         // a piece flies off: out of its parent, a box round its mesh, thrown with v (m/s) and a spin
         internal static void Throw(Transform piece, Vector3 v, float mass = 0.05f)
         {
@@ -165,6 +169,9 @@ namespace Atsuko.Gore
             if (size < 0.08f) foreach (var rr in g.GetComponentsInChildren<Renderer>()) rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var gb = g.AddComponent<GibBlood>();
             gb.Size = Mathf.Clamp(size * 0.6f, 0.01f, 0.08f);
+            // 1.2.48: soft pieces wobble as they fly off and when they land
+            var mr = g.GetComponent<MeshRenderer>();
+            if (mr != null && Soft(mr.sharedMaterial)) { gb.Soft = mr; gb.Span = size; Wobble.Piece(mr, v, size); }
             g.AddComponent<GibSettle>();
             Keep(g);
         }
@@ -244,11 +251,12 @@ namespace Atsuko.Gore
     // on a thrown gib: a wet mark where it lands (and the first few bounces), a smear while it slides; wet for a few seconds only
     internal sealed class GibBlood : MonoBehaviour
     {
-        public float Size = 0.03f;
+        public float Size = 0.03f, Span; public Renderer Soft; float nextWobble;   // 1.2.48
         float born, nextMark, nextSmear; int marks; Vector3 lastP; bool sliding;
         void Awake() { born = Time.time; }
         void OnCollisionEnter(Collision c)
         {
+            if (Soft != null && Time.time >= nextWobble && c.relativeVelocity.sqrMagnitude > 0.5f) { nextWobble = Time.time + 0.25f; Wobble.Piece(Soft, c.relativeVelocity, Span); }
             if (marks >= 4 || Time.time < nextMark || Time.time - born > 8f) return;
             if (c.gameObject.GetComponent<GibBlood>() != null) return;
             float sp = c.relativeVelocity.magnitude;

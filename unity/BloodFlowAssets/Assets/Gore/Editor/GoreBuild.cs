@@ -198,6 +198,51 @@ public static class GoreBuild
     }
 
     // the fractured skull, pieces pushed a little apart, and a few meat chunks lying on the floor
+    // 1.2.48: the guts at rest (rest0 = wobble off, rest1 = kick long faded: must be the same picture) and at 5 moments after a kick
+    // (the mod's default 1.8 cm, and one at the x3 setting) -> Build/gore_wob_*.png; + the shader's compile messages
+    public static void WobblePreview()
+    {
+        PrepareModels();
+        var sh = AssetDatabase.LoadAssetAtPath<Shader>(BoneShader);
+        for (int i = 0; i < 2; i++) ShaderUtil.CompilePass(new Material(sh), i, true);
+        Debug.Log($"[Wobble] shader {(ShaderUtil.ShaderHasError(sh) ? "ERRORS" : "ok")}");
+        foreach (var m in ShaderUtil.GetShaderMessages(sh)) Debug.Log($"[Wobble]   {m.severity} {m.file} line {m.line}: {m.message}");
+        var fm = new Material(Shader.Find("Standard")); fm.color = new Color(0.4f, 0.4f, 0.4f);
+        var floor = GameObject.CreatePrimitive(PrimitiveType.Plane); floor.GetComponent<Renderer>().sharedMaterial = fm;
+        var sun = new GameObject("sun").AddComponent<Light>(); sun.type = LightType.Directional; sun.intensity = 1f; sun.shadows = LightShadows.Soft; sun.transform.rotation = Quaternion.Euler(40, 30, 0);
+        RenderSettings.ambientMode = AmbientMode.Flat; RenderSettings.ambientLight = new Color(0.3f, 0.3f, 0.32f);
+        var gm = new[] { Bone(GutsD, "guts", 0, 0.4f, 4), Bone(GutsD, "guts", 1, 0.4f, 4), Bone(GutsD, "guts", 3, 0.4f, 4) };
+        foreach (var m in gm) m.SetColor("_Tint", new Color(0.85f, 0.7f, 0.68f));
+        var g = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(GutsD + "guts_pieces.fbx"));
+        g.transform.position = new Vector3(0, 0.3f, 0); g.transform.localScale = new Vector3(1.25f, 1f, 1.2f); Paint(g, gm);
+        int verts = 0; foreach (var f in g.GetComponentsInChildren<MeshFilter>()) { verts += f.sharedMesh.vertexCount; }
+        Debug.Log($"[Wobble] gut pieces {g.GetComponentsInChildren<MeshFilter>().Length}, vertices {verts}");
+        var cam = new GameObject("cam").AddComponent<Camera>(); cam.renderingPath = RenderingPath.DeferredShading; cam.allowHDR = true; cam.fieldOfView = 40; cam.nearClipPlane = 0.02f; cam.backgroundColor = Color.black;
+        cam.transform.position = new Vector3(0, 0.35f, -0.85f); cam.transform.LookAt(new Vector3(0, 0.27f, 0));
+        void Shot(string name, float t, float amp, float on)
+        {
+            var b = new MaterialPropertyBlock();
+            b.SetVector("_WobA", new Vector4(amp, 0, 0, 100f)); b.SetVector("_WobB", new Vector4(0, 0, 0, -1000f));
+            b.SetVector("_WobP", new Vector4(3f / 0.9f, 2f * Mathf.PI * 3.6f, 2f * Mathf.PI / 0.16f, on));
+            foreach (var r in g.GetComponentsInChildren<Renderer>()) { b.SetVector("_WobO", r.transform.InverseTransformDirection(r.transform.position - g.transform.position)); r.SetPropertyBlock(b); }
+            Shader.SetGlobalFloat("_GoreTime", 100f + t);
+            Render(cam, "wob_" + name);
+        }
+        Shot("rest0", 0f, 0f, 0f); Shot("rest1", 5f, 0.018f, 1f);
+        foreach (var t in new[] { 0.06f, 0.14f, 0.22f, 0.4f, 0.8f }) Shot("t" + (int)(t * 100), t, 0.018f, 1f);
+        Shot("x3", 0.1f, 0.035f, 1f);
+        if (System.Environment.GetEnvironmentVariable("WOB_ANIM") == "1")
+        {
+            string[] nm = { "s1", "s2" }; float[] am = { 0.012f, 0.024f };   // a rifle hit (0.011-0.013) at strength 1 and 2
+            for (int k = 0; k < 2; k++) for (int f = 0; f < 36; f++) Shot("anim_" + nm[k] + "_" + f.ToString("00"), f / 24f - 0.08f, am[k], 1f);
+            var ribs = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(TorsoD + "torso_pieces.fbx")); ribs.transform.position = g.transform.position - Vector3.up * 0.01f;
+            var tm = new[] { Bone(TorsoD, "torso", 0, 0.8f, 3), Bone(TorsoD, "torso", 1, 0.8f, 3), Bone(TorsoD, "torso", 2, 0.8f, 3) };
+            foreach (var m in tm) m.SetColor("_Tint", new Color(0.6f, 0.4f, 0.34f));
+            Paint(ribs, tm); foreach (var m in gm) m.SetFloat("_Blood", 0.75f);
+            for (int f = 0; f < 36; f++) Shot("anim_ribs_" + f.ToString("00"), f / 24f - 0.08f, 0.012f, 1f);
+        }
+    }
+
     static void SkullPreview(string view)
     {
         PrepareModels();

@@ -20,7 +20,7 @@ namespace Atsuko.Gore
         internal static void Detail(string s) => Atsuko.BloodFlow.Plugin.Detail(s);
         internal static HarmonyLib.Harmony H;
         internal static ConfigEntry<bool> CutEdgePaint, HeadExplodeSkull;
-        internal static ConfigEntry<float> HeadExplodePieces, InsideFar;
+        internal static ConfigEntry<float> HeadExplodePieces, InsideFar, WobbleAmt, WobbleTime, WobbleSpeed;
         internal static ConfigEntry<float> CutRunLength, CutEdgeWidth;
         internal static ConfigEntry<float> LimbSpotHits, LimbSpotSize, BigCutPunch, BigCutChance, BlastLimbChance;
         internal static ConfigEntry<int> BlastLimbMax;
@@ -155,6 +155,9 @@ namespace Atsuko.Gore
             HalfDirect = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion: cut in half chance on a direct hit"), "Explosion: cut in half chance on a direct hit", 0.85f, new ConfigDescription("1.0.42 (user): chance when the blast is under 0.5 m from the waist (an impact grenade / HEDP round on the body, a grenade at the feet).", new AcceptableValueRange<float>(0f, 1f)));
             HalfWithin = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion: cut in half within (m)"), "Explosion: cut in half within (m)", 1.5f, new ConfigDescription("1.0.39: how close (from the waist) a blast must be for the cut-in-half chance.", new AcceptableValueRange<float>(0.3f, 3f)));
             DeadBlasts = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosions tear dead bodies further"), "Explosions tear dead bodies further", true, "1.0.39 (user): blasts near bodies that were already dead (not killed by it) open them more, throw more real rib / organ pieces out, tear limbs off and can cut them in half.");
+            WobbleAmt = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Guts wobble"), "Guts wobble", 1f, new ConfigDescription("1.2.48: the guts and meat in an opened body, and the loose pieces of guts, meat and brain, wobble when the body is hit, pushed or lands. How far they swing: 0 = off, 1 = normal, 2 = rubbery. Cheap: the graphics card does it. Live.", new AcceptableValueRange<float>(0f, 3f)));
+            WobbleTime = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Guts wobble: how long (s)"), "Guts wobble: how long (s)", 0.9f, new ConfigDescription("1.2.48: about how long a wobble goes on before it has died down. For new kicks.", new AcceptableValueRange<float>(0.2f, 3f)));
+            WobbleSpeed = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Guts wobble: speed"), "Guts wobble: speed", 1f, new ConfigDescription("1.2.48: how fast it wobbles: lower = heavy and slow, higher = a quick jiggle. For new kicks.", new AcceptableValueRange<float>(0.3f, 3f)));
             InsidesWhole = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Ribs and guts stay whole (cut mode)"), "Ribs and guts stay whole (cut mode)", false, "1.0.19: chest / belly wounds still open, widen and go through as usual, but the ribs and organs inside are never cut away (no shards or gut bits out of them), so there is always something to see. Off: hits shoot the ribs and organs away with the wound; 1.0.37: the actual rib and organ pieces the wound reaches come out of the body and fly whole.");
             FullInsides = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Full ribcage / guts destruction (cut mode)"), "Full ribcage / guts destruction (cut mode)", false, "1.2.45: with Ribs and guts stay whole off, every rib and organ piece can be shot out: wounds keep growing past their usual size, every hit into a wound throws real pieces out (no Pieces out every / at most limits), and blasts empty out what is behind the opening. Keep shooting and the chest is hollowed out. Off: the usual limits, so most of the insides always stay.");
             BlastOpens = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosions open the chest (cut mode)"), "Explosions open the chest (cut mode)", true, "1.0.21: a blast kill (grenade, mine, shell) tears the torso open on the side facing the blast (front, side or back): two enormous cuts, chest and belly, showing the ribs and guts.");
@@ -338,7 +341,7 @@ namespace Atsuko.Gore
 
         static readonly (string what, Action run)[] parts =
         {
-            ("laser", Laser.Tick), ("background cuts", ThreadCuts.Tick) /* 1.0.92 */, ("shots", Shots.Tick), ("hidden gear", HiddenGear.Tick), ("ragdolls", Ragdolls.Tick), ("ragdoll sync", BodySync.Tick), ("gore ops", GoreOps.Tick) /* 1.2.47 */,
+            ("laser", Laser.Tick), ("background cuts", ThreadCuts.Tick) /* 1.0.92 */, ("shots", Shots.Tick), ("hidden gear", HiddenGear.Tick), ("ragdolls", Ragdolls.Tick), ("ragdoll sync", BodySync.Tick), ("gore ops", GoreOps.Tick) /* 1.2.47 */, ("guts wobble", Wobble.Tick) /* 1.2.48 */,
             ("explosion gore", VcLink.Tick), ("head bursts", Head.TickBlow), ("limb fling", Atsuko.Gore.LimbFling.Tick) /* 1.0.67 */,
             ("rig", Rig.Learn), ("body copy", BodyCopy.Tick) /* 1.1.11 */, ("cleanup", Cutter.Tick), ("prepare bodies", Cutter.TickPrepare) /* 1.0.91 */, ("limb pieces", LimbBody.TickPlayers) /* 1.0.58 */,
         };
