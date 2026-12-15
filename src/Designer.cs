@@ -1277,6 +1277,15 @@ namespace Atsuko.BloodFlow
             GUILayout.BeginHorizontal();
             freshDummy = GUILayout.Toggle(freshDummy, "Fresh dummy for every test");
             GUILayout.EndHorizontal();
+            // 1.2.56: a corpse as another mod lays one down (no Player, frozen), wounded through GoreApi.WoundCorpseRandom
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Planted corpse:", GUILayout.Width(132));
+            if (GUILayout.Button("Plant", GUILayout.Width(56))) PlantedTest.Plant();
+            foreach (var st in new[] { "head", "chest", "burst", "shotgun", "sniper", "execution", "any" })
+                if (GUILayout.Button(st, GUILayout.Width(st.Length > 6 ? 72 : 56))) PlantedTest.Death(st);
+            if (GUILayout.Button("Remove", GUILayout.Width(64))) PlantedTest.Clear();
+            GUILayout.EndHorizontal();
+            if (!string.IsNullOrEmpty(PlantedTest.Info)) GUILayout.Label(PlantedTest.Info, sSmall);
             // 1.2.2: the movable wall
             GUILayout.BeginHorizontal();
             float wd = Plugin.RangeWallDist.Value;

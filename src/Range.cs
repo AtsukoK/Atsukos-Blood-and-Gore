@@ -256,12 +256,14 @@ namespace Atsuko.BloodFlow
             Active = false; weaponAt = -1f; KillArmed = false; LastHit = -1f;
             try { TestRoom.ClearBlood(); } catch { }
             try { Dummy.Remove(); } catch { }
+            try { PlantedTest.Clear(); } catch { }   // 1.2.56
         }
 
         // the hideout is closing: our dummy is not the game's, so it is taken away here
         internal static void SessionEndPre()
         {
             try { Dummy.Remove(); } catch { }
+            try { PlantedTest.Clear(); } catch { }   // 1.2.56
             Active = false; Wanted = false; owner = null; hasBack = false; leaving = false; busySince = -1f; busyStep = 0;
         }
 
