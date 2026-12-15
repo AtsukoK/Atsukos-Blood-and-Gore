@@ -602,11 +602,11 @@ namespace Atsuko.BloodFlow
                 StartTrickle(b, w, now);
             }
 
-            if (Plugin.Drips.Value && !b.Dead && anyBleeding && now >= b.NextDrip)
+            if (Plugin.Drips.Value && Plugin.DripRate.Value > 0f && !b.Dead && anyBleeding && now >= b.NextDrip)
             {
-                b.NextDrip = now + (b.Bleed == 2 ? Rand(0.25f, 0.6f) : b.Bleed == 1 ? Rand(0.6f, 1.4f) : Rand(1.2f, 2.5f));
+                b.NextDrip = now + (b.Bleed == 2 ? Rand(0.25f, 0.6f) : b.Bleed == 1 ? Rand(0.6f, 1.4f) : Rand(1.2f, 2.5f)) / Plugin.DripRate.Value;   // 1.2.57
                 var w = b.W[UnityEngine.Random.Range(0, b.W.Count)];
-                if (w.Bone != null && now < w.BleedUntil) DripDown(b, w.Pos, (b.Bleed == 2 ? 1.4f : 1f) * w.Strength);
+                if (w.Bone != null && now < w.BleedUntil) DripDown(b, w.Pos, (b.Bleed == 2 ? 1.4f : 1f) * w.Strength, true);
             }
 
             if (Plugin.Pools.Value && b.Dead && !b.PoolMade && now - b.DeadAt > 1.2f)
@@ -724,12 +724,15 @@ namespace Atsuko.BloodFlow
             Spray.HeadFloor(g.point, g.normal, b.HeadFallV, half);
         }
 
-        internal static void DripDown(Body b, Vector3 from, float strength)
+        // trail = a drip trail drop (1.2.57: Drip trail: spread scatters those; drop size is for every drip from bleeding)
+        internal static void DripDown(Body b, Vector3 from, float strength, bool trail = false)
         {
             if (!World.Ready) return;
+            float spr = trail ? Plugin.DripSpread.Value : 0f;
+            if (spr > 0f) { var o = UnityEngine.Random.insideUnitCircle * spr; from += new Vector3(o.x, 0f, o.y); }
             if (!Spray.Ground(from + Vector3.down * 0.02f, 2.5f, b?.Root, out var h)) return;
             float fall = Mathf.Sqrt(2f * Mathf.Max(0.05f, from.y - h.point.y) / 9.81f);
-            Spray.Drop(h.point, h.normal, Rand(0.012f, 0.024f) * Mathf.Sqrt(strength), fall);
+            Spray.Drop(h.point, h.normal, Rand(0.012f, 0.024f) * Mathf.Sqrt(strength) * Plugin.DripSize.Value, fall);
             DripsMade++;
         }
 
@@ -850,15 +853,15 @@ namespace Atsuko.BloodFlow
         // your own bleeding: drops under you (your body is not tracked for wounds - you see little of it in VR)
         static void TickSelf(float now)
         {
-            if (!Plugin.Drips.Value || !Plugin.DripsSelf.Value || !World.Ready) return;
+            if (!Plugin.Drips.Value || !Plugin.DripsSelf.Value || Plugin.DripRate.Value <= 0f || !World.Ready) return;
             var gw = Comfort.Common.Singleton<GameWorld>.Instance;
             var me = gw?.MainPlayer;
             if (me == null || me.HealthController == null || !me.HealthController.IsAlive) return;
             if (now >= selfNextCheck) { selfNextCheck = now + 1f; try { selfBleed = BleedLevel(me.HealthController); } catch { selfBleed = 0; } }
             if (selfBleed == 0 || now < selfNextDrip) return;
-            selfNextDrip = now + (selfBleed == 2 ? Rand(0.25f, 0.6f) : Rand(0.8f, 1.8f));
+            selfNextDrip = now + (selfBleed == 2 ? Rand(0.25f, 0.6f) : Rand(0.8f, 1.8f)) / Plugin.DripRate.Value;   // 1.2.57
             var off = UnityEngine.Random.insideUnitCircle * 0.18f;
-            DripDown(Get(me), me.Position + new Vector3(off.x, 1.0f, off.y), selfBleed == 2 ? 1.4f : 1f);
+            DripDown(Get(me), me.Position + new Vector3(off.x, 1.0f, off.y), selfBleed == 2 ? 1.4f : 1f, true);
         }
     }
 }

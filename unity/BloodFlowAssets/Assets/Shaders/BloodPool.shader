@@ -141,9 +141,9 @@ Shader "Atsuko/BloodFlow/Pool"
                 float u = saturate(-dist / max(r * 0.3, 0.012));
                 float thickS = sqrt(u);
                 // it dries from the edge in: the edge goes first, the deep middle much later
-                float dt = age / max(_DryTime, 1);
+                float dt = age / BFDryTime(_DryTime);
                 float dry = saturate((dt - 0.55 * u) / 0.3);
-                dry *= 1 - _BloodFlowNoDry;
+                bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
                 float cov = saturate(0.5 - distAll / aa) * sf.facing * saturate(0.8 + 0.2 * thickS + 0.2 * dry);
                 clip(cov - 0.002);
 

@@ -14,6 +14,17 @@ sampler2D _NormalsCopy;
 float _BloodFlowTime, _BloodFlowDebug;
 // 1.0.65: 1 = blood never dries or darkens (setting "Blood dries and darkens" off); set as a global by the plugin
 float _BloodFlowNoDry;
+// 1.2.57: "Blood drying time" (x the seconds each kind takes to dry; 0 = unset = 1) and "Old blood turns lighter" (0-1), globals set by
+// the plugin. bfAge01 = how far along drying is (0-1) BEFORE the darkening switch: lightening follows the same clock even with darkening off.
+float _BloodFlowDryMul, _BloodFlowLighten;
+static float bfAge01 = 0;
+float BFDryTime(float t) { return max(t * (_BloodFlowDryMul > 0 ? _BloodFlowDryMul : 1), 1); }
+half3 BFLighten(half3 c)
+{
+    half3 l = c * 1.9 + 0.035;
+    l = lerp(l, dot(l, half3(0.3, 0.59, 0.11)).xxx, 0.3);   // paler and a little washed out, like old thin blood
+    return lerp(c, l, saturate(bfAge01 * _BloodFlowLighten));
+}
 float _Brightness, _DryTime;
 half4 _Fresh, _Dark, _Dry, _Ambient;
 
@@ -134,7 +145,8 @@ struct fo
 fo bloodOut(v2f i, Surf s, float cov, float thick, float2 grad, float bump, float dry)
 {
     half3 col = lerp(_Fresh.rgb, _Dark.rgb, saturate(thick * 1.2));
-    col = lerp(col, _Dry.rgb * lerp(1.2, 0.8, thick), dry) * _Brightness;
+    col = lerp(col, _Dry.rgb * lerp(1.2, 0.8, thick), dry);
+    col = BFLighten(col) * _Brightness;   // 1.2.57
     float3 bn = normalize(s.n + (i.r.xyz * grad.x + i.f.xyz * grad.y) * bump);
     float gloss = lerp(lerp(0.78, 0.95, saturate(thick * 2)), 0.4, dry);
     fo o;

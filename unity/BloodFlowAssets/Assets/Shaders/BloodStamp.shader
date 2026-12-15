@@ -104,8 +104,8 @@ Shader "Atsuko/BloodFlow/Stamp"
                 float bz = blood(auv + float2(0, e), dx, dy, atlas) - blood(auv - float2(0, e), dx, dy, atlas);
                 float2 grad = -float2(bx, bz) * 3.0;
                 float gl = length(grad); if (gl > 1.5) grad *= 1.5 / gl;
-                float dry = saturate(age / max(_DryTime, 1) * lerp(2.0, 0.8, thick));
-                dry *= 1 - _BloodFlowNoDry;
+                float dry = saturate(age / BFDryTime(_DryTime) * lerp(2.0, 0.8, thick));
+                bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
                 float bump = (0.25 + 0.3 * (1 - thick)) * (1 - 0.6 * dry);
                 return bloodOut(i, sf, cov, thick, grad, bump, dry);
             }

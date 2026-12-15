@@ -64,7 +64,7 @@ namespace Atsuko.BloodFlow
         internal static Texture2D DripAtlas;      // 0.14.23: wall splats with painted drips (Textures/DripAtlas.png, 4 x 4), see World.Stamp
         internal static Texture2D ImpactAtlas;    // 0.14.6: what a landing drop leaves (Textures/ImpactAtlas.png): 32 round + 32 angled, see World.Stamp
         internal static Texture2D SplatAtlas;     // the splat outlines (distance field), Textures/SplatAtlas.png in the bundle
-        static readonly int timeId = Shader.PropertyToID("_BloodFlowTime"), noDryId = Shader.PropertyToID("_BloodFlowNoDry");
+        static readonly int timeId = Shader.PropertyToID("_BloodFlowTime"), noDryId = Shader.PropertyToID("_BloodFlowNoDry"), dryMulId = Shader.PropertyToID("_BloodFlowDryMul"), lightenId = Shader.PropertyToID("_BloodFlowLighten");
         static readonly List<Kind> all = new List<Kind>();
         static readonly Dictionary<Material, Color> gameColors = new Dictionary<Material, Color>();
         static DeferredDecalRenderer R;
@@ -733,6 +733,8 @@ namespace Atsuko.BloodFlow
         {
             Shader.SetGlobalFloat(timeId, Time.time);
             Shader.SetGlobalFloat(noDryId, Plugin.BloodDries.Value ? 0f : 1f);   // 1.0.65
+            Shader.SetGlobalFloat(dryMulId, Plugin.DryTime.Value);               // 1.2.57
+            Shader.SetGlobalFloat(lightenId, Plugin.OldLighter.Value);
             if (!Ready) return;
             float now = Time.time;
             if (now >= nextCheck)

@@ -70,8 +70,8 @@ Shader "Atsuko/BloodFlow/Splat"
                 float aa = max(fwidth(dist), 2e-4);
                 float thick = saturate(-dist / (R * 0.4));
                 // the thin edges and droplets dry first, the thick middle last
-                float dry = saturate((_BloodFlowTime - landed) / max(_DryTime, 1) * lerp(2.0, 0.8, thick));
-                dry *= 1 - _BloodFlowNoDry;
+                float dry = saturate((_BloodFlowTime - landed) / BFDryTime(_DryTime) * lerp(2.0, 0.8, thick));
+                bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
                 float cov = saturate(0.5 - dist / aa) * sf.facing * saturate(0.93 + 0.07 * thick + 0.2 * dry);
                 clip(cov - 0.002);
                 float e = 1.5 / (256.0 * SPLAT_GRID);

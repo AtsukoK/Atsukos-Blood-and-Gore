@@ -36,6 +36,7 @@ namespace Atsuko.BloodFlow
             new Knob { Id = "outamt",  Group = "Spray out of the exit (behind the body)", Name = "Amount", Help = "Exit spray, exit burst and the open area plume." },
             new Knob { Id = "outsize", Group = "Spray out of the exit (behind the body)", Name = "Drop size" },
             new Knob { Id = "outspd",  Group = "Spray out of the exit (behind the body)", Name = "Speed / reach", Help = "Faster = the blood flies further behind." },
+            new Knob { Id = "outspread", Group = "Spray out of the exit (behind the body)", Name = "Spread (grouping)", Help = "1.2.57: below 1 = a tighter group round the shot line, above 1 = a wider fan. x Exit spray spread." },
             new Knob { Id = "rndamt",  Group = "Drops round the hit and under it", Name = "Amount", Help = "All-round drops and the drops falling under the hit." },
             new Knob { Id = "rndsize", Group = "Drops round the hit and under it", Name = "Drop size" },
             new Knob { Id = "headamt",  Group = "Head blowout", Name = "Amount", Help = "Drops of a head burst / explode." },
@@ -62,6 +63,9 @@ namespace Atsuko.BloodFlow
                 default: return (-1, -1, -1);
             }
         }
+
+        // 1.2.57: the spray sources the exit spread applies to
+        internal static bool IsExit(string src) => src == "Exit spray" || src == "Exit burst" || src == "Open area plume";
 
         // ---------------- stored ----------------
         static readonly Dictionary<string, float[]> byCal = new Dictionary<string, float[]>();

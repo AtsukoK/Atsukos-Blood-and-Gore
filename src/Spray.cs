@@ -1237,6 +1237,23 @@ namespace Atsuko.BloodFlow
         // 1.2.5 flight path editor: a kind of spray with drawn paths sends its drops along them (FlightPaths), as many as asked
         static void Fly(Flight f)
         {
+            // 1.2.57: exit spray grouping. The angle of each drop off the shot line x master x calibre (1 = as before)
+            if (f.Burst != 0 && f.Kind != KStream && CalMods.IsExit(SrcOf(f.Burst)))
+            {
+                float sp = Plugin.ExitSpread.Value;
+                var cms = CalOf(f.Burst);
+                if (cms != null) sp *= cms[CalMods.K("outspread")];
+                int k = f.Burst & (BurstRing - 1);
+                Vector3 fwd = bId[k] == f.Burst ? bDir[k] : Vector3.zero;
+                if (Mathf.Abs(sp - 1f) > 1e-3f && fwd.sqrMagnitude > 0.01f && f.V.sqrMagnitude > 1e-4f)
+                {
+                    fwd.Normalize();
+                    float ang = Vector3.Angle(fwd, f.V);
+                    Vector3 ax = Vector3.Cross(fwd, f.V);
+                    if (ax.sqrMagnitude < 1e-8f) ax = Vector3.Cross(fwd, Random.onUnitSphere);
+                    f.V = Quaternion.AngleAxis(Mathf.Min(ang * sp, 170f), ax.normalized) * fwd * f.V.magnitude;
+                }
+            }
             // 1.2.18 per-calibre: amount (fewer / extra drops), drop size and speed of this kind of spray
             if (f.Burst != 0 && f.Kind != KStream)
             {

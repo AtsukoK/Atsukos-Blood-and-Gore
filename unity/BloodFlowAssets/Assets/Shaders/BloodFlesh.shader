@@ -122,8 +122,8 @@ Shader "Atsuko/BloodFlow/Flesh"
                 float F = F0 > 0 ? field(pp, i, seed) : F0;
 
                 float now = _BloodFlowTime;
-                float dry = saturate((now - lastHit) / max(_DryTime, 1));
-                dry *= 1 - _BloodFlowNoDry;
+                float dry = saturate((now - lastHit) / BFDryTime(_DryTime));
+                bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
                 float2 q = pp / 0.03;                                  // pattern space: 3 cm a unit
                 float2 tgrad = 0;                                      // extra bump from a picture (m per m along right / along)
                 dpx = ddx(pp); dpy = ddy(pp);
@@ -280,7 +280,7 @@ Shader "Atsuko/BloodFlow/Flesh"
                     }
                     col *= ao;
                     gloss = lerp(gloss, 0.95, clot * 0.5);
-                    col = lerp(col, _Dry.rgb * 1.3, dry * 0.6);
+                    col = lerp(col, _Dry.rgb * 1.3, dry * 0.6); col = BFLighten(col);
                     gloss = lerp(gloss, 0.45, dry);
                 }
 

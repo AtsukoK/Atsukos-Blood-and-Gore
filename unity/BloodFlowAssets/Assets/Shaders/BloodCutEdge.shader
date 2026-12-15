@@ -94,8 +94,8 @@ Shader "Atsuko/BloodFlow/CutEdge"
                 float2 p = sf.l.xz;
                 float now = _BloodFlowTime;
                 float age = max(now - i.data.z, 0);
-                float dry = saturate(age / max(_DryTime, 1));
-                dry *= 1 - _BloodFlowNoDry;
+                float dry = saturate(age / BFDryTime(_DryTime));
+                bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
                 float grow = 1 - pow(1 - saturate(age / max(_RunTime, 0.1)), 2);
 
                 // the torn line wanders off the cut's circle (big and small tears)
@@ -158,7 +158,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                     cov = max(cov, raw);
                 }
                 if (cov < 0.003) clip(-1);
-                col = lerp(col, _Dry.rgb * 1.25, dry * 0.6 * saturate(d / 0.004 + 1));
+                col = lerp(col, _Dry.rgb * 1.25, dry * 0.6 * saturate(d / 0.004 + 1)); col = BFLighten(col);
                 gloss = lerp(gloss, 0.45, dry);
                 col *= _Brightness;
 

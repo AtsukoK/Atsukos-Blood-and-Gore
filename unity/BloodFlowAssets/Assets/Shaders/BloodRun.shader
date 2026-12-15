@@ -150,8 +150,8 @@ Shader "Atsuko/BloodFlow/Run"
                 float dist = runDist(x, s, W, L, tip, seed, bead);
                 float aa = max(fwidth(dist), 2e-4);
                 float age = max(0, _BloodFlowTime - (start + dur));
-                float dry = saturate(age / max(_DryTime, 1));
-                dry *= 1 - _BloodFlowNoDry;
+                float dry = saturate(age / BFDryTime(_DryTime));
+                bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
                 float cov = saturate(0.5 - dist / aa) * sf.facing * saturate(0.55 + 0.25 * dry + 0.45 * saturate(-dist / (W * 0.18)));
                 clip(cov - 0.002);
 
