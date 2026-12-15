@@ -453,7 +453,7 @@ namespace Atsuko.BloodFlow
         {
             if (fx == null || body == null || h.Bone == null) return;
             Vector3 hp = h.Bone.TransformPoint(h.LP), hn = h.Bone.TransformDirection(h.LN).normalized, dir = h.Bone.TransformDirection(h.LD).normalized;
-            float punch = Mathf.Max(Mathf.Clamp(h.Punch, 0.4f, 2.2f), Plugin.MinPunch.Value);
+            float punch = Mathf.Clamp(Mathf.Max(h.Punch, Plugin.MinPunch.Value) * Atsuko.Gore.Shots.Power, 0.4f, 2.5f);   // 1.2.54: as Shots.Punch
             float strength = 0.92f * punch, now = Time.time;
             var pl = body.P as Player;
             if (Plugin.Wounds.Value)

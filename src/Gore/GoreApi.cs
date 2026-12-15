@@ -151,11 +151,66 @@ namespace Atsuko.Gore
 
         // 1.2.50 (asked by another mod author): wounds on a corpse another mod laid down (GameWorld.SpawnLootCorpse: its colliders have
         // no Player, so shots never reach Blood & Gore). Call once per bullet: hitPoint near the body, direction = the way the round
-        // flew, caliberMm = bullet width (9 for 9x19, 7.62, 12 for buckshot pellets ...). Safe to call while the player is far away:
+        // flew, caliberMm = bullet width (5.45, 7.62, 9, 12.7; buckshot pellets 8.5). Safe to call while the player is far away:
         // the hits are kept and made real the first time the body is within blood distance. Treated as an old death: entry / exit
         // wounds, soaked paint, flesh and a pool, no fresh spray. No gore cuts (those need a real Player). False if nothing was kept
         // (no body collider near hitPoint, Blood & Gore off, or a headless host). Found by name (reflection): a soft dependency works.
+        // 1.2.54: the width picks a typical round (WidthPunch): 9 mm = a pistol, 8.6 = .338, 12.7 = heavy (it was "every width is a rifle round").
         public static bool WoundCorpse(EFT.Interactive.Corpse corpse, Vector3 hitPoint, Vector3 direction, float caliberMm)
+            => PlantHit(corpse, hitPoint, direction, WidthPunch(caliberMm), null, $"{caliberMm:0.##} mm");
+
+        // 1.2.54: the same with the real round: 'ammo' = an ammo template id (e.g. "5656d7c34bdc2d9d198b4587", 7.62x39 PS) or an EFT
+        // calibre name (e.g. "Caliber762x39": its hardest-hitting load). Energy from the round's weight and speed, as real shots;
+        // that calibre's own settings apply. False also when the ammo is not found. A shotgun load = one pellet per call.
+        public static bool WoundCorpseAmmo(EFT.Interactive.Corpse corpse, Vector3 hitPoint, Vector3 direction, string ammo)
+        {
+            try
+            {
+                var a = FindAmmo(ammo);
+                if (a == null) { if (corpseLogs++ < 6) Plugin.Log.LogWarning($"[BloodFlow] corpse wound (other mod): ammo '{ammo}' not found"); return false; }
+                float v = a.InitialSpeed * 0.9f;   // a little slower than at the muzzle: the range is not known
+                float e = 0.5f * a.BulletMassGram * 0.001f * v * v;
+                float width = a.BulletDiameterMilimeters > 0.5f ? Mathf.Clamp(a.BulletDiameterMilimeters / 7.62f, 0.6f, 1.6f) : 1f;
+                float raw = Shots.Raw(e, width * (0.7f + 0.6f * Mathf.InverseLerp(150f, 900f, v)));
+                return PlantHit(corpse, hitPoint, direction, raw, Atsuko.BloodFlow.CalMods.KeyOf(a), $"{a.ShortName ?? a.Name} {e:0} J");
+            }
+            catch (Exception ex) { Plugin.Log.LogWarning("[BloodFlow] corpse wound (other mod, ammo): " + ex.Message); return false; }
+        }
+
+        static EFT.InventoryLogic.AmmoTemplate FindAmmo(string ammo)
+        {
+            if (string.IsNullOrEmpty(ammo) || !Comfort.Common.Singleton<ItemFactory>.Instantiated) return null;
+            if (ammo.Length == 24 && System.Text.RegularExpressions.Regex.IsMatch(ammo, "^[0-9a-fA-F]{24}$")
+                && Comfort.Common.Singleton<ItemFactory>.Instance.ItemTemplates.TryGetValue(new MongoID(ammo), out var t) && t is EFT.InventoryLogic.AmmoTemplate at) return at;
+            Atsuko.BloodFlow.Dummy.LoadRounds();
+            foreach (var r in Atsuko.BloodFlow.Dummy.Rounds)
+                if (string.Equals(r.Cal, ammo, StringComparison.OrdinalIgnoreCase) && r.Loads.Count > 0) return r.Loads[Mathf.Clamp(r.Default, 0, r.Loads.Count - 1)];
+            return null;
+        }
+
+        // 1.2.54: a typical round's punch (1 = a 5.45 rifle round; before Round power and the weakest-round floor) from its width alone.
+        // Width cannot tell 9x19 from 9x39, 7.62x25 from 7.62x39, 5.56 from 5.7x28, a 7 mm pellet from 6.8x51 or 12.7x55 from 12.7x108:
+        // the commoner one is taken. Values from the game's own ammo (cube root of the energy at 0.9 x muzzle speed, best loads); the game
+        // gives the 7.62 rounds 7.62-7.92 mm and 5.56 5.7-6.0. WoundCorpseAmmo is exact. Below 1 the "Weakest round counts as" floor (1) lifts it.
+        internal static float WidthPunch(float mm)
+        {
+            if (mm <= 0.5f) return 1f;
+            if (mm < 5.0f) return 0.65f;    // 4.6x30
+            if (mm < 5.65f) return 0.95f;   // 5.45 (5.62)
+            if (mm < 6.05f) return 1.0f;    // 5.56 (5.7 / 6.0), also 5.7x28
+            if (mm < 7.5f) return 1.3f;     // 6.8x51 (7.0); a 7 mm buckshot pellet: pass 8.5
+            if (mm < 8.05f) return 1.25f;   // 7.62x39 / x51 / x54R (7.62-7.92)
+            if (mm < 8.55f) return 0.5f;    // a buckshot pellet (8.4 / 8.5)
+            if (mm < 8.8f) return 1.6f;     // .338 (8.58)
+            if (mm < 9.5f) return 0.75f;    // 9x19 / 9x18 / 9x21 / 9x39 (9-9.27)
+            if (mm < 11.0f) return 1.2f;    // .366 TKM (9.55)
+            if (mm < 12.0f) return 0.7f;    // .45 ACP (11.51)
+            if (mm < 14.0f) return 1.2f;    // 12.7x55 / 12g slugs (12.7-13); 12.7x108 / .50 BMG = 2.2: use WoundCorpseAmmo
+            if (mm < 20.0f) return 1.15f;   // shotgun slugs (13.5-18.6)
+            return 1.6f;                    // 23 mm
+        }
+
+        static bool PlantHit(EFT.Interactive.Corpse corpse, Vector3 hitPoint, Vector3 direction, float rawPunch, string cal, string what)
         {
             try
             {
@@ -214,17 +269,16 @@ namespace Atsuko.Gore
                 if (b == null) return false;
                 if (b.Planted.Count >= 14) b.Planted.RemoveAt(0);
 
-                // punch as a rifle round at range of that width (1 = a 5.45), scaled by "Round power"
-                float cal = caliberMm > 0.5f ? Mathf.Clamp(caliberMm / 7.62f, 0.6f, 1.6f) : 1f;
-                float punch = Mathf.Clamp(cal * 1.18f / 0.92f, 0.5f, 2f) * Shots.Power;
+                // 1.2.54: the raw punch is kept; the weakest-round floor and Round power (this calibre's) are applied when it is made real
+                float punch = Mathf.Clamp(rawPunch, 0.4f, 2.2f);
                 bool neck = best.BodyPartColliderType == EBodyPartColliderType.NeckFront || best.BodyPartColliderType == EBodyPartColliderType.NeckBack;
                 string armour = Armoured(corpse, best, plates, bestRay);
                 b.Planted.Add(new Atsuko.BloodFlow.PlantedHit
                 {
                     Bone = bone, LP = bone.InverseTransformPoint(at), LN = bone.InverseTransformDirection(n), LD = bone.InverseTransformDirection(dir),
-                    Punch = punch, Part = best.BodyPartType, Neck = neck, Bare = armour == null,
+                    Punch = punch, Part = best.BodyPartType, Neck = neck, Bare = armour == null, Cal = cal,
                 });
-                if (corpseLogs++ < 6) Plugin.Detail($"[BloodFlow] corpse wound kept (other mod): {best.BodyPartType} {bone.name}, {caliberMm:0.##} mm, punch {punch:0.00}, {(armour != null ? "under " + armour : "bare")}, {(owner != null ? "player body" : "own body")}");
+                if (corpseLogs++ < 6) Plugin.Detail($"[BloodFlow] corpse wound kept (other mod): {best.BodyPartType} {bone.name}, {what}{(cal != null ? " (" + cal + ")" : "")}, raw punch {punch:0.00}, {(armour != null ? "under " + armour : "bare")}, {(owner != null ? "player body" : "own body")}");
                 return true;
             }
             catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] corpse wound (other mod): " + e.Message); return false; }

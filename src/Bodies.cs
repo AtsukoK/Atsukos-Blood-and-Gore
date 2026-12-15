@@ -40,6 +40,7 @@ namespace Atsuko.BloodFlow
         public Vector3 LP, LN, LD;   // hit point, surface normal, shot direction (bone space)
         public float Punch;
         public EBodyPart Part;
+        public string Cal;   // 1.2.54: the round's calibre key (WoundCorpseAmmo): its own settings apply; null = the master settings
         public bool Neck, Bare;   // 1.2.53 Bare: no worn armour over the spot (else no flesh wound, as with real shots)
     }
 
@@ -512,7 +513,9 @@ namespace Atsuko.BloodFlow
                 if (!far && b.Planted.Count > 0 && now >= nextFarFlush)
                 {
                     nextFarFlush = now + 0.05f;
-                    try { foreach (var h in b.Planted) Blood.OnPlanted(b, h); } catch (Exception e) { Blood.Fault("corpse wounds (other mod)", e); }
+                    try { foreach (var h in b.Planted) { CalMods.Enter(h.Cal); Blood.OnPlanted(b, h); } }   // 1.2.54: each under its calibre
+                    catch (Exception e) { Blood.Fault("corpse wounds (other mod)", e); }
+                    finally { CalMods.Done(); }
                     b.Planted.Clear();
                     b.NextIdle = 0f;
                 }
