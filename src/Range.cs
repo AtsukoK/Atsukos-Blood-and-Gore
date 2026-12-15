@@ -23,6 +23,9 @@ namespace Atsuko.BloodFlow
         internal static string Note = "";
         static float wantedAt, nextTry, fpSince = -1f, weaponAt = -1f, outsideSince = -1f, noteUntil;
         static Vector3 backPos; static bool hasBack;
+        // 1.2.51 (tester: could not leave the range / hideout, "the weapon is still coming / going"): leaving waits until the
+        // range weapon is really put away, and a watchdog frees the game's own "hands busy" flag when it gets stuck.
+        static bool leaving; static float leaveAt = -1f, busySince = -1f; static int busyStep;
         static HideoutPlayerOwner owner;
 
         internal static bool InHideout => Singleton<GameWorld>.Instantiated && Singleton<GameWorld>.Instance is HideoutGameWorld;
@@ -49,11 +52,13 @@ namespace Atsuko.BloodFlow
             if (!InHideout)
             {
                 if (Active) { Active = false; Plugin.Log.LogInfo("[Blood & Gore] test range: left with the hideout"); }
-                owner = null; hasBack = false;
+                owner = null; hasBack = false; leaving = false; busySince = -1f; busyStep = 0;
                 return;
             }
             var hp = HP; var ow = Owner;
             if (hp == null || ow == null) return;
+            BusyWatch(hp, ow);
+            if (leaving) { LeaveTick(hp, ow); if (!Active) return; }
 
             if (Wanted && !Active)
             {
@@ -163,15 +168,59 @@ namespace Atsuko.BloodFlow
             Plugin.Log.LogInfo($"[Blood & Gore] test range: in (room at {TestRoom.O})");
         }
 
-        // back to where you were in the hideout
+        // back to where you were in the hideout. 1.2.51: the range weapon is put away FIRST (the game's put-away is async); the move
+        // back happens in LeaveTick once the hands are free, so you never stand in the hideout half in shooting-range mode.
         internal static void Leave()
         {
-            if (!Active) return;
-            Weapon(false);
-            var hp = HP;
+            if (!Active || leaving) return;
+            leaving = true; leaveAt = Time.unscaledTime; weaponAt = -1f;
+            Say("Putting the weapon away, then back to the hideout", 3f);
+            Plugin.Log.LogInfo("[Blood & Gore] test range: leaving (weapon out " + WeaponOut + ", hands busy " + Busy() + ")");
+        }
+
+        static bool Busy() { try { var hp = HP; return hp != null && hp.IsUpdateHideoutPlayerInventoryInProgress; } catch { return false; } }
+
+        static void LeaveTick(HideoutPlayer hp, HideoutPlayerOwner ow)
+        {
+            bool busy = hp.IsUpdateHideoutPlayerInventoryInProgress;
+            // a weapon still coming out is let finish first (the game's ExitShootingRange waits for that too), then put away
+            if (ow.InShootingRange && !busy) { try { Watch(ow.ExitShootingRange(), "putting the weapon away"); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range put away: " + e.Message); } }
+            bool done = !ow.InShootingRange && !hp.IsUpdateHideoutPlayerInventoryInProgress;
+            bool late = Time.unscaledTime - leaveAt > 30f;   // the watchdog had its chance; do not keep the player in the room forever
+            if (!done && !late) return;
+            leaving = false;
             Gone();
-            if (hp != null && hasBack) try { hp.Teleport(backPos, true); } catch { }
-            Plugin.Log.LogInfo("[Blood & Gore] test range: back to the hideout");
+            if (hasBack) try { hp.Teleport(backPos, true); } catch { }
+            Plugin.Log.LogInfo(done ? "[Blood & Gore] test range: back to the hideout"
+                : $"[Blood & Gore] test range: back to the hideout WITHOUT a clean put-away (shooting range {ow.InShootingRange}, hands busy {hp.IsUpdateHideoutPlayerInventoryInProgress})");
+        }
+
+        // 1.2.51: the game's own weapon in / out (UpdateHideoutPlayerInventory / ReleaseShootingRangeInventory) sets
+        // IsUpdateHideoutPlayerInventoryInProgress and clears it only from a hands-change callback. In first person the put-away
+        // never fast-forwards, so one stuck hands change (seen with HandsAreNotBusy clearing it) leaves the flag on for good: the weapon
+        // key says "wait", Escape queues a put-away that never runs, and the hideout cannot be left. Only while the range is in use
+        // (or being left): after 6 s busy fast-forward the hands operations, after 20 s clear the flag ourselves (the first weapon out
+        // can load bundles for some seconds; that is why the waits are long).
+        static void BusyWatch(HideoutPlayer hp, HideoutPlayerOwner ow)
+        {
+            bool ours = Active || leaving;   // the hideout's own shooting range is left to the game
+            bool busy = false; try { busy = hp.IsUpdateHideoutPlayerInventoryInProgress; } catch { }
+            if (!ours || !busy) { busySince = -1f; busyStep = 0; return; }
+            if (busySince < 0f) { busySince = Time.unscaledTime; return; }
+            float t = Time.unscaledTime - busySince;
+            if (busyStep == 0 && t > 6f)
+            {
+                busyStep = 1;
+                try { hp.FastForwardCurrentOperations(); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range fast forward: " + e.Message); }
+                Plugin.Log.LogInfo($"[Blood & Gore] test range: weapon in / out stuck 6 s (hands {hp.HandsController?.GetType().Name}, shooting range {ow.InShootingRange}): hands operations fast-forwarded");
+            }
+            else if (busyStep == 1 && t > 20f)
+            {
+                busyStep = 2;
+                try { hp.IsUpdateHideoutPlayerInventoryInProgress = false; } catch { }
+                Plugin.Log.LogWarning($"[Blood & Gore] test range: weapon in / out still stuck after 20 s (hands {hp.HandsController?.GetType().Name}, shooting range {ow.InShootingRange}): busy flag cleared");
+                Say("The weapon change was stuck: freed (press the weapon key or Escape again if needed)", 5f);
+            }
         }
 
         static void Gone()
@@ -185,7 +234,7 @@ namespace Atsuko.BloodFlow
         internal static void SessionEndPre()
         {
             try { Dummy.Remove(); } catch { }
-            Active = false; Wanted = false; owner = null; hasBack = false;
+            Active = false; Wanted = false; owner = null; hasBack = false; leaving = false; busySince = -1f; busyStep = 0;
         }
 
         // ---------------- actions ----------------
@@ -195,6 +244,7 @@ namespace Atsuko.BloodFlow
             if (ow == null || hp == null) return;
             try
             {
+                if (leaving) return;
                 if (hp.IsUpdateHideoutPlayerInventoryInProgress) { Say("Wait: the weapon is still coming / going"); return; }
                 if (on && !ow.InShootingRange) { ow.EnterShootingRange(); Say("Weapon out (a copy of your gear: ammo is not used up)"); }
                 else if (!on && ow.InShootingRange) { Watch(ow.ExitShootingRange(), "putting the weapon away"); Say("Weapon away: change gear in the inventory, then take it out again"); }
