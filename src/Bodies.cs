@@ -32,6 +32,17 @@ namespace Atsuko.BloodFlow
         public EBodyPart Part;
     }
 
+    // 1.2.50: a hit on a corpse another mod laid down (GoreApi.WoundCorpse): kept in bone space, made real (quietly: wounds, soak,
+    // flesh, a pool; no fresh spray) the first time the body is within blood distance
+    internal struct PlantedHit
+    {
+        public Transform Bone;
+        public Vector3 LP, LN, LD;   // hit point, surface normal, shot direction (bone space)
+        public float Punch;
+        public EBodyPart Part;
+        public bool Neck;
+    }
+
     internal sealed class Trickle
     {
         public Vector3 Pos, N;
@@ -50,6 +61,7 @@ namespace Atsuko.BloodFlow
         public Renderer[] FR;
         public Collider[] FC;
         public readonly List<Wound> W = new List<Wound>();
+        public readonly List<PlantedHit> Planted = new List<PlantedHit>();   // 1.2.50 GoreApi.WoundCorpse, waiting to be made real
         public readonly List<FarHit> FarHits = new List<FarHit>();   // 1.1.4 Simulated distant blood: hits past Distance, made real when near
         public readonly List<(Transform Bone, Vector3 LP, float R, Vector3 LD)> NoFlesh = new List<(Transform, Vector3, float, Vector3)>();   // 1.1.12: + inward direction (bone space; zero = a ball)   // 1.0.8: Gore's real torso openings (no painted wound over the real ribs / organs)
         readonly List<Renderer> rs = new List<Renderer>();
@@ -494,6 +506,14 @@ namespace Atsuko.BloodFlow
                 {
                     nextFarFlush = now + 0.05f;
                     try { MakeFarHitsReal(b); } catch (Exception e) { b.FarHits.Clear(); Blood.Fault("distant blood", e); }
+                    b.NextIdle = 0f;
+                }
+                // 1.2.50: hits another mod gave a laid-down corpse (GoreApi.WoundCorpse), one body per 0.05 s like far hits
+                if (!far && b.Planted.Count > 0 && now >= nextFarFlush)
+                {
+                    nextFarFlush = now + 0.05f;
+                    try { foreach (var h in b.Planted) Blood.OnPlanted(b, h); } catch (Exception e) { Blood.Fault("corpse wounds (other mod)", e); }
+                    b.Planted.Clear();
                     b.NextIdle = 0f;
                 }
                 // 0.14.18 (both modes): a still body is updated 4 times a second, not every frame (the cost grew with the bodies: 0.9 ms

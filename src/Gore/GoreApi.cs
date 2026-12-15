@@ -149,6 +149,83 @@ namespace Atsuko.Gore
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] creature colliders: " + e.Message); }
         }
 
+        // 1.2.50 (asked by another mod author): wounds on a corpse another mod laid down (GameWorld.SpawnLootCorpse: its colliders have
+        // no Player, so shots never reach Blood & Gore). Call once per bullet: hitPoint near the body, direction = the way the round
+        // flew, caliberMm = bullet width (9 for 9x19, 7.62, 12 for buckshot pellets ...). Safe to call while the player is far away:
+        // the hits are kept and made real the first time the body is within blood distance. Treated as an old death: entry / exit
+        // wounds, soaked paint, flesh and a pool, no fresh spray. No gore cuts (those need a real Player). False if nothing was kept
+        // (no body collider near hitPoint, Blood & Gore off, or a headless host). Found by name (reflection): a soft dependency works.
+        public static bool WoundCorpse(EFT.Interactive.Corpse corpse, Vector3 hitPoint, Vector3 direction, float caliberMm)
+        {
+            try
+            {
+                if (corpse == null || GoreSync.Headless || !Atsuko.BloodFlow.Plugin.Enabled.Value) return false;
+                Vector3 dir = direction.sqrMagnitude > 1e-6f ? direction.normalized : Vector3.down;
+                var parts = corpse.GetComponentsInChildren<BodyPartCollider>(true);
+                if (parts == null || parts.Length == 0) return false;
+                // the collider the round went into: a ray along the shot from 0.5 m before the point; else the nearest surface
+                BodyPartCollider best = null; Vector3 at = hitPoint, n = -dir; float bestD = float.MaxValue;
+                foreach (var bp in parts)
+                {
+                    var c = bp != null ? (bp.Collider != null ? bp.Collider : bp.GetComponent<Collider>()) : null;
+                    if (c == null) continue;
+                    if (c.Raycast(new Ray(hitPoint - dir * 0.5f, dir), out var h, 1f))
+                    {
+                        float d = Mathf.Abs(h.distance - 0.5f);
+                        if (d < bestD) { bestD = d; best = bp; at = h.point; n = h.normal; }
+                    }
+                }
+                if (best == null)
+                    foreach (var bp in parts)
+                    {
+                        var c = bp != null ? (bp.Collider != null ? bp.Collider : bp.GetComponent<Collider>()) : null;
+                        if (c == null || (c is MeshCollider mc && !mc.convex)) continue;
+                        Vector3 cp = c.ClosestPoint(hitPoint);
+                        float d = (cp - hitPoint).magnitude;
+                        if (d < bestD && d < 0.25f) { bestD = d; best = bp; at = cp; n = (cp - c.bounds.center).sqrMagnitude > 1e-6f ? (cp - c.bounds.center).normalized : -dir; }
+                    }
+                if (best == null) return false;
+                var col = best.Collider != null ? best.Collider : best.GetComponent<Collider>();
+                var bone = col.transform;
+
+                // the body: the real player's if this corpse still has one, else a body of its own (like a creature, dead from the start)
+                Atsuko.BloodFlow.Body b;
+                IPlayer owner = best.Player;
+                if (owner != null) b = Atsuko.BloodFlow.Bodies.Get(owner);
+                else
+                {
+                    var rs = corpse.GetComponentsInChildren<Renderer>(true);
+                    var cs = new System.Collections.Generic.List<Collider>(parts.Length);
+                    foreach (var bp in parts) { var c = bp != null ? (bp.Collider != null ? bp.Collider : bp.GetComponent<Collider>()) : null; if (c != null) cs.Add(c); }
+                    b = Atsuko.BloodFlow.Bodies.GetForeign(corpse.transform, rs, cs.ToArray());
+                    if (b != null && !b.Dead)
+                    {
+                        // an old death: dead already (no death blast check, no fresh death bleeding), so the pool comes as soon as it is near
+                        float now = Time.time;
+                        b.ForeignDead = true; b.Dead = true; b.DeadAt = now - 30f; b.KillHit = b.HitSeq;
+                        b.ForgetColliders();
+                        b.SettlePos = b.Centre(); b.SettleAt = now - 1f;
+                    }
+                }
+                if (b == null) return false;
+                if (b.Planted.Count >= 14) b.Planted.RemoveAt(0);
+
+                // punch as a rifle round at range of that width (1 = a 5.45), scaled by "Round power"
+                float cal = caliberMm > 0.5f ? Mathf.Clamp(caliberMm / 7.62f, 0.6f, 1.6f) : 1f;
+                float punch = Mathf.Clamp(cal * 1.18f / 0.92f, 0.5f, 2f) * Shots.Power;
+                bool neck = best.BodyPartColliderType == EBodyPartColliderType.NeckFront || best.BodyPartColliderType == EBodyPartColliderType.NeckBack;
+                b.Planted.Add(new Atsuko.BloodFlow.PlantedHit
+                {
+                    Bone = bone, LP = bone.InverseTransformPoint(at), LN = bone.InverseTransformDirection(n), LD = bone.InverseTransformDirection(dir),
+                    Punch = punch, Part = best.BodyPartType, Neck = neck,
+                });
+                if (corpseLogs++ < 6) Plugin.Detail($"[BloodFlow] corpse wound kept (other mod): {best.BodyPartType} {bone.name}, {caliberMm:0.##} mm, punch {punch:0.00}, {(owner != null ? "player body" : "own body")}");
+                return true;
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] corpse wound (other mod): " + e.Message); return false; }
+        }
+        static int corpseLogs;
+
         // 1.1.8: blood thrown from a point (gibs flying off), and a pool under a point
         public static void BloodBurst(Vector3 at, Vector3 dir, float punch)
         {

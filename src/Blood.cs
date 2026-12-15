@@ -446,6 +446,40 @@ namespace Atsuko.BloodFlow
             try { Squib.Burst(ep, dir, punch, true); } catch (Exception ex) { Fault("creature exit burst", ex); }
         }
 
+        // 1.2.50: a hit another mod gave a corpse it laid down (GoreApi.WoundCorpse), made real now the body is near. The death was
+        // earlier, so it is quiet: entry (and exit when the round went through) wounds, soaked paint, flesh, a short bleed; no spray,
+        // squibs or wall blood. The pool comes from the body being dead (Bodies.TickBody).
+        internal static void OnPlanted(Body body, PlantedHit h)
+        {
+            if (fx == null || body == null || h.Bone == null) return;
+            Vector3 hp = h.Bone.TransformPoint(h.LP), hn = h.Bone.TransformDirection(h.LN).normalized, dir = h.Bone.TransformDirection(h.LD).normalized;
+            float punch = Mathf.Max(Mathf.Clamp(h.Punch, 0.4f, 2.2f), Plugin.MinPunch.Value);
+            float strength = 0.92f * punch, now = Time.time;
+            var pl = body.P as Player;
+            if (Plugin.Wounds.Value)
+            {
+                var w = Bodies.AddWound(body, h.Bone, hp, hn, false, strength);
+                w.BleedUntil = now + UnityEngine.Random.Range(8f, 20f) * Plugin.BleedTime.Value;
+                BodyPaint.Add(new BodyPaint.Stamp { B = body, P = hp, N = hn, Size = 0.045f * punch * Plugin.WoundSize.Value * (Bodies.Wet ? 0.55f : 1f), H = 0.15f, Tex = BodyPaint.Pick(Tex.Entry) }, true);
+                BodyPaint.Add(new BodyPaint.Stamp { B = body, P = hp, N = hn, Size = 0.07f * Mathf.Sqrt(punch) * Plugin.WoundSize.Value, H = 0.12f, Tex = BodyPaint.Pick(Tex.Soak) }, false);
+            }
+            try { if (World.Ready) Flesh.Hit(body, pl, h.Bone, hp, hn, strength, h.Part, false, h.Neck); } catch (Exception ex) { Fault("corpse flesh", ex); }
+            // the exit: same odds as a creature hit; only where the round really comes out of this bone's collider
+            float pExit = Plugin.ExitAlways.Value ? 1f : Mathf.InverseLerp(0.6f, 1.1f, punch);
+            if (h.Part == EBodyPart.Head) pExit = Mathf.Max(pExit, 0.5f);
+            if (UnityEngine.Random.value >= pExit) return;
+            var col = h.Bone.GetComponent<Collider>();
+            if (col == null || !col.Raycast(new Ray(hp + dir * 0.7f, -dir), out var eh, 0.7f) || (eh.point - hp).sqrMagnitude < 0.03f * 0.03f) return;
+            float big = Mathf.InverseLerp(0.8f, 1.7f, punch);
+            if (Plugin.Wounds.Value)
+            {
+                var w = Bodies.AddWound(body, h.Bone, eh.point, eh.normal, true, strength * Mathf.Lerp(1.15f, 1.8f, big));
+                w.BleedUntil = now + UnityEngine.Random.Range(8f, 20f) * Plugin.BleedTime.Value;
+                BodyPaint.Add(new BodyPaint.Stamp { B = body, P = eh.point, N = eh.normal, Size = 0.07f * Mathf.Clamp(0.5f + 0.5f * punch, 0.6f, 1.6f) * Plugin.WoundSize.Value * (Bodies.Wet ? 0.55f : 1f), H = 0.15f, Tex = BodyPaint.Pick(Tex.Exit) }, true);
+            }
+            try { if (World.Ready) Flesh.Hit(body, pl, h.Bone, eh.point, eh.normal, strength * Mathf.Lerp(1.1f, 1.7f, big), h.Part, true, h.Neck); } catch (Exception ex) { Fault("corpse flesh", ex); }
+        }
+
         // 1.1.8: blood thrown from a point with no body (a creature's gibs flying off): a burst, spray and drops round it
         internal static void WorldBurst(Vector3 at, Vector3 dir, float punch)
         {
