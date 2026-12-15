@@ -21,6 +21,12 @@ namespace Atsuko.BloodFlow
         // the knob ids are stored: never rename one
         internal static readonly Knob[] Knobs =
         {
+            new Knob { Id = "power", Group = "The round as a whole (1.2.49)", Name = "Power", Help = "How hard this round counts everywhere: wound size, cuts, head bursts, limbs." },
+            new Knob { Id = "headdmg", Group = "The round as a whole (1.2.49)", Name = "Head damage", Help = "How much of a head one hit takes (dynamic head)." },
+            new Knob { Id = "headburst", Group = "The round as a whole (1.2.49)", Name = "Head bursts / explodes", Help = "x the chances of a head burst and of the whole head exploding. 0 = never." },
+            new Knob { Id = "headhole", Group = "The round as a whole (1.2.49)", Name = "Clean hole through", Help = "x the chance of a clean hole through the head." },
+            new Knob { Id = "limboff", Group = "The round as a whole (1.2.49)", Name = "Limbs come off", Help = "x how easily arms and legs come off. 0 = never." },
+            new Knob { Id = "torso", Group = "The round as a whole (1.2.49)", Name = "Chest / belly opens", Help = "x how easily the chest and belly are torn open." },
             new Knob { Id = "entrysize", Group = "Wounds on the body", Name = "Entry wound size", Help = "The hole and the painted wound where the round goes in." },
             new Knob { Id = "exitsize",  Group = "Wounds on the body", Name = "Exit wound size", Help = "The hole and the painted wound where it comes out." },
             new Knob { Id = "exitodds",  Group = "Wounds on the body", Name = "Exit chance", Help = "How often it goes through (an exit wound and the blood behind). x3 = nearly always.", Max = 3f },
@@ -104,12 +110,12 @@ namespace Atsuko.BloodFlow
         static void Write() { if (Plugin.CalibreCfg != null) Designer.SetCalibres(Serialize(byCal)); }
 
         // ---------------- read / change ----------------
-        internal static float Get(string cal, int knob) { Sync(); return cal != null && byCal.TryGetValue(cal, out var a) ? a[knob] : 1f; }
+        internal static float Get(string cal, int knob) { var a = Arr(cal); return a != null ? a[knob] : 1f; }
         internal static void Set(string cal, int knob, float v)
         {
             Sync();
             if (string.IsNullOrEmpty(cal)) return;
-            if (!byCal.TryGetValue(cal, out var a)) a = byCal[cal] = Ones();
+            if (!byCal.TryGetValue(cal, out var a)) { var was = Arr(cal); a = byCal[cal] = was != null ? (float[])was.Clone() : Ones(); CalOwn.Split(cal); }
             a[knob] = Mathf.Clamp(v, 0f, Knobs[knob].Max);
             if (IsOnes(a)) byCal.Remove(cal);
             Write();
@@ -134,7 +140,16 @@ namespace Atsuko.BloodFlow
         internal static float[] Current;            // set by Blood.OnShot for the round that hit, cleared after the hit (Plugin.Hooks)
         internal static string CurrentCal;
         internal static float Now(int knob) => Current != null ? Current[knob] : 1f;
-        internal static string CalOf(EFT.Ballistics.Shot s) { try { return (s?.Ammo?.Template as AmmoTemplate)?.Caliber; } catch { return null; } }
+        internal static string CalOf(EFT.Ballistics.Shot s) { try { return KeyOf(s?.Ammo?.Template as AmmoTemplate); } catch { return null; } }
+        // 1.2.49: slugs have their own place in the calibre list ("Caliber12g slug"); until they get own values they use the shell's
+        const string SlugEnd = " slug";
+        internal static string KeyOf(AmmoTemplate a)
+        {
+            var c = a?.Caliber; if (c == null) return null;
+            return a.ProjectileCount <= 1 && (c == "Caliber12g" || c == "Caliber20g" || c == "Caliber23x75") ? c + SlugEnd : c;
+        }
+        internal static string ShellOf(string cal) => cal != null && cal.EndsWith(SlugEnd, StringComparison.Ordinal) ? cal.Substring(0, cal.Length - SlugEnd.Length) : null;
+        internal static float X(string id) => Now(K(id));
         internal static void ForShot(EFT.Ballistics.Shot s) => Enter(CalOf(s));
         // 1.2.20: the work of one calibre starts: its multipliers and its own settings (CalOwn) are in use until Done
         internal static void Enter(string cal)
@@ -142,7 +157,7 @@ namespace Atsuko.BloodFlow
             CurrentCal = cal; Current = Arr(cal);
             CalOwn.Use(cal);
         }
-        internal static float[] Arr(string cal) { if (cal == null) return null; Sync(); return byCal.TryGetValue(cal, out var a) ? a : null; }
+        internal static float[] Arr(string cal) { if (cal == null) return null; Sync(); if (byCal.TryGetValue(cal, out var a)) return a; var sh = ShellOf(cal); return sh != null && !CalOwn.HasOwn(cal) && byCal.TryGetValue(sh, out a) ? a : null; }
         internal static void Done() { Current = null; CurrentCal = null; CalOwn.Off(); }
         // Gore makes head blowouts a few frames after the hit: the last head hit's calibre is kept for them for 3 s
         static string lastHead; static float lastHeadAt = -99f;

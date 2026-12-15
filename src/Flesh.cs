@@ -34,6 +34,7 @@ namespace Atsuko.BloodFlow
             if (!Plugin.FleshWounds.Value || World.Flesh == null || b == null || bone == null) return;
             bool head = part == EBodyPart.Head && !neck;     // the neck counts as the head in the game (2026-12-05)
             if (head && !Plugin.HeadWounds.Value) return;  // off: Atsuko's Gore's solid head draws heads
+            if (head && Atsuko.Gore.HeadMorph.Has(p)) return;   // 1.2.49: this head is damaged for real, nothing painted on it
             if (Bodies.InOpening(b, pos)) return;          // 1.0.8: inside one of Gore's real torso openings: the real insides show
             if (head) strength *= 1.4f;                    // heads open up sooner (skull after ~2 hits in one place, brain after ~3)
             n = n.normalized;

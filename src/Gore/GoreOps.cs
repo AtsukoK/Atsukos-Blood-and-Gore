@@ -13,6 +13,7 @@ namespace Atsuko.Gore
     // gore decisions that were made on every machine by itself (random rolls) are made on one and sent:
     //   1 = explosion gore on a body (killed by a blast, or a dead body near one): the "lead" player (BodySync.Lead) decides
     //   2 = cut in half by a mod weapon, 3 = limb off by a mod weapon: the machine that did it
+    //   5 = a hit on a dead man's head (1.2.49): what it does (explode / clean hole / burst) and the damage on the head, as the shooter's machine has it
     //   4 = the blood of a mod weapon's hit (stakes, blades, beams: their shots are made on the shooter's machine only)
     // The receiver runs the same code with the same random seed, at points given relative to the body.
     // object[] { Sender, Victim, Kind, Seed, Flags, I1, S1, A, B, C, F }
@@ -79,6 +80,9 @@ namespace Atsuko.Gore
             string path = GoreSync.Path(((Component)p).transform, hit);
             Send(p, 3, seed, 0, 0, path, hit.InverseTransformPoint(at), hit.InverseTransformDirection(dir), Vector3.zero, null);
         }
+
+        // flags: Shots.HeadDo; a / b / c in the head bone's space
+        internal static void SendHead(Player p, int seed, int flags, int pellets, Vector3 a, Vector3 b, Vector3 c, float[] f) => Send(p, 5, seed, flags, pellets, null, a, b, c, f);
 
         static readonly AccessTools.FieldRef<Shot, RaycastHit> shotHit = AccessTools.FieldRefAccess<Shot, RaycastHit>("_hit");
         static readonly AccessTools.FieldRef<Shot, Vector3> shotVel = AccessTools.FieldRefAccess<Shot, Vector3>("_currentVelocity");
@@ -161,6 +165,10 @@ namespace Atsuko.Gore
                     Seeded(op.Seed, () => GoreApi.CutLimbHere(p, hit, at, dir));
                     break;
                 }
+                case 5:
+                    if (Shots.Living(p)) return false;
+                    Shots.HeadFromNet(p, op.Seed, op.Flags, op.I1, op.A, op.B, op.C, op.F);
+                    break;
                 case 4: Blood(op); break;
                 default: return true;
             }

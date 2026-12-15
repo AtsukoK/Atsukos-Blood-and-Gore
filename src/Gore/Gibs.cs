@@ -70,6 +70,7 @@ namespace Atsuko.Gore
             void Add(GameObject g, Material[] m) { if (g != null && m != null && m.Length > 0) l.Add((g, m)); }
             Add(Skull, skullM); Add(Brain, brainM); Add(BrainPieces, brainM); Add(Meat, meatM); Add(BoneModel, boneM); Add(Torso, torsoM); Add(Guts, gutsM);
             if (HeadReady) { try { Add(HeadCore, new[] { HeadMat(true), HeadBloodyMat() }); } catch { } }
+            if (HeadMorph.On) { try { Add(HeadMorph.SkullModel, HeadMorph.WarmMats()); } catch { } }
             return l;
         }
 
@@ -86,6 +87,8 @@ namespace Atsuko.Gore
             Guts = b.LoadAsset<GameObject>(M + "Guts/guts_pieces.fbx");
             HeadCore = b.LoadAsset<GameObject>(M + "Head/head_core.fbx");
             HeadField = b.LoadAsset<Texture3D>(M + "Head/head_field.asset");
+            HeadMorph.SkullModel = b.LoadAsset<GameObject>(M + "Skull/skull.fbx"); HeadMorph.Wet = b.LoadAsset<Shader>("Assets/Gore/GoreSkinWet.shader");   // 1.2.49
+            Plugin.Log.LogInfo($"[Gore] dynamic heads: skull {HeadMorph.SkullModel != null}, wet skin shader {(HeadMorph.Wet == null ? "NOT loaded" : HeadMorph.Wet.isSupported ? "loaded" : "not supported")}");
             headFit = HeadCore != null && HeadMap.Fit(HeadCore, out HeadToCore);
             Plugin.Log.LogInfo($"[Gore] solid head: model {HeadCore != null}, field {HeadField != null}, map {(headFit ? "fitted" : "NOT fitted")}");
             skullM = Mats(b, M + "Skull/skull", new Color(0.72f, 0.64f, 0.54f), 0.45f, 0f, 1f, 2f);
@@ -98,6 +101,9 @@ namespace Atsuko.Gore
             gutsM = Mats(b, M + "Guts/guts", new Color(0.85f, 0.7f, 0.68f), 0.4f, 0f, 1f, 3f);
             Plugin.Log.LogInfo($"[Gore] models: skull {Skull != null}, brain {Brain != null}, brain chunks {BrainPieces != null}, meat {Meat != null}, bone {BoneModel != null}, ribcage {Torso != null}, organs {Guts != null}");
         }
+
+        // 1.2.49: one material of the inside of a dynamic head
+        internal static Material HeadPart(string tex, Color tint, float blood, float part) => Mats(Atsuko.BloodFlow.Plugin.Bundle, "Assets/Gore/Models/" + tex, tint, blood, part)[0];
 
         static Material[] Mats(AssetBundle b, string tex, Color tint, float blood, params float[] parts)
         {

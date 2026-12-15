@@ -278,7 +278,7 @@ namespace Atsuko.BloodFlow
             float cal = s.BulletDiameterMilimeters > 0.5f ? Mathf.Clamp(s.BulletDiameterMilimeters / 7.62f, 0.6f, 1.6f) : 1f;
             float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(s.VelocitySqrMagnitude));
             float strength = cal * (0.7f + 0.6f * energy);
-            float punch = Mathf.Max(Mathf.Clamp(strength / 0.92f, 0.5f, 2f), Plugin.MinPunch.Value);
+            float punch = Mathf.Max(Mathf.Clamp(strength / 0.92f, 0.5f, 2f), Plugin.MinPunch.Value) * Atsuko.Gore.Shots.Power;
             strength = Mathf.Max(strength, 0.92f * punch);
             if (hn.sqrMagnitude < 0.01f) hn = -dir;
             Bodies.KeepFarHit(body, new FarHit { Bone = bone, LP = bone.InverseTransformPoint(hp), LN = bone.InverseTransformDirection(hn.normalized), Exit = false, Neck = neck, Bare = bare,
@@ -331,6 +331,7 @@ namespace Atsuko.BloodFlow
                 strength = Mathf.Max(strength, 0.92f * punch);
                 energy = Mathf.Max(energy, Mathf.Clamp01(0.8f * punch));   // a 5.45 at range: ~0.8
             }
+            { float pw = Atsuko.Gore.Shots.Power; if (pw != 1f) { punch *= pw; strength *= pw; } }   // 1.2.49 round power (all / this calibre)
 
             // 0.14.28 (user): what the spray and splats grow with: the round power (5.45 = 0.715 as its width gave), or the width as before
             float sz = Plugin.SizeByPower.Value ? 0.715f * punch : cal;
@@ -410,7 +411,7 @@ namespace Atsuko.BloodFlow
             body.HitSeq++; Spray.HitBody = body; Spray.HitNo = body.HitSeq;   // 1.1.23 (cleared by the caller, GoreApi)
             dir = dir.sqrMagnitude > 1e-6f ? dir.normalized : -hn;
             if (hn.sqrMagnitude < 0.01f) hn = -dir;
-            punch = Mathf.Max(Mathf.Clamp(punch, 0.4f, 2.2f), Plugin.MinPunch.Value);
+            punch = Mathf.Max(Mathf.Clamp(punch, 0.4f, 2.2f), Plugin.MinPunch.Value) * Atsuko.Gore.Shots.Power;
             float strength = 0.92f * punch, energy = Mathf.Clamp01(0.8f * punch), sz = Plugin.SizeByPower.Value ? 0.715f * punch : 1f;
             var part = head ? EBodyPart.Head : EBodyPart.Chest;
             if (Plugin.Wounds.Value)

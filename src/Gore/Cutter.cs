@@ -27,7 +27,7 @@ namespace Atsuko.Gore
         public readonly Dictionary<int, int> HoleRoot = new Dictionary<int, int>(), HoleExt = new Dictionary<int, int>();   // 1.1.9: extensions
         // 1.0.29: the plain holes' flesh bowls, so an opening made over / beside them takes them away (red impact holes on the cut, user)
         public readonly List<(GameObject go, float r)> Bowls = new List<(GameObject, float)>();
-        public float NextGore;
+        public float NextGore, NextHead;   // 1.2.49: the head has its own (pellets on the chest no longer swallow those on the head)
         // every shot that reached this body (dead): bone + local point; chests open and limbs come off only after several in one place
         public readonly List<(Transform bone, Vector3 local)> Hits = new List<(Transform, Vector3)>();
         // 0.9.0: shots on arms and legs with their weight (punch cubed: a 5.45 = 1); a limb comes off after enough on one spot

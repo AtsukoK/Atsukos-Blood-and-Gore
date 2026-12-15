@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    public static class GoreMesh
+    public static partial class GoreMesh
     {
         static float Hash(Vector3 p, float seed)
         {
@@ -256,7 +256,7 @@ namespace Atsuko.Gore
 
         // the cut on lists in memory: P = world points (new ones appended), tris = per-submesh index lists (replaced), newFrom =
         // how each vertex past the mesh's own came about (appended)
-        static int ClipCore(List<Vector3> P, List<int>[] tris, List<(int a, int b, float t)> newFrom, System.Func<Vector3, float> sd, float reach, Vector3 near)
+        internal static int ClipCore(List<Vector3> P, List<int>[] tris, List<(int a, int b, float t)> newFrom, System.Func<Vector3, float> sd, float reach, Vector3 near)
         {
             int nv = P.Count;
             var d = new float[nv]; bool anyIn = false; float reach2 = reach * reach;
@@ -345,7 +345,7 @@ namespace Atsuko.Gore
             public List<(float w, Vector3[] dv, Vector3[] dn, Vector3[] dt)>[] BsOut;
         }
 
-        static Prep Blend(Chan c, int n0, List<(int a, int b, float t)> newFrom)
+        internal static Prep Blend(Chan c, int n0, List<(int a, int b, float t)> newFrom)
         {
             int nn = n0 + newFrom.Count;
             var pos = c.pos; var nrm = c.nrm; var tan = c.tan; var col = c.col; var uvs = c.uvs; var dims = c.dims;
@@ -568,7 +568,7 @@ namespace Atsuko.Gore
         // longer than maxEdge. An edge is split for both triangles that share it (no cracks). Works on the lists only (no mesh write).
         // 1.0.88: band is worked out once per vertex (was 3 times per triangle per pass), and a submesh's list is only rebuilt when
         // one of its edges was split.
-        static void RefineCore(List<Vector3> P, List<int>[] tris, List<(int a, int b, float t)> newFrom, System.Func<Vector3, float> band, float maxEdge, int passes = 5, int maxNew = 20000)
+        internal static void RefineCore(List<Vector3> P, List<int>[] tris, List<(int a, int b, float t)> newFrom, System.Func<Vector3, float> band, float maxEdge, int passes = 5, int maxNew = 20000)
         {
             if (band == null || maxEdge <= 1e-4f) return;
             int subs = tris.Length;

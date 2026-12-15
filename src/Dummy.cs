@@ -331,6 +331,7 @@ namespace Atsuko.BloodFlow
         {
             if (cal == null) return "?";
             if (names.TryGetValue(cal, out var n)) return n;
+            var shell = CalMods.ShellOf(cal); if (shell != null) return Pretty(shell) + " slug";
             string c = cal.StartsWith("Caliber") ? cal.Substring(7) : cal;
             var m = System.Text.RegularExpressions.Regex.Match(c, @"^(\d+)x(\d+)(.*)$");
             if (m.Success)
@@ -351,7 +352,8 @@ namespace Atsuko.BloodFlow
                 foreach (var kv in Singleton<ItemFactory>.Instance.ItemTemplates)
                 {
                     if (!(kv.Value is AmmoTemplate a) || string.IsNullOrEmpty(a.Caliber) || a.HasGrenaderComponent || a.Damage <= 0f) continue;
-                    if (!by.TryGetValue(a.Caliber, out var r)) by[a.Caliber] = r = new Round { Cal = a.Caliber, Name = Pretty(a.Caliber) };
+                    string ck = CalMods.KeyOf(a);   // 1.2.49: slugs apart from buckshot
+                    if (!by.TryGetValue(ck, out var r)) by[ck] = r = new Round { Cal = ck, Name = Pretty(ck) };
                     r.Loads.Add(a);
                 }
                 foreach (var r in by.Values)

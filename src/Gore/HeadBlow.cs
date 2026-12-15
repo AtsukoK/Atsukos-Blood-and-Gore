@@ -29,11 +29,23 @@ namespace Atsuko.Gore
             n = (side.normalized * 0.75f + up * 0.85f).normalized;
             if (side.sqrMagnitude < 1e-4f) n = up;
             float r = Plugin.HeadBlowSize.Value * Mathf.Lerp(0.92f, 1.1f, Mathf.InverseLerp(0.8f, 1.6f, power)) * Mathf.Clamp(0.75f + 0.25f * Punch, 0.85f, 1.25f);   // 0.8.4: bigger rounds take more
-            if (!Cutter.BlowSkin(p, b, head, centre + n * 0.09f, n, r, out hole, out int cut)) return false;
-            Cutter.BlowBowl(b, head, hole, n, r, CoreMatrix(b, head, fwd, up), centre);
+            // 1.2.49 the dynamic head: the burst is one more (big) hit on it, from inside out
+            bool morph = false; int cut = 0;
+            if (HeadMorph.On)
+            {
+                float sz = r * Random.Range(0.9f, 1.1f);
+                var big = new HeadShape.Hit { P = HeadMorph.PointIn(head, centre + n * 0.09f), D = HeadMorph.DirIn(head, -n), Bone = Mathf.Min(0.09f, sz * 0.62f), Hole = 0.018f, R = Mathf.Min(0.13f, sz), Depth = 0.004f * Plugin.HeadCave.Value, Crater = Mathf.Min(0.055f, sz * 0.36f * Plugin.HeadBrain.Value), Blood = 0.95f };
+                morph = HeadMorph.Add(p, b, head, new[] { big });
+            }
+            if (morph) hole = centre + n * 0.09f;
+            else
+            {
+                if (!Cutter.BlowSkin(p, b, head, centre + n * 0.09f, n, r, out hole, out cut)) return false;
+                Cutter.BlowBowl(b, head, hole, n, r, CoreMatrix(b, head, fwd, up), centre);
+            }
             BlowHoleR = r;   // 0.9.2: the opening's radius, for Blood Flow's pour (Blood.Bowl)
             BlowCentre = centre; BlowR = Mathf.Max(0.04f, (hole - centre).magnitude); BlowAxis = BlowR > 0.04f ? (hole - centre).normalized : n;
-            int flaps = Plugin.HeadFlaps.Value > 0 ? Cutter.LastFlaps(b, head, hole, n, r, Plugin.HeadFlaps.Value) : 0;
+            int flaps = !morph && Plugin.HeadFlaps.Value > 0 ? Cutter.LastFlaps(b, head, hole, n, r, Plugin.HeadFlaps.Value) : 0;
             int gear = Plugin.HeadGearOff.Value ? Cutter.KnockGear(p, b, head, dir, n, power) : 0;
             if (Plugin.HeadSnap.Value > 0f) Snap(head, ((dir.normalized * 0.8f + n * 0.3f).normalized * 4f * Plugin.HeadSnap.Value * Mathf.Clamp(power, 0.8f, 1.5f)));
             BackSpray(hole, dir.normalized, n, power, ((Component)p).transform);

@@ -18,6 +18,9 @@ namespace Atsuko.Gore
             public Vector3 At, Dir, N;           // in the bone's space
             public float Strength, Due, Until, Energy; public int Tries, Frame, Pellets = 1;
             public string Cal;   // 1.2.20: the round's calibre (its own settings when the gore is made)
+            // 1.2.49 shotguns: pellets in the shell (1 = not a shotgun), who fired, how far, every pellet that hit this part (head: in the head bone's space)
+            public int Round = 1; public string Shooter; public float Born, Dist; public List<(Vector3 At, Vector3 Dir, float E)> Pel;
+            public bool Told;   // Fika: the head part of this hit comes as its own message (GoreOps 5)
             public int Auth, Seed, ForcedGate = 9;   // 1.0.33 Fika sync: GoreSync.Authority (3 = from the network), the decision's seed, the decider's paint gate
         }
 
@@ -96,9 +99,15 @@ namespace Atsuko.Gore
                     if (au != 2) Ragdolls.Shot(col, dir, s.HitPoint, e > 0f ? e : 1500f * energy);   // 0.9.3: push the dead body
                 }
                 // shotgun pellets landing together on one body part count as one bigger hit
+                // 1.2.49: pellets of one shell can land a frame or two apart: up to 50 ms counts as together; each one's place is kept
+                int round = 1; try { round = Mathf.Max(1, (s.Ammo?.Template as EFT.InventoryLogic.AmmoTemplate)?.ProjectileCount ?? 1); } catch { }
+                bool neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack;
+                var hb = round > 1 && bpc.BodyPartType == EBodyPart.Head && !neck ? p.PlayerBones?.Head?.Original : null;
                 foreach (var q in pending)
-                    if (q.P == p && q.Frame == Time.frameCount && q.Part == bpc.BodyPartType)
+                    if (q.P == p && q.Part == bpc.BodyPartType && (q.Frame == Time.frameCount || round > 1 && q.Round > 1 && q.Shooter == shooter0 && Time.time - q.Born < 0.05f))
                     {
+                        if (hb != null) (q.Pel ?? (q.Pel = new List<(Vector3, Vector3, float)>())).Add((hb.InverseTransformPoint(s.HitPoint), hb.InverseTransformDirection(dir), e));
+                        if (q.Neck && !neck) { q.Neck = false; q.Bone = bone; q.Col = col; q.At = bone.InverseTransformPoint(s.HitPoint); q.Dir = bone.InverseTransformDirection(dir); q.N = bone.InverseTransformDirection(s.HitNormal); }   // a pellet in the face beats one in the neck
                         q.Energy += e; q.Pellets++; q.Strength = Mathf.Max(q.Strength, cal * (0.7f + 0.6f * energy)) + 0.08f;
                         return;
                     }
@@ -106,10 +115,11 @@ namespace Atsuko.Gore
                 pending.Add(new Pending
                 {
                     Auth = GoreSync.Authority(shooter), Cal = Atsuko.BloodFlow.CalMods.CurrentCal,
-                    P = p, Bone = bone, Col = col, Part = bpc.BodyPartType,
-                    Neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack,
+                    P = p, Bone = bone, Col = col, Part = bpc.BodyPartType, Round = round, Shooter = shooter0, Born = Time.time, Dist = Vector3.Distance(s.MasterOrigin, s.HitPoint),
+                    Pel = hb != null ? new List<(Vector3, Vector3, float)> { (hb.InverseTransformPoint(s.HitPoint), hb.InverseTransformDirection(dir), e) } : null,
+                    Neck = neck,
                     At = bone.InverseTransformPoint(s.HitPoint), Dir = bone.InverseTransformDirection(dir), N = bone.InverseTransformDirection(s.HitNormal),
-                    Strength = cal * (0.7f + 0.6f * energy), Due = Time.time, Until = Time.time + 2.5f /* 1.0.47: the Deck host's word on a death came up to 1023 ms late: the 1 s wait dropped those kills' gore */, WasAlive = alive, Energy = e, Frame = Time.frameCount
+                    Strength = cal * (0.7f + 0.6f * energy), Due = Time.time + (round > 1 ? 0.04f : 0f), Until = Time.time + 2.5f /* 1.0.47: the Deck host's word on a death came up to 1023 ms late: the 1 s wait dropped those kills' gore */, WasAlive = alive, Energy = e, Frame = Time.frameCount
                 });
             }
             catch (Exception e) { Plugin.Log.LogError("[Gore] hit: " + e.Message); }
@@ -143,7 +153,10 @@ namespace Atsuko.Gore
         // two paint gates (entry, exit): either deep enough cuts; either painted holds it back; no paint at both = hit rules
         static int Merge(int a, int b) => a > 0 || b > 0 ? 1 : a == 0 || b == 0 ? 0 : -1;
 
-        internal static float Punch(float energyJ, float strength) => Mathf.Max(Plugin.MinPunch.Value, energyJ > 1f ? Mathf.Clamp(Mathf.Pow(energyJ / 1300f, 1f / 3f), 0.4f, 2.2f) : Mathf.Clamp(strength / 0.9f, 0.5f, 2f));
+        // 1.2.49: x Round power (all rounds / this calibre's own value) x the calibre's quick scale
+        internal static float Power => (Plugin.RoundPower != null ? Plugin.RoundPower.Value : 1f) * Atsuko.BloodFlow.CalMods.X("power");
+        internal static float Raw(float energyJ, float strength) => energyJ > 1f ? Mathf.Clamp(Mathf.Pow(energyJ / 1300f, 1f / 3f), 0.4f, 2.2f) : Mathf.Clamp(strength / 0.9f, 0.5f, 2f);
+        internal static float Punch(float energyJ, float strength) => Mathf.Max(Plugin.MinPunch.Value, Raw(energyJ, strength)) * Power;
 
         // 1.0.70 (user: big-round kills on an arm or leg never took it off; log: "big round on living X LeftArm: cut at once",
         // the man dies a frame later, no "cut X at ..."): the living cut runs while he still lives, so the limb rules were skipped and
@@ -195,7 +208,7 @@ namespace Atsuko.Gore
                 {
                     Atsuko.BloodFlow.CalMods.Enter(d.Cal);   // 1.2.20
                     bool arm = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm;
-                    float ease = Mathf.Max(0.01f, Plugin.DismemberEase.Value * (arm ? Plugin.ArmEase.Value : Plugin.LegEase.Value));
+                    float ease = Mathf.Max(0.01f, Plugin.DismemberEase.Value * Atsuko.BloodFlow.CalMods.X("limboff") * (arm ? Plugin.ArmEase.Value : Plugin.LegEase.Value));
                     float lpunch = Punch(d.Energy, d.Strength);
                     if (GoreApi.Spared(d.P)) continue;   // 1.0.100: a weapon asked to spare the limbs
                     bool big = lpunch >= Plugin.BigCutPunch.Value && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigCutChance.Value * ease);
@@ -286,7 +299,7 @@ namespace Atsuko.Gore
                 var d = new Pending
                 {
                     P = p, Bone = bone, Col = bone.GetComponent<Collider>(), Part = (EBodyPart)h.Part, Neck = h.Neck, WasAlive = h.WasAlive,
-                    At = h.At, Dir = h.Dir, N = h.N, Strength = h.Strength, Energy = h.Energy, Pellets = h.Pellets, Seed = h.Seed, ForcedGate = h.Gate, Auth = 3
+                    At = h.At, Dir = h.Dir, N = h.N, Strength = h.Strength, Energy = h.Energy, Pellets = Mathf.Abs(h.Pellets), Told = h.Pellets < 0, Seed = h.Seed, ForcedGate = h.Gate, Auth = 3
                 };
                 // 1.1.1: never on this machine's own player (a hit by our own shots is skipped too), nor on a human player still standing
                 if (p.IsYourPlayer) return true;
@@ -321,11 +334,94 @@ namespace Atsuko.Gore
             if (LimbBody.ShotPieces++ < 10) Plugin.Detail($"[Gore] cut limb shot: {lb.name}{(was ? " (was frozen, woken)" : "")}, {e:0} J");
         }
 
+        // ---------------- 1.2.49: a round (or a shell of buckshot) on a dead man's head ----------------
+        const int FExplode = 1, FThrough = 2, FKill = 4, FExit = 8, FSmall = 16;
+
+        // the machine that fired: the rolls and the damage; the same result goes to everyone
+        static void HeadShot(Pending d, GoreBody b, Transform head, Vector3 at, Vector3 dir, bool exits, Vector3 ep)
+        {
+            float punch = Punch(d.Energy, d.Strength), raw = Raw(d.Energy, d.Strength), burst = Atsuko.BloodFlow.CalMods.X("headburst");
+            bool small = false, tight = false; float wide = 0f; int n = d.Pel != null ? d.Pel.Count : 0;
+            if (n > 0 && Plugin.PelletHead.Value != PelletMode.AddTogether)
+            {
+                for (int i = 0; i < n; i++) for (int j = i + 1; j < n; j++) wide = Mathf.Max(wide, Vector3.Distance(d.Pel[i].At, d.Pel[j].At));
+                tight = Plugin.PelletHead.Value == PelletMode.TightGroupBlowsOut && n >= 2 && n >= Mathf.CeilToInt(Plugin.PelletShare.Value * d.Round - 0.01f) && wide <= Plugin.PelletGroup.Value && (Plugin.PelletFar.Value <= 0f || d.Dist <= Plugin.PelletFar.Value);
+                small = !tight;
+                if (tight)
+                {
+                    // the middle of the group
+                    Vector3 a = Vector3.zero, w = Vector3.zero; foreach (var q in d.Pel) { a += q.At; w += q.Dir; }
+                    at = head.TransformPoint(a / n); dir = head.TransformDirection(w.normalized).normalized;
+                    raw = Mathf.Max(raw, 1.7f); punch = Mathf.Max(punch, 1.5f);
+                }
+                else { raw = Plugin.PelletPower.Value; punch = raw * Power; exits = false; }
+            }
+            // the killing shot on the head: a chance it blows the brains out at once (the big burst) and the head gushes
+            // (0.8.4) the chance follows the round's punch: the setting is the chance for a 5.45 rifle round; pistols seldom, full
+            // rifle rounds mostly, .338 / 12.7 / slugs nearly always
+            float chance = Plugin.HeadBurstByRound.Value ? 1f - Mathf.Pow(1f - Mathf.Clamp(Plugin.HeadKillBurst.Value, 0f, 0.999f), Mathf.Pow(punch, 3.5f)) : Plugin.HeadKillBurst.Value;
+            chance = Mathf.Clamp01(chance * burst);
+            bool kill = !small && (tight ? burst > 0f : d.WasAlive && UnityEngine.Random.value < chance);
+            // 1.0.31 (user: the AK-50 sometimes did nothing: the burst was only ever rolled on the killing shot of a living man, so a
+            // .50 into a head already dead only chipped it): rounds from "whole head explodes from round power" take the whole
+            // head on any hit; a killing burst is the whole head by chance (x the round's power cubed)
+            bool bigFull = Plugin.HeadFull.Value && !small && !tight && burst > 0f && d.Energy > 1f && punch >= Plugin.HeadFullFrom.Value;
+            bool chanceFull = Plugin.HeadFull.Value && kill && UnityEngine.Random.value < Mathf.Clamp01(tight ? Plugin.PelletExplode.Value * burst : Plugin.HeadFullChance.Value * burst * punch * punch * punch);
+            // 1.0.76 (user): or a clean hole through the head (rifle-class killing shots; the whole head went first)
+            bool through = !bigFull && !chanceFull && Plugin.HeadThrough.Value && d.WasAlive && !small && !tight && !b.Through && HeadMorph.Of(b) == null && punch >= 0.8f
+                && UnityEngine.Random.value < Plugin.HeadThroughChance.Value * Atsuko.BloodFlow.CalMods.X("headhole");
+            int flags = (bigFull || chanceFull ? FExplode : 0) | (through ? FThrough : 0) | (kill ? FKill : 0) | (exits ? FExit : 0) | (small ? FSmall : 0);
+
+            // what it does to the head itself
+            var f = new List<float> { punch, d.Strength };
+            float dmg = Plugin.HeadDmg.Value * Atsuko.BloodFlow.CalMods.X("headdmg"), least = Plugin.HeadWeakest.Value;
+            void One(Vector3 lp, Vector3 ld, float x, bool exit)
+            {
+                var h = HeadShape.Round(HeadMorph.PointIn(head, lp), HeadMorph.DirIn(head, ld), x, dmg * UnityEngine.Random.Range(0.8f, 1.25f));
+                float ex = Plugin.HeadExitAmt.Value; if (exit && ex > 0f) h.Exit = Mathf.Min(0.08f, Mathf.Max(0.012f, h.Bone * 1.15f) * ex);
+                h.Hole *= Plugin.HeadHoleSize.Value; h.Depth *= Plugin.HeadCave.Value; h.Sag *= Plugin.HeadCave.Value; h.Crater = Mathf.Min(0.06f, h.Crater * Plugin.HeadBrain.Value);
+                HeadShape.Pack(h, f);
+            }
+            if (small) for (int i = 0; i < n && i < Mathf.Min(Plugin.PelletHoles.Value, 14); i++) One(head.TransformPoint(d.Pel[i].At), head.TransformDirection(d.Pel[i].Dir), raw * Power, false);
+            else { float x = Mathf.Max(least, raw) * Power; One(at, dir, x, !tight && (x >= 0.85f || UnityEngine.Random.value < 0.35f)); }
+
+            if (headLogs++ < 40) Plugin.Detail($"[Gore] head shot on {d.P.Profile?.Nickname}{(d.WasAlive ? " (killing)" : "")}: {Atsuko.BloodFlow.CalMods.CurrentCal}, {d.Energy:0} J{(d.Round > 1 ? $", {n} of {d.Round} pellets within {wide * 100f:0} cm at {d.Dist:0} m: {(tight ? "TIGHT GROUP" : small ? "small holes" : "added together")}" : "")}, power {punch:0.00}, burst chance {chance * 100f:0}% -> {((flags & FExplode) != 0 ? "WHOLE HEAD" : through ? "clean hole through" : kill ? "BURST" : "no burst")}");
+            Vector3 la = head.InverseTransformPoint(at), lb = head.InverseTransformDirection(dir), lc = head.InverseTransformPoint(ep); var fa = f.ToArray(); int seed = UnityEngine.Random.Range(1, int.MaxValue);
+            if (d.Auth == 1) GoreOps.SendHead(d.P, seed, flags, n, la, lb, lc, fa);
+            GoreOps.Seeded(seed, () => HeadDo(d.P, b, head, flags, at, dir, ep, fa));
+        }
+
+        internal static void HeadFromNet(Player p, int seed, int flags, int pellets, Vector3 a, Vector3 b, Vector3 c, float[] f)
+        {
+            var head = p.PlayerBones?.Head?.Original; if (head == null || f == null || f.Length < 2 || VcLink.HeadGone(p)) return;
+            var body = Cutter.Get(p); if (Cutter.AlreadyOff(body, head)) return;
+            body.HeadAt = a; body.HeadDir = b; body.HasHeadHit = true; body.HeadStrength = f[1];
+            GoreOps.Seeded(seed, () => HeadDo(p, body, head, flags, head.TransformPoint(a), head.TransformDirection(b).normalized, head.TransformPoint(c), f));
+        }
+
+        // every machine, from the same seed
+        static void HeadDo(Player p, GoreBody b, Transform head, int flags, Vector3 at, Vector3 dir, Vector3 ep, float[] f)
+        {
+            float punch = f[0], strength = f[1]; made++;
+            if ((flags & FExplode) != 0 && Head.Explode(p, b, head, at, dir, punch)) return;
+            if ((flags & FThrough) != 0 && Head.Through(p, b, head, at, dir, punch)) return;
+            if (HeadMorph.On)
+            {
+                var hits = new List<HeadShape.Hit>(); for (int i = 2; i + HeadShape.Floats <= f.Length; i += HeadShape.Floats) hits.Add(HeadShape.Unpack(f, i));
+                HeadMorph.Add(p, b, head, hits);
+            }
+            Head.Punch = Plugin.HeadBurstByRound.Value ? punch : 1f;
+            bool exits = (flags & FExit) != 0, kill = (flags & FKill) != 0;
+            Head.Chunks(p, b, head, at, dir, (flags & FSmall) != 0 ? 0.35f : strength * 0.7f, false, false);
+            if (exits || kill) Head.Chunks(p, b, head, exits ? ep : at, dir, strength, true, kill);
+        }
+
         static void ApplyInner(Pending d)
         {
             var b = Cutter.Get(d.P);
             float now = Time.time;
             Vector3 at = d.Bone.TransformPoint(d.At), dir = d.Bone.TransformDirection(d.Dir).normalized, n = d.Bone.TransformDirection(d.N).normalized;
+            if (d.Round > 1 && d.Part != EBodyPart.Head) d.Energy *= Plugin.PelletBody.Value;   // 1.2.49
             b.Hits.Add((d.Bone, d.At));                 // counted even when no gore is made now (pellets, holes full)
             bool limb = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm || d.Part == EBodyPart.LeftLeg || d.Part == EBodyPart.RightLeg;
             // 0.9.0 (user): every shot on an arm / leg counts by its punch cubed (5.45 = 1, 7.62x54R ~2.5, .338 ~5; pistols count as the
@@ -340,8 +436,12 @@ namespace Atsuko.Gore
                 float spot = Plugin.LimbSpotSize.Value;
                 foreach (var h in b.LimbDmg) if (h.bone == d.Bone && (h.local - d.At).sqrMagnitude < spot * spot) lhere += h.w;
             }
-            if (now < b.NextGore) return;               // a shotgun's pellets: one gore step per body per moment
-            b.NextGore = now + 0.06f;
+            if (d.Part == EBodyPart.Head) { if (now < b.NextHead) return; b.NextHead = now + 0.05f; }   // 1.2.49: pellets on the chest in the same shot swallowed the ones on the head
+            else
+            {
+                if (now < b.NextGore) return;               // a shotgun's pellets: one gore step per body per moment
+                b.NextGore = now + 0.06f;
+            }
             if (n.sqrMagnitude < 0.5f) n = -dir;
 
             // where the round came out: through the hit collider from the far side
@@ -384,7 +484,7 @@ namespace Atsuko.Gore
                 GoreSync.Send(new GoreSync.Hit
                 {
                     Sender = GoreSync.MyId(), Victim = d.P.ProfileId, BonePath = GoreSync.Path(((Component)d.P).transform, d.Bone), Part = (int)d.Part,
-                    Pellets = d.Pellets, Seed = d.Seed, Gate = gate, Neck = d.Neck, WasAlive = d.WasAlive, At = d.At, Dir = d.Dir, N = d.N,
+                    Pellets = d.Part == EBodyPart.Head && Plugin.HeadChunks.Value ? -d.Pellets : d.Pellets /* < 0: what it does to the head comes as GoreOps 5 */, Seed = d.Seed, Gate = gate, Neck = d.Neck, WasAlive = d.WasAlive, At = d.At, Dir = d.Dir, N = d.N,
                     Strength = d.Strength, Energy = d.Energy
                 });
             if (ptc && gateLogs < 30) { gateLogs++; Plugin.Detail($"[Gore] paint then cut on {d.P.Profile?.Nickname} {d.Part}: punch {punchNow:0.00}{(atOnce ? " (cuts at once)" : "")}, paint depth {Atsuko.BloodFlow.Flesh.LevelAt(d.P, at):0.00}{(exits ? $" / exit {Atsuko.BloodFlow.Flesh.LevelAt(d.P, ep):0.00}" : "")} -> {(gate > 0 ? "CUT" : gate == 0 ? "paint only" : "no paint: hit rules")}"); }
@@ -409,7 +509,8 @@ namespace Atsuko.Gore
             // those rounds never opened, chipped or burst a head at all. Now the head counts the round's energy (punch, never less than
             // "Weakest round counts as") like the body and the burst chance already do: what counts is the stronger of the two.
             float headStr = d.Part == EBodyPart.Head ? Mathf.Max(d.Strength, 0.92f * Punch(d.Energy, d.Strength)) : d.Strength;
-            if (d.Part == EBodyPart.Head && (headStr >= Plugin.HeadOpenMin.Value || owed))
+            if (d.Part == EBodyPart.Head && d.Told) return;   // 1.2.49: GoreOps 5
+            if (d.Part == EBodyPart.Head && (headStr >= Plugin.HeadOpenMin.Value || owed || HeadMorph.On && Plugin.HeadChunks.Value))
             {
                 if (headStr > d.Strength && headLogs++ < 6) Plugin.Detail($"[Gore] head hit: calibre strength {d.Strength:0.00} -> by energy {headStr:0.00} ({d.Energy:0} J)");
                 d.Strength = headStr;
@@ -417,34 +518,8 @@ namespace Atsuko.Gore
                 b.HeadAt = head.InverseTransformPoint(at); b.HeadDir = head.InverseTransformDirection(dir); b.HasHeadHit = true; b.HeadStrength = d.Strength;
                 if (Plugin.HeadChunks.Value)
                 {
-                    // no cuts: Blood Flow draws the layered head wound, here only chunks fly (2026-12-05)
-                    // the killing shot on the head: a chance it blows the brains out at once (the big burst) and the head gushes
-                    // (0.8.4) the chance follows the round's punch: the setting is the chance for a 5.45 rifle round; pistols seldom, full
-                    // rifle rounds mostly, .338 / 12.7 / slugs nearly always
-                    float punch = Punch(d.Energy, d.Strength);
-                    float chance = Plugin.HeadBurstByRound.Value ? 1f - Mathf.Pow(1f - Mathf.Clamp(Plugin.HeadKillBurst.Value, 0f, 0.999f), Mathf.Pow(punch, 3.5f)) : Plugin.HeadKillBurst.Value;
-                    bool kill = owed || (d.WasAlive && UnityEngine.Random.value < chance);
-                    // 1.0.31 (user: the AK-50 sometimes did nothing: the burst was only ever rolled on the killing shot of a living man, so a
-                    // .50 into a head already dead only chipped it): rounds from "whole head explodes from round power" take the whole
-                    // head on any hit; a killing burst is the whole head by chance (x the round's power cubed)
-                    bool bigFull = Plugin.HeadFull.Value && d.Energy > 1f && punch >= Plugin.HeadFullFrom.Value;
-                    bool chanceFull = Plugin.HeadFull.Value && kill && UnityEngine.Random.value < Mathf.Clamp01(Plugin.HeadFullChance.Value * punch * punch * punch);
-                    if ((bigFull || chanceFull) && Head.Explode(d.P, b, head, at, dir, punch))
-                    {
-                        Plugin.Detail($"[Gore] head shot {d.Energy:0} J, punch {punch:0.00}{(d.WasAlive ? " (killing)" : " (already dead)")}: WHOLE HEAD ({(bigFull ? "big round" : "burst chance")})");
-                        made++; return;
-                    }
-                    // 1.0.76 (user): or a clean hole through the head (rifle-class killing shots; the whole head went first)
-                    if (Plugin.HeadThrough.Value && d.WasAlive && !owed && !b.Through && punch >= 0.8f
-                        && UnityEngine.Random.value < Plugin.HeadThroughChance.Value && Head.Through(d.P, b, head, at, dir, punch))
-                    {
-                        made++; return;
-                    }
-                    Head.Punch = Plugin.HeadBurstByRound.Value ? punch : 1f;
-                    if (d.WasAlive) Plugin.Detail($"[Gore] killing head shot: {d.Energy:0} J{(d.Pellets > 1 ? $" ({d.Pellets} pellets)" : "")}, punch {punch:0.00}, burst chance {chance * 100f:0}%, {(kill ? "BURST" : "no burst")}");
-                    Head.Chunks(d.P, b, head, at, dir, d.Strength * 0.7f, false, false);
-                    if (exits || kill) Head.Chunks(d.P, b, head, exits ? ep : at, dir, d.Strength, true, kill);
-                    made++;
+                    // no cuts: Blood Flow draws the layered head wound, here only chunks fly (2026-12-05); 1.2.49: or the dynamic head
+                    HeadShot(d, b, head, at, dir, exits, ep);
                     return;
                 }
                 // the small entry, the opening where it came out (or at the hit if it did not)
@@ -472,7 +547,7 @@ namespace Atsuko.Gore
             {
                 // 0.9.4: "7. Dismemberment" eases (master x arm / leg) scale the threshold and the chances
                 bool arm = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm;
-                float ease = Mathf.Max(0.01f, Plugin.DismemberEase.Value * (arm ? Plugin.ArmEase.Value : Plugin.LegEase.Value));
+                float ease = Mathf.Max(0.01f, Plugin.DismemberEase.Value * Atsuko.BloodFlow.CalMods.X("limboff") * (arm ? Plugin.ArmEase.Value : Plugin.LegEase.Value));
                 float need = Plugin.LimbSpotHits.Value / ease;
                 bool big = lpunch >= Plugin.BigCutPunch.Value && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigCutChance.Value * ease);
                 bool killShot = d.WasAlive && UnityEngine.Random.value < Mathf.Clamp01(Plugin.KillLimbChance.Value * ease * Mathf.Pow(lpunch, 2f));
@@ -497,7 +572,7 @@ namespace Atsuko.Gore
             if (limb && Plugin.LimbInsides.Value && Limb.Hit(d.P, b, d.Bone, at, n, dir, exits, ep, en, d.Strength, full, ptc ? gate : 2)) { made++; return; }
             // a big hit on the chest / belly tears it open (ribs, organs)
             // repeated hits on the chest / belly tear it open (ribs and organs show); more in the same place knock pieces out
-            float cutEase = Mathf.Max(0.1f, Plugin.CutEase.Value);   // 1.0.9 "Cutting ease": fewer hits, less strength needed
+            float cutEase = Mathf.Max(0.1f, Plugin.CutEase.Value * Atsuko.BloodFlow.CalMods.X("torso"));   // 1.0.9 "Cutting ease": fewer hits, less strength needed
             bool torsoPart = d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach;
             // 1.0.9: a hit into an opened chest / belly always carves it (deeper and wider, as the head bowl) - no waiting for more hits
             if (torsoPart && b.Torso != null) Wobble.Hit(b, dir, d.Strength);   // 1.2.48

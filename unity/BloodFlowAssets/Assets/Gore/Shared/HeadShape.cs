@@ -1,0 +1,740 @@
+// 1.2.49 dynamic head damage: the math, shared by the plugin and the Unity preview. Plain lists only, runs on any thread.
+// Head space: metres, y up, the face looks to -z, 0 = 5.8 cm under the head bone (the place the preview was made in).
+// A head is ~200 plates (cells round seed points on the skin). A hit takes the plates round it, pushes the face in, opens the skin a
+// bit wider than the bone; the skull, the brain and the flesh under it are real models fitted inside that head.
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Atsuko.Gore
+{
+    public static class HeadShape
+    {
+        // P where it goes in, D the way it flies, Bone how far plates break, Hole the bullet hole, R / Depth / Sag the dent, Crater how
+        // deep the brain is dug out, Blood 0..1, Exit > 0: plates broken where it comes out
+        public struct Hit { public Vector3 P, D; public float Bone, Hole, R, Depth, Sag, Crater, Blood, Exit; public bool Out; }
+        public const int Floats = 14;
+        public static void Pack(Hit h, List<float> f)
+        {
+            f.Add(h.P.x); f.Add(h.P.y); f.Add(h.P.z); f.Add(h.D.x); f.Add(h.D.y); f.Add(h.D.z);
+            f.Add(h.Bone); f.Add(h.Hole); f.Add(h.R); f.Add(h.Depth); f.Add(h.Sag); f.Add(h.Crater); f.Add(h.Blood); f.Add(h.Exit);
+        }
+        public static Hit Unpack(float[] f, int o) => new Hit
+        {
+            P = new Vector3(f[o], f[o + 1], f[o + 2]), D = new Vector3(f[o + 3], f[o + 4], f[o + 5]), Bone = f[o + 6], Hole = f[o + 7],
+            R = f[o + 8], Depth = f[o + 9], Sag = f[o + 10], Crater = f[o + 11], Blood = f[o + 12], Exit = f[o + 13]
+        };
+
+        public sealed class Look { public float Plate = 0.021f, SkinExtra = 0.0045f, Loose = 0.3f, Blood = 1f, Most = 0.6f; }
+
+        // the hit of a round of this power (1 = a 5.45 rifle round): measured on the preview's pistol / rifle / big rifle
+        public static Hit Round(Vector3 p, Vector3 d, float x, float size)
+        {
+            float b = 0.027f * Mathf.Pow(x, x < 1f ? 2.4f : 1.35f);
+            return new Hit
+            {
+                P = p, D = d, Bone = Mathf.Min(0.085f, b * size), Hole = Mathf.Min(0.03f, 0.007f * Mathf.Pow(x, 0.9f) * Mathf.Sqrt(size)),
+                R = Mathf.Min(0.13f, 0.072f * Mathf.Pow(x, 0.75f) * Mathf.Sqrt(size)), Depth = Mathf.Min(0.045f, 0.018f * Mathf.Pow(x, 1.4f) * size),
+                Sag = 0.003f * x, Crater = Mathf.Min(0.055f, 0.024f * Mathf.Pow(x, 1.3f) * size), Blood = Mathf.Clamp01(0.6f + 0.12f * x)
+            };
+        }
+
+        // ---------------- noise ----------------
+        static float H(int x, int y, int z)
+        {
+            unchecked { uint h = (uint)(x * 374761393 + y * 668265263 + z * 1274126177); h = (h ^ (h >> 13)) * 1274126177; return ((h ^ (h >> 16)) & 0xffffff) / 16777215f; }
+        }
+        static float N(Vector3 p)
+        {
+            int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y), z = Mathf.FloorToInt(p.z);
+            float a = p.x - x, b = p.y - y, c = p.z - z;
+            a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b); c = c * c * (3 - 2 * c);
+            float x0 = H(x, y, z), x1 = H(x, y + 1, z), x2 = H(x, y, z + 1), x3 = H(x, y + 1, z + 1);
+            x0 += (H(x + 1, y, z) - x0) * a; x1 += (H(x + 1, y + 1, z) - x1) * a;
+            x2 += (H(x + 1, y, z + 1) - x2) * a; x3 += (H(x + 1, y + 1, z + 1) - x3) * a;
+            x0 += (x1 - x0) * b; x2 += (x3 - x2) * b;
+            return x0 + (x2 - x0) * c;
+        }
+        static float Fb(Vector3 p) => (N(p) * 0.6f + N(p * 2.1f) * 0.4f) * 2 - 1;
+        static float Smooth(float a, float b, float x) { x = Mathf.Clamp01((x - a) / (b - a)); return x * x * (3 - 2 * x); }
+        // 0 on the neck .. 1 on the head: the neck's skin bends with the neck, it is never cut or pushed
+        static float Gate(Vector3 p) => Smooth(-0.012f, 0.022f, p.y);
+
+        // ---------------- a mesh in lists ----------------
+        public sealed class Part
+        {
+            public List<Vector3> v = new List<Vector3>(), n = new List<Vector3>();
+            public List<Vector2> uv = new List<Vector2>(); public List<Vector4> tan = new List<Vector4>(); public List<int>[] t;
+            public Part Copy()
+            {
+                var o = new Part { v = new List<Vector3>(v), n = new List<Vector3>(n), uv = new List<Vector2>(uv), tan = new List<Vector4>(tan), t = new List<int>[t.Length] };
+                for (int i = 0; i < t.Length; i++) o.t[i] = new List<int>(t[i]);
+                return o;
+            }
+            internal void Blend(List<(int a, int b, float t)> from)
+            {
+                foreach (var e in from)
+                {
+                    n.Add(Vector3.Lerp(n[e.a], n[e.b], e.t).normalized); uv.Add(Vector2.Lerp(uv[e.a], uv[e.b], e.t)); tan.Add(Vector4.Lerp(tan[e.a], tan[e.b], e.t));
+                }
+            }
+        }
+
+        // main thread: a model's meshes joined into one, in head space (subs = how many of its materials are kept apart)
+        public static Part From(GameObject model, Matrix4x4 w, int subs)
+        {
+            var o = new Part { t = new List<int>[subs] };
+            for (int i = 0; i < subs; i++) o.t[i] = new List<int>();
+            foreach (var mf in model.GetComponentsInChildren<MeshFilter>(true))
+            {
+                var m = mf.sharedMesh; if (m == null) continue;
+                var x = w * mf.transform.localToWorldMatrix; int b0 = o.v.Count; bool flip = x.determinant < 0f;
+                var vs = m.vertices; var ns = m.normals; var us = m.uv; var ts = m.tangents;
+                for (int i = 0; i < vs.Length; i++)
+                {
+                    o.v.Add(x.MultiplyPoint3x4(vs[i]));
+                    o.n.Add(ns.Length == vs.Length ? x.MultiplyVector(ns[i]).normalized : Vector3.up);
+                    o.uv.Add(us.Length == vs.Length ? us[i] : Vector2.zero);
+                    if (ts.Length == vs.Length) { var d = x.MultiplyVector(ts[i]).normalized; o.tan.Add(new Vector4(d.x, d.y, d.z, ts[i].w)); }
+                    else o.tan.Add(new Vector4(1, 0, 0, 1));
+                }
+                for (int s = 0; s < m.subMeshCount; s++)
+                {
+                    var q = m.GetTriangles(s); var l = o.t[Mathf.Min(s, subs - 1)];
+                    for (int i = 0; i < q.Length; i += 3) { l.Add(b0 + q[i]); l.Add(b0 + q[flip ? i + 2 : i + 1]); l.Add(b0 + q[flip ? i + 1 : i + 2]); }
+                }
+            }
+            return o;
+        }
+
+        // area normals shared over texture seams (key = the points that decide who shares), faces turned away from each other kept apart
+        static Vector3[] Normals(List<Vector3> v, List<Vector3> key, List<int>[] tris, List<Vector3> old)
+        {
+            int nv = v.Count; var raw = new Vector3[nv];
+            foreach (var t in tris)
+                for (int i = 0; i < t.Count; i += 3)
+                {
+                    int a = t[i], b = t[i + 1], c = t[i + 2];
+                    var q = Vector3.Cross(v[b] - v[a], v[c] - v[a]);
+                    raw[a] += q; raw[b] += q; raw[c] += q;
+                }
+            var first = new Dictionary<Vector3Int, int>(nv); var next = new int[nv];
+            for (int i = 0; i < nv; i++)
+            {
+                next[i] = -1;
+                if (raw[i] == Vector3.zero) continue;
+                var k = Key(key[i]);
+                if (first.TryGetValue(k, out int j)) next[i] = j;
+                first[k] = i;
+            }
+            var n = new Vector3[nv];
+            for (int i = 0; i < nv; i++)
+            {
+                if (raw[i] == Vector3.zero) { n[i] = old != null && i < old.Count ? old[i] : Vector3.up; continue; }
+                var me = raw[i]; float mm = me.magnitude; var sum = Vector3.zero;
+                for (int j = first[Key(key[i])]; j >= 0; j = next[j]) if (Vector3.Dot(me, raw[j]) > 0.3f * mm * raw[j].magnitude) sum += raw[j];
+                if (sum == Vector3.zero) sum = me;
+                n[i] = sum / Mathf.Max(sum.magnitude, 1e-15f);
+            }
+            return n;
+        }
+        static Vector3Int Key(Vector3 p) => new Vector3Int(Mathf.RoundToInt(p.x * 20000), Mathf.RoundToInt(p.y * 20000), Mathf.RoundToInt(p.z * 20000));
+
+        // ---------------- the inside of one head, fitted once ----------------
+        public sealed class Fit { public Part Skull, Brain, Core; public Vector3[] P, N; public int[] T; public double Ms; }
+        // where the skull and brain models sit in a head
+        public static Matrix4x4 SkullAt => Matrix4x4.TRS(new Vector3(0, 0.152f, 0f), Quaternion.Euler(0, 180, 0), new Vector3(1.12f, 1f, 1f));
+        public static Matrix4x4 BrainAt => Matrix4x4.TRS(new Vector3(0, 0.168f, 0.004f), Quaternion.Euler(0, 90, 0), Vector3.one * 0.98f);
+
+        public static Fit MakeFit(Vector3[] P, Vector3[] N0, int[] T, Part skull, Part brain)
+        {
+            var w = System.Diagnostics.Stopwatch.StartNew();
+            var f = new Fit { P = P, N = N0, T = T };
+            // the head's own points only (not the ears or the bottom of the neck)
+            var sp = new List<Vector3>(); var sn = new List<Vector3>();
+            for (int i = 0; i < P.Length; i++) if (Mathf.Abs(P[i].x) < 0.083f && P[i].y > -0.09f) { sp.Add(P[i]); sn.Add(N0[i]); }
+            var pa = sp.ToArray(); var na = sn.ToArray();
+            void Press(Part m, Func<Vector3, float> need)
+            {
+                for (int i = 0; i < m.v.Count; i++)
+                {
+                    var p = m.v[i]; float best = 9; int b = -1;
+                    for (int k = 0; k < pa.Length; k++)
+                    {
+                        float dx = pa[k].x - p.x, dy = pa[k].y - p.y, dz = pa[k].z - p.z, d = dx * dx + dy * dy + dz * dz;
+                        if (d < best) { best = d; b = k; }
+                    }
+                    if (b < 0) continue;
+                    float h = Vector3.Dot(p - pa[b], na[b]) + need(p);
+                    if (h > 0) m.v[i] = p - na[b] * h;
+                }
+                m.n = new List<Vector3>(Normals(m.v, m.v, m.t, m.n));
+            }
+            f.Skull = InnerWall(skull.Copy()); Press(f.Skull, p => 0.0055f);
+            f.Brain = brain.Copy(); Press(f.Brain, p => 0.013f);
+            f.Core = Core(P, T); Press(f.Core, p => p.y < 0.03f ? 0.011f : 0.005f);
+            f.Ms = w.Elapsed.TotalMilliseconds;
+            return f;
+        }
+
+        // a skull model in one piece: the triangles that look inwards get the inner wall's material
+        static Part InnerWall(Part a)
+        {
+            if (a.t.Length < 2 || a.t[1].Count > 0) return a;
+            var c = new Vector3(0, 0.13f, 0.01f); var o = new List<int>(); var i1 = a.t[1];
+            for (int i = 0; i < a.t[0].Count; i += 3)
+            {
+                int x = a.t[0][i], y = a.t[0][i + 1], z = a.t[0][i + 2]; var m = (a.v[x] + a.v[y] + a.v[z]) / 3f;
+                var l = m.y > 0.09f && Vector3.Dot(a.n[x] + a.n[y] + a.n[z], m - c) < 0f ? i1 : o; l.Add(x); l.Add(y); l.Add(z);
+            }
+            a.t[0] = o; return a;
+        }
+
+        // the flesh inside: the head's outline seen from its middle, smoothed, pulled in
+        static Part Core(Vector3[] P, int[] T)
+        {
+            const int W = 56, Hh = 40;
+            var ctr = new Vector3(0, 0.07f, 0f); var rad = new float[W, Hh + 1]; var dirs = new Vector3[W, Hh + 1];
+            for (int y = 0; y <= Hh; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    float th = Mathf.PI * y / Hh, ph = 2 * Mathf.PI * x / W;
+                    dirs[x, y] = new Vector3(Mathf.Sin(th) * Mathf.Sin(ph), Mathf.Cos(th), -Mathf.Sin(th) * Mathf.Cos(ph)); rad[x, y] = -1;
+                }
+            // every triangle only against the directions near it (the farthest surface counts)
+            for (int i = 0; i < T.Length; i += 3)
+            {
+                Vector3 a = P[T[i]] - ctr, b = P[T[i + 1]] - ctr, c = P[T[i + 2]] - ctr, m = (a + b + c) / 3f;
+                float ml = m.magnitude; if (ml < 0.02f || ml > 0.3f) continue;
+                float ang = Mathf.Max(Vector3.Angle(m, a), Mathf.Max(Vector3.Angle(m, b), Vector3.Angle(m, c))) * Mathf.Deg2Rad + 0.02f;
+                if (ang > 1.2f) continue;
+                float thm = Mathf.Acos(Mathf.Clamp(m.y / ml, -1, 1)), phm = Mathf.Atan2(m.x, -m.z);
+                int y0 = Mathf.Max(0, Mathf.FloorToInt((thm - ang) / Mathf.PI * Hh)), y1 = Mathf.Min(Hh, Mathf.CeilToInt((thm + ang) / Mathf.PI * Hh));
+                // how many columns round it: all of them near the poles
+                int wx = W / 2;
+                if (thm - ang > 0.05f && thm + ang < Mathf.PI - 0.05f)
+                {
+                    float s = Mathf.Sin(ang) / Mathf.Max(1e-3f, Mathf.Sin(thm));
+                    if (s < 1f) wx = Mathf.Min(W / 2, Mathf.CeilToInt(Mathf.Asin(s) / (2 * Mathf.PI) * W) + 1);
+                }
+                int xm = Mathf.RoundToInt(phm / (2 * Mathf.PI) * W);
+                Vector3 e1 = b - a, e2 = c - a;
+                for (int y = y0; y <= y1; y++)
+                    for (int dx = -wx; dx <= wx; dx++)
+                    {
+                        int x = ((xm + dx) % W + W) % W; var d = dirs[x, y];
+                        var q = Vector3.Cross(d, e2); float det = Vector3.Dot(e1, q); if (Mathf.Abs(det) < 1e-12f) continue;
+                        float u = -Vector3.Dot(a, q) / det; if (u < -0.001f || u > 1.001f) continue;
+                        var r = Vector3.Cross(-a, e1); float v = Vector3.Dot(d, r) / det; if (v < -0.001f || u + v > 1.001f) continue;
+                        float h = Vector3.Dot(e2, r) / det; if (h > rad[x, y]) rad[x, y] = h;
+                    }
+            }
+            for (int y = 0; y <= Hh; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    var d = dirs[x, y]; float q = rad[x, y];
+                    if (q > 0 && Mathf.Abs(d.x) > 0.01f) q = Mathf.Min(q, 0.079f / Mathf.Abs(d.x));
+                    if (q > 0 && (ctr + d * q).y < -0.058f) q = -1;
+                    rad[x, y] = q;
+                }
+            for (int x = 0; x < W; x++) if (rad[x, 0] < 0) rad[x, 0] = 0.13f;
+            for (int y = 1; y <= Hh; y++) for (int x = 0; x < W; x++) if (rad[x, y] < 0) rad[x, y] = Mathf.Min(rad[x, y - 1], 0.135f);
+            for (int it = 0; it < 5; it++)
+            {
+                var c = (float[,])rad.Clone();
+                for (int y = 1; y < Hh; y++) for (int x = 0; x < W; x++) rad[x, y] = Mathf.Min(c[x, y], (c[(x + 1) % W, y] + c[(x + W - 1) % W, y] + c[x, y - 1] + c[x, y + 1]) / 4);
+            }
+            var o = new Part { t = new[] { new List<int>() } }; var l = o.t[0];
+            for (int y = 0; y <= Hh; y++)
+                for (int x = 0; x <= W; x++)
+                {
+                    var d = dirs[x % W, y]; float rr = rad[x % W, y], py = (ctr + d * rr).y;
+                    float up = Mathf.SmoothStep(0, 1, (py - 0.085f) / 0.04f), low = Mathf.Clamp01((0.02f - py) / 0.04f);
+                    var z = ctr + d * (rr - Mathf.Lerp(Mathf.Lerp(0.006f, 0.022f, low), 0.033f, up)); z.y = Mathf.Max(z.y, -0.02f);
+                    o.v.Add(z); o.n.Add(d); o.uv.Add(new Vector2(x * 2f / W, y * 2f / Hh)); o.tan.Add(new Vector4(d.z, 0, -d.x, 1));
+                    if (x < W && y < Hh) { int i = y * (W + 1) + x; l.AddRange(new[] { i, i + 1, i + W + 1, i + 1, i + W + 2, i + W + 1 }); }
+                }
+            float sg = 0;
+            for (int i = 0; i < l.Count; i += 3) sg += Vector3.Dot(Vector3.Cross(o.v[l[i + 1]] - o.v[l[i]], o.v[l[i + 2]] - o.v[l[i]]), o.v[l[i]] - ctr);
+            if (sg < 0) for (int i = 0; i < l.Count; i += 3) { var z = l[i]; l[i] = l[i + 1]; l[i + 1] = z; }
+            return o;
+        }
+
+        // ---------------- the damage of one head so far ----------------
+        public sealed class Damage { public Vector3[] Seeds; public bool[] Gone; public Hit[] Hits; public Look L; public int GoneCount; internal Vector3[] NS; internal bool[] NG; }
+
+        // first point of the skin along o + d*t, < 0 = none
+        public static float Ray(Fit f, Vector3 o, Vector3 d)
+        {
+            float best = -1; var t = f.T; var P = f.P;
+            for (int i = 0; i < t.Length; i += 3)
+            {
+                var a = P[t[i]]; var e1 = P[t[i + 1]] - a; var e2 = P[t[i + 2]] - a;
+                var p = Vector3.Cross(d, e2); float det = Vector3.Dot(e1, p); if (Mathf.Abs(det) < 1e-12f) continue;
+                var s = o - a; float u = Vector3.Dot(s, p) / det; if (u < 0 || u > 1) continue;
+                var q = Vector3.Cross(s, e1); float w = Vector3.Dot(d, q) / det; if (w < 0 || u + w > 1) continue;
+                float h = Vector3.Dot(e2, q) / det; if (h > 0 && (best < 0 || h < best)) best = h;
+            }
+            return best;
+        }
+
+        // the raw hits laid on the skin, exits added
+        public static Hit[] Expand(Fit f, IList<Hit> raw)
+        {
+            var o = new List<Hit>();
+            foreach (var h0 in raw)
+            {
+                var h = h0; h.D = h.D.sqrMagnitude > 1e-6f ? h.D.normalized : Vector3.forward;
+                var from = h.P - h.D * 0.25f; float t = Ray(f, from, h.D); bool on = t > 0f;
+                if (on) { var q = from + h.D * t; if ((q - h.P).sqrMagnitude > 0.14f * 0.14f) on = false; else h.P = q; }
+                if (!on)
+                {
+                    float b = 9; int bi = -1;
+                    for (int i = 0; i < f.P.Length; i++) { float d = (f.P[i] - h.P).sqrMagnitude; if (d < b) { b = d; bi = i; } }
+                    if (bi < 0 || b > 0.08f * 0.08f) continue;
+                    h.P = f.P[bi];
+                }
+                o.Add(h);
+                if (h.Exit <= 0f || !on) continue;
+                var far = h.P + h.D * 0.4f; float te = Ray(f, far, -h.D); if (te <= 0f) continue;
+                var e = far - h.D * te; if ((e - h.P).sqrMagnitude < 0.035f * 0.035f || e.y < 0.015f) continue;
+                o.Add(new Hit { P = e, D = -h.D, Bone = h.Exit, Hole = Mathf.Min(0.02f, 0.35f * h.Exit), R = Mathf.Max(0.05f, h.Exit * 2f), Depth = 0.003f, Crater = h.Exit * 0.85f, Blood = 0.8f, Out = true });
+            }
+            return o.ToArray();
+        }
+
+        public static Vector3[] Seeds(Fit f, float gap, int seed)
+        {
+            var o = new List<Vector3>(); var rnd = new System.Random(seed); int nv = f.P.Length; var idx = new int[nv];
+            for (int i = 0; i < nv; i++) idx[i] = i;
+            for (int i = nv - 1; i > 0; i--) { int j = rnd.Next(i + 1); var q = idx[i]; idx[i] = idx[j]; idx[j] = q; }
+            foreach (var i in idx)
+            {
+                var p = f.P[i] - f.N[i] * 0.008f; if (p.y < -0.08f) continue;
+                bool ok = true; foreach (var s in o) if ((s - p).sqrMagnitude < gap * gap) { ok = false; break; }
+                if (ok) o.Add(p);
+            }
+            return o.ToArray();
+        }
+
+        public static Damage Break(Vector3[] seeds, Hit[] hits, Look l)
+        {
+            int ns = seeds.Length; var d = new Damage { Seeds = seeds, Hits = hits, L = l, Gone = new bool[ns] }; var g = d.Gone;
+            int most = 0, n = 0; foreach (var s in seeds) if (s.y > 0.005f) most++;
+            most = Mathf.RoundToInt(most * l.Most);
+            var near = new List<(float d, int i)>();
+            foreach (var h in hits)
+            {
+                near.Clear();
+                for (int i = 0; i < ns; i++)
+                {
+                    if (g[i] || seeds[i].y < 0.005f) continue;
+                    float q = Vector3.Distance(seeds[i], h.P), r = h.Bone * (0.85f + 0.3f * H(i, 3, 7));
+                    if (q < r) near.Add((q, i));
+                }
+                near.Sort((a, b) => a.d.CompareTo(b.d));
+                foreach (var x in near) { if (n >= most) break; g[x.i] = true; n++; }
+            }
+            // plates left alone between holes fall too (thin strips of face hung in the air there)
+            float rr = l.Plate * 1.95f; rr *= rr;
+            for (int pass = 0; n > 2 && pass < 2; pass++)
+            {
+                var fall = new List<int>(); var away = new List<Vector3>();
+                for (int i = 0; i < ns; i++)
+                {
+                    if (g[i] || seeds[i].y < 0.01f) continue;
+                    int all = 0, off = 0; bool across = false; away.Clear();
+                    for (int j = 0; j < ns; j++)
+                    {
+                        if (j == i) continue;
+                        var q = seeds[j] - seeds[i]; if (q.sqrMagnitude > rr) continue;
+                        all++; if (!g[j]) continue;
+                        off++; q.Normalize(); foreach (var a in away) if (Vector3.Dot(a, q) < -0.72f) across = true;
+                        away.Add(q);
+                    }
+                    if (all > 0 && (off >= 0.62f * all || pass == 0 && across && off >= 0.34f * all)) fall.Add(i);
+                }
+                if (fall.Count == 0) break;
+                foreach (var i in fall) { if (n >= most) break; g[i] = true; n++; }
+            }
+            d.GoneCount = n;
+            // only the plates near a hit can be the nearest one where it matters
+            var ns2 = new List<Vector3>(); var ng = new List<bool>();
+            for (int i = 0; i < ns; i++) foreach (var h in hits) { float q = h.Bone * 1.2f + h.Hole * 2f + 0.035f + 0.05f; if ((seeds[i] - h.P).sqrMagnitude < q * q) { ns2.Add(seeds[i]); ng.Add(g[i]); break; } }
+            d.NS = ns2.ToArray(); d.NG = ng.ToArray();
+            return d;
+        }
+
+        // > 0 = shot away: the broken plates and the bullet holes
+        static float Field(Damage d, Vector3 p)
+        {
+            bool close = false;
+            foreach (var h in d.Hits) { float r = h.Bone * 1.2f + h.Hole * 2f + 0.035f; if ((p - h.P).sqrMagnitude < r * r) { close = true; break; } }
+            if (!close) return -1f;
+            float f = -1f;
+            if (d.GoneCount > 0)
+            {
+                float k = 9, g = 9; var s = d.NS; var gone = d.NG;
+                for (int i = 0; i < s.Length; i++)
+                {
+                    float dx = s[i].x - p.x, dy = s[i].y - p.y, dz = s[i].z - p.z, q = dx * dx + dy * dy + dz * dz;
+                    if (gone[i]) { if (q < g) g = q; } else if (q < k) k = q;
+                }
+                f = Mathf.Sqrt(k) - Mathf.Sqrt(g);
+            }
+            foreach (var h in d.Hits) { float q = Vector3.Distance(p, h.P); if (q < h.Hole * 1.6f + 0.02f) f = Mathf.Max(f, h.Hole * (1 + 0.5f * Fb(p * 140)) - q); }
+            return f;
+        }
+        static float SkinField(Damage d, Vector3 p, float more)
+        {
+            float f = Field(d, p); if (f <= -0.5f) return -1f;
+            float e = d.L.SkinExtra;
+            if (d.GoneCount > 0) f += e + e * Fb(p * 130) + e * 0.9f * Fb(p * 45) + more;
+            foreach (var h in d.Hits) { float q = Vector3.Distance(p, h.P); if (q < h.Hole + 0.012f) f = Mathf.Max(f, h.Hole + 0.003f * Fb(p * 200) - q); }
+            float g = Gate(p); return g >= 1f ? f : f - (1f - g) * 0.06f;
+        }
+        static Vector3 Push(Damage d, Vector3 p)
+        {
+            var o = Vector3.zero;
+            foreach (var h in d.Hits)
+            {
+                float w = 1 - Vector3.Distance(p, h.P) / h.R; if (w <= 0) continue;
+                w = w * w * (3 - 2 * w);
+                o += h.D * h.Depth * w * (1 + 0.35f * Fb(p * 45)) + Vector3.down * h.Sag * w
+                    + new Vector3(Fb(p * 38 + Vector3.one * 7), Fb(p * 38 + Vector3.one * 17), Fb(p * 38 + Vector3.one * 29)) * Mathf.Abs(h.Depth) * 0.22f * w;
+            }
+            float m = o.magnitude; if (m > 0.05f) o *= (0.05f + 0.3f * (m - 0.05f)) / m;   // many hits on one spot: no head turned inside out
+            return o * Gate(p);
+        }
+        static Vector3 Crater(Damage d, Vector3 p, float k)
+        {
+            foreach (var h in d.Hits)
+            {
+                if (h.Crater <= 0) continue;
+                var c = h.P + h.D * h.Crater * 0.15f; float r = h.Crater * k; var q = p - c; if (q.sqrMagnitude > r * r * 1.6f) continue;
+                r *= 1 + 0.22f * Fb(p * 60); float al = Vector3.Dot(q, h.D); float s = (q - h.D * al).sqrMagnitude; if (s >= r * r) continue;
+                float far = Mathf.Sqrt(r * r - s); if (al < far) p += h.D * (far - al) * (1 + 0.1f * Fb(p * 170));
+            }
+            return p;
+        }
+
+        // RefineCore asks every point once, in order, then ClipCore asks them again in the same order: worked out once
+        sealed class Once
+        {
+            public readonly List<float> V = new List<float>(); readonly Func<Vector3, float> f; int i;
+            public Once(Func<Vector3, float> f) { this.f = f; }
+            public float Band(Vector3 p) { float x = f(p); V.Add(x); return Mathf.Abs(x) * 0.5f; }
+            public float Sd(Vector3 p) => i < V.Count ? -V[i++] : -f(p);
+        }
+
+        // ---------------- the skin ----------------
+        // what one skin of the head becomes (all worked out here, GoreMesh.Write hands it to Unity)
+        public sealed class SkinOut { internal GoreMesh.Chan C; internal GoreMesh.Prep Pr; public List<int>[] T; public int Cut, Verts, Islands; }
+
+        public static SkinOut Skin(GoreMesh.SkinBase b, Damage d, bool hair, Inner over)
+        {
+            int n0 = b.P.Length, subs = b.Tris.Length; var P = new List<Vector3>(b.P); var T = new List<int>[subs];
+            for (int s = 0; s < subs; s++) T[s] = new List<int>(b.Tris[s]);
+            var from = new List<(int a, int b, float t)>(); float more = hair ? 0.003f : 0f;
+            var once = new Once(p => SkinField(d, p, more));
+            GoreMesh.RefineCore(P, T, from, once.Band, hair ? 0.009f : 0.0042f, 4, 9000);
+            int clip0 = P.Count;
+            int cut = GoreMesh.ClipCore(P, T, from, once.Sd, -1f, Vector3.zero);
+            var o = new SkinOut { T = T, Cut = cut };
+            o.Islands = cut > 0 ? Islands(b, P, T, from) : 0;
+            var c = GoreMesh.Clone(b.C, from.Count); o.Pr = GoreMesh.Blend(c, n0, from); o.C = c; int nv = P.Count; o.Verts = nv;
+            var used = new bool[nv]; foreach (var t in T) foreach (int i in t) used[i] = true;
+            var D = new List<Vector3>(nv); var ff = new float[nv]; var mv = new bool[nv]; bool any = false; var cn = new Vector3[nv];
+            for (int i = 0; i < nv; i++)
+            {
+                var p = P[i]; cn[i] = c.hasN ? b.ToHead.MultiplyVector(c.nrm[i]).normalized : Vector3.up;
+                if (!used[i]) { D.Add(p); ff[i] = -1; continue; }
+                ff[i] = i >= clip0 ? 0f : Mathf.Min(0f, once.V[i]);
+                var q = Push(d, p);
+                if (!hair && ff[i] > -0.014f)
+                {
+                    float cu = Mathf.Clamp01(1 + ff[i] / 0.014f) * Mathf.Clamp01(0.55f + Fb(p * 55));
+                    q += (cn[i] * 0.004f + Vector3.down * 0.004f) * cu * cu;
+                }
+                D.Add(p + q); if (q.sqrMagnitude > 1e-12f) { mv[i] = true; any = true; }
+            }
+            Vector3[] nn = null;
+            if (any && c.hasN)
+            {
+                // the game's own normals, turned by as much as the surface turned
+                var g0 = Normals(P, P, T, null); var g1 = Normals(D, P, T, null); nn = new Vector3[nv];
+                for (int i = 0; i < nv; i++)
+                {
+                    nn[i] = cn[i]; if (!used[i] || (g1[i] - g0[i]).sqrMagnitude < 1e-6f) continue;
+                    nn[i] = (Quaternion.FromToRotation(g0[i], g1[i]) * cn[i]).normalized;
+                    c.nrm[i] = b.FromHead.MultiplyVector(nn[i]).normalized;
+                }
+            }
+            for (int i = 0; i < nv; i++) if (mv[i]) c.pos[i] += b.FromHead.MultiplyVector(D[i] - P[i]);
+            if (over == null || hair) return o;
+
+            // the wet layer over the skin near the wounds: patchy blood, raw flesh at the torn edge, the skin's thickness
+            var map = new int[nv]; var bl = new float[nv]; var raw = new float[nv];
+            for (int i = 0; i < nv; i++)
+            {
+                map[i] = -1; if (!used[i]) continue;
+                var p = P[i]; float x = Mathf.Clamp01(1 + ff[i] / 0.016f) * 0.62f; raw[i] = Mathf.Clamp01(1 + ff[i] / 0.005f);
+                foreach (var h in d.Hits)
+                {
+                    float q = Vector3.Distance(p, h.P); x = Mathf.Max(x, h.Blood * Mathf.Clamp01(1.1f - q / (h.R * 1.3f)) * 0.62f);
+                    var hz = p - h.P; if (hz.y >= 0) continue;
+                    float dn = -hz.y; hz.y = 0;   // runs down from the wound
+                    x = Mathf.Max(x, h.Blood * 0.60f * Mathf.Clamp01(1.25f - hz.magnitude / (h.R * 0.75f)) * Mathf.Clamp01(1.3f - dn / 0.16f));
+                }
+                bl[i] = Mathf.Clamp(x * d.L.Blood, 0f, 0.9f) * Mathf.Clamp01((p.y + 0.015f) / 0.03f);
+            }
+            var N1 = nn ?? cn; var tn = new Vector4(1, 0, 0, 1);
+            int Put(int i) => map[i] >= 0 ? map[i] : map[i] = over.Add(D[i] + N1[i] * 0.0005f, N1[i], Vector2.zero, tn, P[i], new Color(bl[i], raw[i], 0, 1));
+            var ot = over.T[0];
+            foreach (var t in T)
+                for (int i = 0; i < t.Count; i += 3)
+                {
+                    int x = t[i], y = t[i + 1], z = t[i + 2];
+                    if (Mathf.Max(bl[x], Mathf.Max(bl[y], bl[z])) < 0.12f && Mathf.Max(raw[x], Mathf.Max(raw[y], raw[z])) <= 0f) continue;
+                    ot.Add(Put(x)); ot.Add(Put(y)); ot.Add(Put(z));
+                }
+            foreach (var t in T)
+                for (int i = 0; i < t.Count; i += 3)
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int x = t[i + k], y = t[i + (k + 1) % 3]; if (x < clip0 || y < clip0) continue;
+                        float tx = 0.0035f * (1 + 0.4f * Fb(P[x] * 90)), ty = 0.0035f * (1 + 0.4f * Fb(P[y] * 90));
+                        var sn = Vector3.Cross(D[x] - D[y], N1[x]).normalized; var co = new Color(0.25f, 1, 0, 1); var ci = new Color(0.8f, 1, 0, 1);
+                        int a = over.Add(D[x] + N1[x] * 0.0005f, sn, Vector2.zero, tn, P[x], co); over.Add(D[y] + N1[y] * 0.0005f, sn, Vector2.zero, tn, P[y], co);
+                        over.Add(D[x] - N1[x] * tx, sn, Vector2.zero, tn, P[x] - N1[x] * tx, ci); over.Add(D[y] - N1[y] * ty, sn, Vector2.zero, tn, P[y] - N1[y] * ty, ci);
+                        ot.Add(a); ot.Add(a + 2); ot.Add(a + 1); ot.Add(a + 1); ot.Add(a + 2); ot.Add(a + 3);
+                    }
+            return o;
+        }
+
+        // bits of skin cut loose from the rest (and what is left of an eye / tooth that was mostly shot away) go
+        static int Islands(GoreMesh.SkinBase b, List<Vector3> P, List<int>[] T, List<(int a, int b, float t)> from)
+        {
+            int n0 = b.P.Length, nv = P.Count;
+            if (b.Comp == null) { var bc = Comps(b.P, n0, b.Tris); b.CompArea = Areas(b.P, b.Tris, bc); b.Comp = bc; }
+            var org = new int[nv];
+            for (int i = 0; i < n0; i++) org[i] = i;
+            for (int i = n0; i < nv; i++) org[i] = org[from[i - n0].a];
+            var co = Comps(P, nv, T); var ar = Areas(P, T, co);
+            float main = 0; foreach (var x in b.CompArea.Values) main = Mathf.Max(main, x);
+            var of = new Dictionary<int, int>(); var big = new Dictionary<int, float>();
+            foreach (var t in T) for (int i = 0; i < t.Count; i += 3) of[co[t[i]]] = b.Comp[org[t[i]]];
+            foreach (var kv in ar) if (of.TryGetValue(kv.Key, out int q)) { big.TryGetValue(q, out var m); big[q] = Mathf.Max(m, kv.Value); }
+            var drop = new HashSet<int>();
+            foreach (var kv in ar)
+            {
+                if (!of.TryGetValue(kv.Key, out int q)) continue;
+                float was = b.CompArea.TryGetValue(q, out var wa) ? wa : 0f;
+                if (kv.Value < 0.3f * big[q] || was < 0.3f * main && kv.Value < 0.55f * was) drop.Add(kv.Key);
+            }
+            if (drop.Count == 0) return 0;
+            for (int s = 0; s < T.Length; s++)
+            {
+                var t = T[s]; var k = new List<int>(t.Count);
+                for (int i = 0; i < t.Count; i += 3) if (!drop.Contains(co[t[i]])) { k.Add(t[i]); k.Add(t[i + 1]); k.Add(t[i + 2]); }
+                T[s] = k;
+            }
+            return drop.Count;
+        }
+        static int[] Comps(IList<Vector3> P, int nv, List<int>[] T)
+        {
+            var up = new int[nv]; for (int i = 0; i < nv; i++) up[i] = i;
+            int F(int i) { while (up[i] != i) { up[i] = up[up[i]]; i = up[i]; } return i; }
+            var first = new Dictionary<Vector3Int, int>(nv);
+            for (int i = 0; i < nv; i++) { var k = Key(P[i]); if (first.TryGetValue(k, out int j)) up[F(i)] = F(j); else first[k] = i; }
+            foreach (var t in T) for (int i = 0; i < t.Count; i += 3) { up[F(t[i + 1])] = F(t[i]); up[F(t[i + 2])] = F(t[i]); }
+            var o = new int[nv]; for (int i = 0; i < nv; i++) o[i] = F(i);
+            return o;
+        }
+        static Dictionary<int, float> Areas(IList<Vector3> P, List<int>[] T, int[] co)
+        {
+            var o = new Dictionary<int, float>();
+            foreach (var t in T)
+                for (int i = 0; i < t.Count; i += 3)
+                {
+                    float a = Vector3.Cross(P[t[i + 1]] - P[t[i]], P[t[i + 2]] - P[t[i]]).magnitude; int c = co[t[i]];
+                    o.TryGetValue(c, out var q); o[c] = q + a;
+                }
+            return o;
+        }
+
+        // ---------------- what is under it ----------------
+        // one mesh: 0 the wet layer on the skin, 1 skull outside, 2 skull inside, 3 broken bone, 4 brain, 5 flesh
+        public sealed class Inner
+        {
+            public const int Subs = 6;
+            public List<Vector3> V = new List<Vector3>(), N = new List<Vector3>(), Rest = new List<Vector3>(); public List<Vector2> UV = new List<Vector2>();
+            public List<Vector4> Tan = new List<Vector4>(); public List<Color> Col = new List<Color>(); public List<int>[] T = new List<int>[Subs];
+            public Inner() { for (int i = 0; i < Subs; i++) T[i] = new List<int>(); }
+            internal int Add(Vector3 v, Vector3 n, Vector2 uv, Vector4 tan, Vector3 rest, Color c) { V.Add(v); N.Add(n); UV.Add(uv); Tan.Add(tan); Rest.Add(rest); Col.Add(c); return V.Count - 1; }
+            internal void Add(Part a, params int[] into)
+            {
+                var map = new int[a.v.Count]; for (int i = 0; i < map.Length; i++) map[i] = -1;
+                for (int s = 0; s < a.t.Length; s++)
+                {
+                    var o = T[into[Mathf.Min(s, into.Length - 1)]];
+                    foreach (int i in a.t[s]) { if (map[i] < 0) map[i] = Add(a.v[i], a.n[i], a.uv[i], a.tan[i], a.v[i], Color.clear); o.Add(map[i]); }
+                }
+            }
+            // main thread
+            public void Fill(Mesh m)
+            {
+                m.Clear(); m.indexFormat = V.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
+                m.SetVertices(V); m.SetNormals(N); m.SetTangents(Tan); m.SetUVs(0, UV); m.SetUVs(1, Rest); m.SetColors(Col);
+                m.subMeshCount = Subs; for (int i = 0; i < Subs; i++) m.SetTriangles(T[i], i, false);
+                m.RecalculateBounds();
+            }
+        }
+
+        // the part with f > 0 cut away; the new rim gets a wall 'thick' deep (its own part: flat normals)
+        static Part CutPart(Part a, Func<Vector3, float> f, float edge, float thick, out Part wall)
+        {
+            var o = a.Copy(); var from = new List<(int a, int b, float t)>();
+            var once = new Once(f);
+            GoreMesh.RefineCore(o.v, o.t, from, once.Band, edge, 3, 12000); int c0 = o.v.Count;
+            int cut = GoreMesh.ClipCore(o.v, o.t, from, once.Sd, -1f, Vector3.zero); o.Blend(from);
+            var wp = wall = new Part { t = new[] { new List<int>() } }; if (cut == 0) return o;
+            var wt = wp.t[0];
+            foreach (var t in o.t)
+                for (int i = 0; i < t.Count; i += 3)
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int x = t[i + k], y = t[i + (k + 1) % 3]; if (x < c0 || y < c0) continue;
+                        int b = wp.v.Count; var n = Vector3.Cross(o.v[x] - o.v[y], o.n[x]).normalized; if (n == Vector3.zero) n = o.n[x];
+                        void W(int j, float down) { wp.v.Add(o.v[j] - o.n[j] * down); wp.n.Add(n); wp.uv.Add(o.uv[j]); wp.tan.Add(o.tan[j]); }
+                        W(x, 0); W(y, 0); W(x, thick * (1 + 0.4f * Fb(o.v[x] * 90))); W(y, thick * (1 + 0.4f * Fb(o.v[y] * 90)));
+                        wt.Add(b); wt.Add(b + 2); wt.Add(b + 1); wt.Add(b + 1); wt.Add(b + 2); wt.Add(b + 3);
+                    }
+            return o;
+        }
+
+        // the skin with its wet layer and everything under it, worked out side by side
+        public static void All(Fit fit, Damage d, GoreMesh.SkinBase main, out SkinOut skin, out Inner inner)
+        {
+            var pm = new double[4]; void Tm(int i, Action run) { var w = System.Diagnostics.Stopwatch.StartNew(); run(); pm[i] = w.Elapsed.TotalMilliseconds; }
+            SkinOut so = null; var a = new[] { new Inner(), new Inner(), new Inner(), new Inner() };
+            System.Threading.Tasks.Parallel.Invoke(() => Tm(0, () => { if (main != null) so = Skin(main, d, false, a[0]); }), () => Tm(1, () => Bones(fit, d, a[1])),
+                () => Tm(2, () => Soft(fit.Brain, d, 0.7f, 1f, false, a[2], 4)), () => Tm(3, () => Soft(fit.Core, d, 0.85f, 0.75f, true, a[3], 5)));
+            Prof = $"skin {pm[0]:0} bone {pm[1]:0} brain {pm[2]:0} flesh {pm[3]:0} ms";
+            var o = a[0];
+            for (int i = 1; i < a.Length; i++)
+            {
+                int b = o.V.Count; o.V.AddRange(a[i].V); o.N.AddRange(a[i].N); o.Rest.AddRange(a[i].Rest); o.UV.AddRange(a[i].UV); o.Tan.AddRange(a[i].Tan); o.Col.AddRange(a[i].Col);
+                for (int s = 0; s < Inner.Subs; s++) foreach (int x in a[i].T[s]) o.T[s].Add(b + x);
+            }
+            skin = so; inner = o;
+        }
+
+        public static string Prof = "";   // the last head's times, for the log
+
+        static void Bones(Fit fit, Damage d, Inner o)
+        {
+            var sk = CutPart(fit.Skull, p => { float f = Field(d, p); return f <= -0.5f ? -1f : f + 0.0012f * Fb(p * 260); }, 0.005f, 0.005f, out var wall);
+            for (int i = 0; i < sk.v.Count; i++) sk.v[i] += Push(d, sk.v[i]);
+            sk.n = new List<Vector3>(Normals(sk.v, sk.v, sk.t, sk.n));
+            for (int i = 0; i < wall.v.Count; i++) wall.v[i] += Push(d, wall.v[i]);
+            o.Add(sk, 1, 2, 3); o.Add(wall, 3);
+            // some broken plates stay, loose and tilted
+            var bits = new (Part pl, Part pw)[d.Seeds.Length];
+            System.Threading.Tasks.Parallel.For(0, d.Seeds.Length, g => { if (d.Gone[g] && H(g, 11, 5) <= d.L.Loose) bits[g] = Plate(fit, d, g); });
+            foreach (var x in bits) if (x.pl != null) { o.Add(x.pl, 1, 2, 3); o.Add(x.pw, 3); }
+        }
+
+        static (Part, Part) Plate(Fit fit, Damage d, int g)
+        {
+            var sd = d.Seeds[g];
+            foreach (var h in d.Hits) { float r = h.Hole + 0.012f; if ((h.P - sd).sqrMagnitude < r * r) return (null, null); }
+            var nb = new List<Vector3>(); for (int j = 0; j < d.Seeds.Length; j++) if (j != g && (d.Seeds[j] - sd).sqrMagnitude < 0.075f * 0.075f) nb.Add(d.Seeds[j]);
+            var bit = Near(fit.Skull, sd, 0.036f); if (bit == null) return (null, null);
+            var pl = CutPart(bit, p =>
+            {
+                float a = (p - sd).magnitude, q = 9; if (a > 0.034f) return 1f;
+                foreach (var s in nb) q = Mathf.Min(q, (s - p).sqrMagnitude);
+                return a - Mathf.Sqrt(q) + 0.002f;
+            }, 0.006f, 0.005f, out var pw);
+            int left = 0; foreach (var t in pl.t) left += t.Count;
+            if (left < 9) return (null, null);
+            var ax = new Vector3(H(g, 1, 1) - 0.5f, H(g, 2, 1) - 0.5f, H(g, 3, 1) - 0.5f).normalized; var rot = Quaternion.AngleAxis(25 + 40 * H(g, 4, 1), ax);
+            var pu = Push(d, sd) + (new Vector3(0, Mathf.Min(sd.y, 0.14f), 0) - sd).normalized * 0.006f;
+            foreach (var m in new[] { pl, pw }) for (int i = 0; i < m.v.Count; i++) { m.v[i] = sd + rot * (m.v[i] - sd) + pu; m.n[i] = rot * m.n[i]; }
+            return (pl, pw);
+        }
+
+        // brain / flesh: split finer round the hits, pushed along, dug out
+        static void Soft(Part a, Damage d, float push, float crater, bool core, Inner o, int sub)
+        {
+            var b = a.Copy(); var from = new List<(int a, int b, float t)>();
+            GoreMesh.RefineCore(b.v, b.t, from, p => { float m = 9; foreach (var h in d.Hits) m = Mathf.Min(m, Vector3.Distance(p, h.P) - Mathf.Max(h.Crater * 1.2f, h.Bone * 0.9f)); return Mathf.Max(0f, m); }, 0.0065f, 3, 6000);
+            b.Blend(from);
+            for (int i = 0; i < b.v.Count; i++)
+            {
+                var p = b.v[i]; var q = p + Push(d, p) * push; var r = Crater(d, q, crater);
+                if (core)
+                {
+                    float near = 0; foreach (var h in d.Hits) near = Mathf.Max(near, Mathf.Clamp01(1.4f - Vector3.Distance(p, h.P) / Mathf.Max(0.02f, h.R)));
+                    r += (q - new Vector3(0, q.y, 0)).normalized * (0.004f * Fb(q * 120) + 0.006f * Fb(q * 50)) * near;
+                }
+                b.v[i] = r;
+            }
+            b.n = new List<Vector3>(Normals(b.v, b.v, b.t, b.n)); o.Add(b, sub);
+        }
+
+        static Part Near(Part a, Vector3 c, float r)
+        {
+            var o = new Part { t = new List<int>[a.t.Length] }; var map = new Dictionary<int, int>(); bool any = false;
+            for (int s = 0; s < a.t.Length; s++)
+            {
+                var t = a.t[s]; var l = o.t[s] = new List<int>();
+                for (int i = 0; i < t.Count; i += 3)
+                {
+                    if ((a.v[t[i]] - c).sqrMagnitude > r * r) continue;
+                    any = true;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int x = t[i + k];
+                        if (!map.TryGetValue(x, out int y)) { map[x] = y = o.v.Count; o.v.Add(a.v[x]); o.n.Add(a.n[x]); o.uv.Add(a.uv[x]); o.tan.Add(a.tan[x]); }
+                        l.Add(y);
+                    }
+                }
+            }
+            return any ? o : null;
+        }
+    }
+
+    // reading and writing a head's skin
+    public static partial class GoreMesh
+    {
+        // a skin as it was before the first hit. P = its points in head space
+        public sealed class SkinBase
+        {
+            internal Chan C; public List<int>[] Tris; public Vector3[] P; public Matrix4x4 ToHead, FromHead;
+            internal int[] Comp; internal Dictionary<int, float> CompArea;
+            public Vector3[] HeadNormals() { var n = new Vector3[P.Length]; for (int i = 0; i < n.Length; i++) n[i] = C.hasN ? ToHead.MultiplyVector(C.nrm[i]).normalized : Vector3.up; return n; }
+            public int[] AllTris() { var l = new List<int>(); foreach (var t in Tris) l.AddRange(t); return l.ToArray(); }
+        }
+        // main thread. toHead: mesh space -> head space
+        public static SkinBase Capture(Mesh m, Matrix4x4 toHead)
+        {
+            int n = m.vertexCount; Forget(m); var c = Read(m, n, n);
+            var b = new SkinBase { C = c, ToHead = toHead, FromHead = toHead.inverse, P = new Vector3[n], Tris = new List<int>[m.subMeshCount] };
+            for (int i = 0; i < n; i++) b.P[i] = toHead.MultiplyPoint3x4(c.pos[i]);
+            for (int s = 0; s < b.Tris.Length; s++) b.Tris[s] = new List<int>(m.GetTriangles(s));
+            return b;
+        }
+        internal static Chan Clone(Chan c, int more)
+        {
+            List<T> L<T>(List<T> a) { if (a == null) return null; var o = new List<T>(a.Count + more); o.AddRange(a); return o; }
+            var r = new Chan { N = c.N, pos = L(c.pos), nrm = L(c.nrm), tan = L(c.tan), col = L(c.col), dims = c.dims, hasN = c.hasN, hasT = c.hasT, hasC = c.hasC, hasW = c.hasW,
+                maxB = c.maxB, cnt = L(c.cnt), all = L(c.all), st = L(c.st), bind = c.bind, layout = c.layout, bsNames = c.bsNames, bsFrames = c.bsFrames };
+            for (int i = 0; i < 8; i++) r.uvs[i] = L(c.uvs[i]);
+            return r;
+        }
+        // main thread: the finished skin into its mesh
+        public static void Write(Mesh m, HeadShape.SkinOut o) { Forget(m); Upload(m, o.C, o.Pr, o.T); }
+    }
+}
