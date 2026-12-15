@@ -29,7 +29,7 @@ namespace Atsuko.BloodFlow
             Put("3. Arterial sprays and gushes", "Arterial sprays", "Arterial chance", "Arterial power", "Gushes", "Gush length (s)",
                 "Smooth liquid streams", "Slow pour after a gush", "Slow pour length (s)");
             Put("4. Drops, spray and mist", "Drops seen in the air", "Drops seen in the air: size", "Flying drops size far away", "Mist at hits",
-                "Blood mist clouds", "Blood mist size", "Blood mist brightness", "Exit spray", "Spray amount", "Spray reach", "All-round drops",
+                "Blood mist clouds", "Blood mist size", "Blood mist brightness", "Exit spray", "Exit spray spread", "Spray amount", "Spray reach", "All-round drops",
                 "Angled drop size", "Strands between drops");
             Put("5. Splatter behind hits", "Blood behind hits", "Spatter size", "Spatter shrinks with distance", "Spatter size far away",
                 "Spatter far away from (m)", "Big wall splat reach (m)", "Spatter on the lower wall behind hits", "Wall splats with painted drips",
