@@ -26,6 +26,7 @@ namespace Atsuko.BloodFlow
         // 1.2.51 (tester: could not leave the range / hideout, "the weapon is still coming / going"): leaving waits until the
         // range weapon is really put away, and a watchdog frees the game's own "hands busy" flag when it gets stuck.
         static bool leaving; static float leaveAt = -1f, busySince = -1f; static int busyStep;
+        static float overviewSince = -1f;
         static HideoutPlayerOwner owner;
 
         internal static bool InHideout => Singleton<GameWorld>.Instantiated && Singleton<GameWorld>.Instance is HideoutGameWorld;
@@ -52,7 +53,7 @@ namespace Atsuko.BloodFlow
             if (!InHideout)
             {
                 if (Active) { Active = false; Plugin.Log.LogInfo("[Blood & Gore] test range: left with the hideout"); }
-                owner = null; hasBack = false; leaving = false; busySince = -1f; busyStep = 0;
+                owner = null; hasBack = false; leaving = false; busySince = -1f; busyStep = 0; overviewSince = -1f;
                 return;
             }
             var hp = HP; var ow = Owner;
@@ -82,6 +83,14 @@ namespace Atsuko.BloodFlow
                 Enter();
             }
             if (!Active) return;
+
+            // 1.2.52: left first person (hideout overview: the way to the main menu) while in the range = leave the range properly
+            if (!ow.FirstPersonMode)
+            {
+                if (overviewSince < 0f) overviewSince = Time.unscaledTime;
+                else if (Time.unscaledTime - overviewSince > 0.3f) { LeaveByOverview(ow); return; }
+            }
+            else overviewSince = -1f;
 
             TestRoom.Ensure();
             Dummy.Tick();
@@ -176,6 +185,25 @@ namespace Atsuko.BloodFlow
             leaving = true; leaveAt = Time.unscaledTime; weaponAt = -1f;
             Say("Putting the weapon away, then back to the hideout", 3f);
             Plugin.Log.LogInfo("[Blood & Gore] test range: leaving (weapon out " + WeaponOut + ", hands busy " + Busy() + ")");
+        }
+
+        // 1.2.52 (user: after going to the main menu without "Back to the hideout", every normal hideout visit put you in the range
+        // again). The main menu only HIDES the hideout (TarkovApplication.HideHideout), it stays loaded: Active stayed true, and on the
+        // way out the game saved your first-person spot (HideoutPlayerOwner._backupPlayerPosition) = the room. Next first person put
+        // you back there. Now leaving first person while in the range ends the range and puts that saved spot back where you came from.
+        static void LeaveByOverview(HideoutPlayerOwner ow)
+        {
+            overviewSince = -1f;
+            try { if (ow.InShootingRange && !Busy()) Watch(ow.ExitShootingRange(), "putting the weapon away"); } catch { }
+            leaving = false;
+            Gone();
+            bool reset = false;
+            if (hasBack)
+            {
+                try { Traverse.Create(ow).Field("_backupPlayerPosition").SetValue(backPos); reset = true; }
+                catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range: hideout spot not reset: " + e.Message); }
+            }
+            Plugin.Log.LogInfo($"[Blood & Gore] test range: left by the hideout overview / main menu (first person spot put back: {reset})");
         }
 
         static bool Busy() { try { var hp = HP; return hp != null && hp.IsUpdateHideoutPlayerInventoryInProgress; } catch { return false; } }
