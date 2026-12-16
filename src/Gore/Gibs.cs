@@ -159,6 +159,20 @@ namespace Atsuko.Gore
             piece.SetParent(null, true);
             var g = piece.gameObject;
             var mf = g.GetComponent<MeshFilter>();
+            if (Plugin.SimpleGibs.Value)
+            {   // 1.2.71: own light physics: no collider, no rigidbody, nothing to ignore
+                var bb0 = mf != null && mf.sharedMesh != null ? mf.sharedMesh.bounds.size : Vector3.one * 0.03f;
+                float sc = g.transform.lossyScale.x, size0 = bb0.magnitude * sc;
+                if (size0 < 0.08f) foreach (var rr in g.GetComponentsInChildren<Renderer>()) rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var sg = g.AddComponent<SimpleGib>();
+                sg.V = v; sg.W = UnityEngine.Random.insideUnitSphere * 18f;
+                sg.R = Mathf.Clamp(Mathf.Min(bb0.x, Mathf.Min(bb0.y, bb0.z)) * sc * 0.5f, 0.004f, 0.06f);
+                sg.Size = Mathf.Clamp(size0 * 0.6f, 0.01f, 0.08f);
+                var mr0 = g.GetComponent<MeshRenderer>();
+                if (mr0 != null && Soft(mr0.sharedMaterial)) { sg.Soft = mr0; sg.Span = size0; Wobble.Piece(mr0, v, size0); }
+                Keep(g);
+                return;
+            }
             var box = g.AddComponent<BoxCollider>();
             if (mf != null && mf.sharedMesh != null) { var bb = mf.sharedMesh.bounds; box.center = bb.center; box.size = Vector3.Max(bb.size, Vector3.one * 0.01f); }
             LimbBody.IgnorePlayers(box, 60f);   // 1.0.3: gibs never hit a player either
@@ -238,7 +252,7 @@ namespace Atsuko.Gore
         internal static string Stats()
         {
             int live = 0, phys = 0;
-            foreach (var g in thrown) { if (g == null) continue; live++; if (g.GetComponent<Rigidbody>() != null) phys++; }
+            foreach (var g in thrown) { if (g == null) continue; live++; if (g.GetComponent<Rigidbody>() != null || g.GetComponent<SimpleGib>() != null) phys++; }
             return $"{live} ({phys} with physics, {pending.Count + jobs.Count} queued)";
         }
 
@@ -283,6 +297,54 @@ namespace Atsuko.Gore
             lastP = ct.point;
         }
         void OnCollisionExit(Collision c) { sliding = false; }
+    }
+
+    // 1.2.71 (user: gore pieces pushed players, and hitched when many came at once): a piece's own light physics. Gravity and a little
+    // drag, one ray a frame along its way against the world (and dead bodies after a moment), bounce / slide / rest, a wet mark on the
+    // first hard landings and smears while it slides. No collider: it never touches a living player. At rest on a body it rides along.
+    internal sealed class SimpleGib : MonoBehaviour
+    {
+        public Vector3 V, W; public float R = 0.01f, Size = 0.03f, Span; public Renderer Soft;
+        static int bodyMask = -1;
+        float born, slow, nextWobble, nextSmear; int marks; Vector3 lastP; bool sliding;
+        void Awake() { born = Time.time; }
+        void Update()
+        {
+            float now = Time.time, dt = Mathf.Min(Time.deltaTime, 0.05f); if (dt <= 0f) return;
+            if (now - born > 15f) { Destroy(gameObject); return; }   // never came to rest (fell out of the map)
+            int mask = Atsuko.BloodFlow.Spray.WorldMask; if (mask == 0) mask = Physics.DefaultRaycastLayers;
+            if (bodyMask < 0) { int l = LayerMask.NameToLayer("Deadbody"); bodyMask = l >= 0 ? 1 << l : 0; }
+            if (now - born > 0.3f) mask |= bodyMask;   // not the body it just came out of
+            V += Physics.gravity * dt; V *= 1f - 0.05f * dt;
+            var p = transform.position; var step = V * dt; float len = step.magnitude;
+            if (len > 1e-6f && Physics.Raycast(p, step / len, out var h, len + R, mask, QueryTriggerInteraction.Ignore))
+            {
+                var n = h.normal; float vn = Vector3.Dot(V, n); var vt = V - n * vn; float hit = -vn;
+                transform.position = h.point + n * R;
+                if (hit > 0.7f)
+                {
+                    if (Soft != null && now >= nextWobble) { nextWobble = now + 0.25f; Wobble.Piece(Soft, V, Span); }
+                    if (marks < 4 && now - born < 8f) { Blood.GibHit(h.point, n, V, Size * (marks == 0 ? 1f : 0.7f)); marks++; }
+                }
+                if (sliding && now >= nextSmear && now - born < 8f && (h.point - lastP).sqrMagnitude > 0.03f * 0.03f)
+                {
+                    if ((h.point - lastP).sqrMagnitude < 0.4f * 0.4f) Blood.Smear(lastP, h.point, n, Size * 0.45f);
+                    nextSmear = now + 0.12f;
+                }
+                if (!sliding || (h.point - lastP).sqrMagnitude > 0.03f * 0.03f) lastP = h.point;
+                sliding = n.y > 0.5f;
+                V = vt * (n.y > 0.5f ? 0.55f : 0.8f) - n * vn * 0.25f;   // bounce a little, rub along it
+                W *= 0.6f;
+                if (n.y > 0.5f && V.sqrMagnitude < 0.35f * 0.35f) slow += dt * 4f;
+                if (n.y > 0.5f && (V.sqrMagnitude < 0.12f * 0.12f || slow > 1f))
+                {   // at rest: on a body it moves with it; then a plain mesh
+                    if (((1 << h.collider.gameObject.layer) & bodyMask) != 0 || h.collider.GetComponentInParent<EFT.Player>() != null) transform.SetParent(h.collider.transform, true);
+                    Destroy(this); return;
+                }
+            }
+            else { transform.position = p + step; sliding = false; }
+            float wl = W.magnitude; if (wl > 0.01f) transform.rotation = Quaternion.AngleAxis(wl * dt * Mathf.Rad2Deg, W / wl) * transform.rotation;
+        }
     }
 
     // 1.0.57: a thrown piece that has come to rest (asleep or nearly still for a while, or after 15 s at most) loses its rigidbody and

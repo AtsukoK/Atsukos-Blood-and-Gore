@@ -86,7 +86,7 @@ namespace Atsuko.BloodFlow
                 "Explosion: cut in half within (m)", "Explosions tear dead bodies further", "Explosions open the chest (cut mode)",
                 "Explosion opening chance", "Explosion opening size", "Explosion openings throw pieces", "Explosion pieces amount",
                 "Explosion throws limbs (speed)");
-            Put("17. Gore: pieces", "Pieces at most", "Pieces last (s)", "Solid head: hidden outer shell (m)", "Skull size", "Skull height (m)",
+            Put("17. Gore: pieces", "Pieces at most", "Pieces last (s)", "Pieces: simple physics", "Solid head: hidden outer shell (m)", "Skull size", "Skull height (m)",
                 "Skull forward (m)", "Ribcage bloodiness", "Inside meat size", "Ribcage size", "Ribcage height (share)", "Ribcage forward (m)");
             Put("18. Ragdolls", "Own ragdoll physics", "Euphoria Style Physics support", "Body stays loose (seconds)", "Shot push", "Explosion push",
                 "Settle energy", "Most moving bodies at once");

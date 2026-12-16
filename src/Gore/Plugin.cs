@@ -58,6 +58,7 @@ namespace Atsuko.Gore
             PelletShare, PelletGroup, PelletFar, PelletExplode, PelletPower, PelletBody;
         internal static ConfigEntry<float> HeadThroughChance, ThroughSize, HeadTunnel;
         internal static ConfigEntry<int> HeadFlaps, HeadSpurts, MaxHoles, MaxGibs, TorsoHits, RibHits, LimbHits;
+        internal static ConfigEntry<bool> SimpleGibs;
         internal static Shader Flesh, BoneShader, HeadShader;
         internal static Shader BodyShader;   // 1.1.11 prototype: copy of the game's SMap_Decal body shader with shader holes (BodyCopy.cs)
         internal static ConfigEntry<bool> HeadShaderCuts;   // 1.1.24
@@ -281,6 +282,7 @@ namespace Atsuko.Gore
             HoleExtMax = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Plain holes: extensions per hole"), "Plain holes: extensions per hole", 2, new ConfigDescription("1.1.9: a hit beside a bullet hole (that made no new hole before) tears it longer this many times; then the next hit there makes a new hole, which can be torn longer again. 0 = as before. Each extension is one more cut (a little frame time).", new AcceptableValueRange<int>(0, 6)));
             const string Gi = "Gore 4. Gibs";
             MaxGibs = Config.Bind(Atsuko.BloodFlow.Layout.S(Gi, "Pieces at most"), "Pieces at most", 150, new ConfigDescription("Flying / lying skull pieces, brain and meat chunks at once; the oldest go first.", new AcceptableValueRange<int>(10, 200)));
+            SimpleGibs = Config.Bind(Atsuko.BloodFlow.Layout.S(Gi, "Pieces: simple physics"), "Pieces: simple physics", true, "1.2.71 (user: pieces pushed players and hitched): gore pieces (skull, brain, meat, ribs, guts) fly with Blood and Gore's own light physics: gravity, bounce and slide on the world, never touch or push a player, nothing set up when they spawn. Off = the game's full physics as before (pieces also hit each other).");
             GibLife = Config.Bind(Atsuko.BloodFlow.Layout.S(Gi, "Pieces last (s)"), "Pieces last (s)", 180f, new ConfigDescription("", new AcceptableValueRange<float>(10f, 900f)));
             HeadShell = Config.Bind(Atsuko.BloodFlow.Layout.S(Gi, "Solid head: hidden outer shell (m)"), "Solid head: hidden outer shell (m)", 0.01f, new ConfigDescription("The solid head's outer layer is drawn only where the skin is shot open, this deep. Bigger if red head meat still shows over the face or hair, smaller if the edge of a hole looks sunk in.", new AcceptableValueRange<float>(0f, 0.03f)));
             SkullScale = Config.Bind(Atsuko.BloodFlow.Layout.S(Gi, "Skull size"), "Skull size", 0.9f, new ConfigDescription("Size of the skull inside a head (1 = an adult skull, 20 cm long). Smaller if it shows through the head, bigger if it is hard to see in the opening.", new AcceptableValueRange<float>(0.6f, 1.2f)));
