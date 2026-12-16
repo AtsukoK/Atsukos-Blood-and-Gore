@@ -619,7 +619,7 @@ namespace Atsuko.BloodFlow
         }
         // ---------------- 1.2.67 CALIBRE POWER ----------------
         static bool powerPage; static Vector2 powerScroll;
-        static readonly (string id, string label)[] powerSwitches = { ("headburst", "head bursts / blowouts"), ("headfull", "whole head explodes"), ("headhole", "clean tunnel"), ("limboff", "limbs come off") };
+        static readonly (string id, string label)[] powerSwitches = { ("headburst", "head bursts / blowouts"), ("headfull", "whole head explodes"), ("wholeblood", "whole head blood when kept"), ("headhole", "clean tunnel"), ("limboff", "limbs come off") };
         static void DrawPower(Rect r)
         {
             Dummy.LoadRounds();
@@ -740,6 +740,7 @@ namespace Atsuko.BloodFlow
                     Q(Atsuko.Gore.Plugin.HeadFull, "the whole head can explode"),
                     Q(Atsuko.Gore.Plugin.HeadFullChance, "chance of the whole head on a burst"),
                     Q(Atsuko.Gore.Plugin.HeadTunnel, "dynamic head: chance of a clean tunnel through"),
+                    Q(Atsuko.Gore.Plugin.WholeKeptBlood, "a round kept from taking the whole head still throws its pieces and blood"),
                     Q(Atsuko.Gore.Plugin.HelmetShootOff, "helmets can be shot off") }),
                 ("Multiplayer", new[] {
                     Q(Atsuko.Gore.Plugin.SyncGore, "everyone in a Fika raid sees the same gore") }),

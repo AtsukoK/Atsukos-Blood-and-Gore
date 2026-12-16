@@ -65,7 +65,7 @@ namespace Atsuko.BloodFlow
                                : $"killing head shot: burst {Pct(blow)}, whole head {Pct(whole)}";
                     head += Atsuko.Gore.HeadMorph.On ? (P >= 0.8f ? $"; clean tunnel {Pct(tunnel)} (any head hit)" : "; clean tunnel: too weak (needs power 0.8)") : "";
                 }
-                if (!row.Pellets && CalMods.X("headfull") <= 0f) head += "; whole head: never (switched off for this round)";
+                if (!row.Pellets && CalMods.X("headfull") <= 0f) head += "; whole head: never (switched off for this round)" + (G.WholeKeptBlood.Value && CalMods.X("wholeblood") > 0f ? ", its pieces and blood still come" : "");
                 float hx = Mathf.Max(G.HeadWeakest.Value, raw) * Atsuko.Gore.Shots.Power;
                 if (!row.Pellets) head += hx >= 0.85f ? "; exit wound: always" : "; exit wound: 35%";
                 // body

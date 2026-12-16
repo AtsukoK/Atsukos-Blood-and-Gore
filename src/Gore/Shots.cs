@@ -358,7 +358,7 @@ namespace Atsuko.Gore
         }
 
         // ---------------- 1.2.49: a round (or a shell of buckshot) on a dead man's head ----------------
-        const int FExplode = 1, FThrough = 2, FKill = 4, FExit = 8, FSmall = 16, FTunnel = 32;
+        const int FExplode = 1, FThrough = 2, FKill = 4, FExit = 8, FSmall = 16, FTunnel = 32, FWholeKept = 64;
 
         // the machine that fired: the rolls and the damage; the same result goes to everyone
         static void HeadShot(Pending d, GoreBody b, Transform head, Vector3 at, Vector3 dir, bool exits, Vector3 ep)
@@ -388,17 +388,22 @@ namespace Atsuko.Gore
             // 1.0.31 (user: the AK-50 sometimes did nothing: the burst was only ever rolled on the killing shot of a living man, so a
             // .50 into a head already dead only chipped it): rounds from "whole head explodes from round power" take the whole
             // head on any hit; a killing burst is the whole head by chance (x the round's power cubed)
-            float fullX = Atsuko.BloodFlow.CalMods.X("headfull");   // 1.2.74: per calibre, 0 = never the whole head
-            bool bigFull = Plugin.HeadFull.Value && fullX > 0f && !small && !tight && burst > 0f && d.Energy > 1f && punch >= Plugin.HeadFullFrom.Value;
-            bool chanceFull = Plugin.HeadFull.Value && fullX > 0f && kill && UnityEngine.Random.value < Mathf.Clamp01((tight ? Plugin.PelletExplode.Value * burst : Plugin.HeadFullChance.Value * burst * punch * punch * punch) * fullX);
+            // 1.2.74: per calibre 'whole head explodes' (x the chance; 0 = never). At 0 a shot that would have taken the whole head is a
+            // blowout with the whole head's pieces and blood (FWholeKept, Head.WholeBlood): the head stays, the rest is as big
+            float fullX = Atsuko.BloodFlow.CalMods.X("headfull");
+            bool bigWould = Plugin.HeadFull.Value && !small && !tight && burst > 0f && d.Energy > 1f && punch >= Plugin.HeadFullFrom.Value;
+            bool chanceWould = Plugin.HeadFull.Value && kill && UnityEngine.Random.value < Mathf.Clamp01((tight ? Plugin.PelletExplode.Value * burst : Plugin.HeadFullChance.Value * burst * punch * punch * punch) * (fullX > 0f ? fullX : 1f));
+            bool bigFull = bigWould && fullX > 0f, chanceFull = chanceWould && fullX > 0f;
+            bool wholeKept = fullX <= 0f && (bigWould || chanceWould) && Plugin.WholeKeptBlood.Value && Atsuko.BloodFlow.CalMods.X("wholeblood") > 0f;   // optional (setting + per calibre)
+            if (wholeKept) kill = true;
             // 1.0.76 (user): or a clean hole through the head (rifle-class killing shots; the whole head went first)
             // 1.2.69 (user: a clean tunnel with the new system): the dynamic head gets a channel through instead of the old swapped head
-            bool tunnel = HeadMorph.On && !bigFull && !chanceFull && !small && !tight && punch >= 0.8f
+            bool tunnel = HeadMorph.On && !bigFull && !chanceFull && !wholeKept && !small && !tight && punch >= 0.8f
                 && UnityEngine.Random.value < Plugin.HeadTunnel.Value * Atsuko.BloodFlow.CalMods.X("headhole");
             if (tunnel) kill = false;   // through and out: no burst of brains on top
             bool through = !tunnel && !HeadMorph.On && !bigFull && !chanceFull && Plugin.HeadThrough.Value && d.WasAlive && !small && !tight && !b.Through && HeadMorph.Of(b) == null && punch >= 0.8f
                 && UnityEngine.Random.value < Plugin.HeadThroughChance.Value * Atsuko.BloodFlow.CalMods.X("headhole");
-            int flags = (bigFull || chanceFull ? FExplode : 0) | (through ? FThrough : 0) | (kill ? FKill : 0) | (exits ? FExit : 0) | (small ? FSmall : 0) | (tunnel ? FTunnel : 0);
+            int flags = (bigFull || chanceFull ? FExplode : 0) | (through ? FThrough : 0) | (kill ? FKill : 0) | (exits ? FExit : 0) | (small ? FSmall : 0) | (tunnel ? FTunnel : 0) | (wholeKept ? FWholeKept : 0);
 
             // what it does to the head itself
             var f = new List<float> { punch, d.Strength };
@@ -447,6 +452,7 @@ namespace Atsuko.Gore
             if (explode && blowouts && !morphed && Head.Explode(p, b, head, at, dir, punch)) return;   // a head that cannot change: the old explode
             Head.Punch = Plugin.HeadBurstByRound.Value ? punch : 1f;
             bool exits = (flags & FExit) != 0, kill = (flags & FKill) != 0 || explode && blowouts;
+            bool firstBurst = !Head.Burst(b);   // 1.2.74
             Head.BlowShare = explode && blowouts ? Head.MaxShare : Head.ShareOf(punch);
             try
             {
@@ -462,6 +468,7 @@ namespace Atsuko.Gore
                 }
             }
             finally { Head.BlowShare = -1f; }
+            if ((flags & FWholeKept) != 0 && firstBurst) try { Head.WholeBlood(p, b, head, at, dir, punch); } catch (Exception e) { Plugin.Log.LogError("[Gore] whole head blood: " + e.Message); }   // 1.2.74
             // 1.2.62 (user: helmets stayed on after medium hits): a strong enough hit on a dynamic head knocks the gear off without a burst
             // (heads only get gore once dead; after a burst KnockGear finds nothing left)
             if (morphed && Plugin.HeadGearOff.Value && punch >= Plugin.HeadGearFrom.Value)

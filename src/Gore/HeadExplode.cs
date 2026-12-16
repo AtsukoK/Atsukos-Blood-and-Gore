@@ -77,6 +77,41 @@ namespace Atsuko.Gore
             return true;
         }
 
+        // 1.2.74 (user: a round may be kept from taking the whole head, but keep its pieces and the amount of blood): the whole head
+        // explode's storm of pieces and its blood, with the head left on (the shot is a blowout as well). Not the skull / brain models
+        // bursting (a whole skull flying out of a head that is still there) and not the gush out of the neck top (inside the head now).
+        internal static void WholeBlood(Player p, GoreBody b, Transform head, Vector3 at, Vector3 dir, float punch)
+        {
+            if (p == null || head == null) return;
+            dir = dir.sqrMagnitude > 1e-6f ? dir.normalized : Vector3.forward;
+            Axes(head, out var fwd, out var up);
+            Vector3 c = head.position + up * Plugin.SkullUp.Value + fwd * Plugin.SkullForward.Value;
+            Transform neck = head.parent; Vector3 neckTop = head.position;
+            float pw = Mathf.Clamp(punch, 0.9f, 2.2f), sp = Mathf.Lerp(1f, 1.5f, Mathf.InverseLerp(1f, 2.2f, pw));
+            float ps = Plugin.HeadExplodePieces != null ? Plugin.HeadExplodePieces.Value : 1f;
+            // out of the side the round leaves (the head is still in the way of the others)
+            Vector3 Way(float shot) { var o = Random.onUnitSphere; if (Vector3.Dot(o, dir) < 0f) o = Vector3.Reflect(o, dir); return (o + dir * shot + up * 0.3f).normalized; }
+            Vector3 from = c + dir * 0.06f;
+            int chunks = 0, bits = 0;
+            int nc = Random.Range(5, 8);
+            for (int i = 0; i < nc; i++) { var o = Way(1f); Vector3 v = o * R(2.5f, 6.5f) * sp; int np = Random.Range(4, 9); float sz = R(0.95f, 1.15f) * ps; var at0 = from + o * 0.03f; Gibs.Later(() => Chunk(at0, v, np, sz)); chunks++; }
+            int nb = Random.Range(3, 5);
+            for (int i = 0; i < nb; i++) { var o = Way(0.9f); Gibs.Spawn(Gibs.Kind.Brain, from + Random.insideUnitSphere * 0.03f, o * R(2f, 6f) * sp, R(0.6f, 1f) * ps); bits++; }
+            int ns = Random.Range(5, 8);
+            for (int i = 0; i < ns; i++) { var o = Way(0.9f); var at0 = from + Random.insideUnitSphere * 0.03f; var v = o * R(2.5f, 7f) * sp; Gibs.Later(() => SkullBit(at0, v)); bits++; }
+            int nm = Random.Range(2, 4);
+            for (int i = 0; i < nm; i++) { var o = Way(0.7f); Gibs.Spawn(Gibs.Kind.Meat, from + Random.insideUnitSphere * 0.03f, o * R(1.5f, 4.5f) * sp, R(0.35f, 0.6f) * ps); bits++; }
+            for (int i = 0; i < 6; i++) Blood.Burst(from, Way(0.8f), 1.1f, 1.6f, ((Component)p).transform, true);
+            Blood.Mist(from, dir, 55f, 60, 6.5f * Mathf.Clamp(pw, 0.9f, 1.4f));
+            Blood.Mist(from, up, 85f, 30, 3.5f);
+            Blood.HeadBlood(from, dir, pw, ((Component)p).transform);
+            Blood.FeetRose(c, dir, pw, ((Component)p).transform);
+            Blood.Squib(from, dir, 2.2f, true);
+            Blood.Squib(from, (up + dir * 0.3f).normalized, 1.8f, true);
+            if (neck != null) Blood.NeckSoak(p, neck, neckTop, up, pw);
+            Plugin.Detail($"[Gore] whole head kept on {p.Profile?.Nickname} (calibre switched off): its pieces and blood anyway, punch {punch:0.00}, chunks {chunks}, bits {bits}");
+        }
+
         // 1.0.56: a whole model (the skull, the brain) placed in the head like the opened head's (Head.OpenAt), then every piece of it
         // thrown out from the head's middle, mostly along the shot. Returns the pieces thrown (0 = no model, or one piece only: not used).
         static int BurstModel(GameObject model, Gibs.Kind kind, Vector3 c, Vector3 fwd, Vector3 up, Vector3 dir, float sp, Vector3 lp, Quaternion lr, float ls, float v0, float v1, float mass)

@@ -58,7 +58,7 @@ namespace Atsuko.Gore
             PelletShare, PelletGroup, PelletFar, PelletExplode, PelletPower, PelletBody;
         internal static ConfigEntry<float> HeadThroughChance, ThroughSize, HeadTunnel;
         internal static ConfigEntry<int> HeadFlaps, HeadSpurts, MaxHoles, MaxGibs, TorsoHits, RibHits, LimbHits;
-        internal static ConfigEntry<bool> SimpleGibs;
+        internal static ConfigEntry<bool> SimpleGibs, WholeKeptBlood;
         internal static Shader Flesh, BoneShader, HeadShader;
         internal static Shader BodyShader;   // 1.1.11 prototype: copy of the game's SMap_Decal body shader with shader holes (BodyCopy.cs)
         internal static ConfigEntry<bool> HeadShaderCuts;   // 1.1.24
@@ -236,6 +236,7 @@ namespace Atsuko.Gore
             HeadWeakest = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Dynamic head: weakest round counts as"), "Dynamic head: weakest round counts as", 0.7f, new ConfigDescription("1.2.49: the size of a head wound counts every round as at least this strong (5.45 = 1, 9x19 about 0.7). Only the size of the damage; chances of a burst keep their own setting.", new AcceptableValueRange<float>(0.3f, 1.6f)));
             HeadHoleSize = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Dynamic head: bullet hole size"), "Dynamic head: bullet hole size", 1f, new ConfigDescription("1.2.49: the hole of the round itself.", new AcceptableValueRange<float>(0.3f, 3f)));
             HeadCave = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Dynamic head: face caves in"), "Dynamic head: face caves in", 1f, new ConfigDescription("1.2.49: how far a hit pushes the face in round it. 0 = no dent.", new AcceptableValueRange<float>(0f, 2.5f)));
+            WholeKeptBlood = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Head: whole head switched off keeps its pieces and blood"), "Head: whole head switched off keeps its pieces and blood", true, "1.2.74 (user): for a calibre whose 'Whole head explodes' is switched off (CALIBRE POWER), a shot that would have taken the whole head blows out part of it instead and still throws the whole head's pieces and blood (bursts, mist, the big splash behind, blood at the feet, collar soak). Off = such a shot is an ordinary head shot. Per calibre too ('Whole head blood when kept').");
             HeadTunnel = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Dynamic head: clean tunnel chance"), "Dynamic head: clean tunnel chance", 0.25f, new ConfigDescription("1.2.69 (user): the chance a head shot from a rifle-class round goes clean through the dynamic head: a small hole in, a bit bigger hole out, a channel through the skull and brain between (no burst, no blowout). Rolled after the whole head explode; also changed per calibre by 'headhole'. 0 = never.", new AcceptableValueRange<float>(0f, 1f)));
             HeadExitAmt = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Dynamic head: exit wound size"), "Dynamic head: exit wound size", 1f, new ConfigDescription("1.2.49: how much breaks out on the other side. 0 = never an exit on a head.", new AcceptableValueRange<float>(0f, 2.5f)));
             HeadBrain = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Dynamic head: brain torn out"), "Dynamic head: brain torn out", 1f, new ConfigDescription("1.2.49: how deep the brain and the flesh behind the face are dug out.", new AcceptableValueRange<float>(0f, 2f)));
