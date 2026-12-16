@@ -1,0 +1,92 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using G = Atsuko.Gore.Plugin;
+
+namespace Atsuko.BloodFlow
+{
+    // 1.2.67 (user: the calibre power was hard to find, most people will tune it): every calibre's Power on one page, the master Round
+    // power on top, and per calibre what that power does right now (worked out with the same formulas and settings the hits use,
+    // the calibre's own values included: CalMods.Enter swaps them in for the sums, Done puts the master back).
+    internal static class PowerPage
+    {
+        internal sealed class Row { public string Line1, Line2; public float Raw, P, Joules; public bool Pellets; }
+        static readonly Dictionary<string, Row> cache = new Dictionary<string, Row>();
+        static float cacheAt = -1f;
+        internal static void Dirty() => cacheAt = -1f;
+
+        static int K => CalMods.K("power");
+        internal static float Get(string cal) => CalMods.Get(cal, K);
+        internal static void Set(string cal, float v) { CalMods.Set(cal, K, v); Dirty(); }
+
+        internal static Row Of(Dummy.Round r)
+        {
+            if (Time.unscaledTime - cacheAt > 0.3f) { cache.Clear(); cacheAt = Time.unscaledTime; }
+            if (cache.TryGetValue(r.Cal, out var row)) return row;
+            row = Work(r);
+            cache[r.Cal] = row;
+            return row;
+        }
+
+        static string Pct(float f) => f >= 0.995f ? "always" : f <= 0.0005f ? "never" : $"{f * 100f:0}%";
+
+        static Row Work(Dummy.Round r)
+        {
+            var row = new Row();
+            var a = r.Loads.Count > 0 ? r.Loads[Mathf.Clamp(r.Default, 0, r.Loads.Count - 1)] : null;
+            if (a == null) { row.Line1 = "(no ammo found)"; return row; }
+            if (CalMods.CurrentCal != null) { row.Line1 = "…"; return row; }   // a hit is being worked out right now: next refresh
+            row.Joules = 0.5f * a.BulletMassGram * 0.001f * a.InitialSpeed * a.InitialSpeed;
+            row.Pellets = a.ProjectileCount > 1;
+            try
+            {
+                CalMods.Enter(r.Cal);   // this calibre's multipliers and own settings, as on a real hit
+                float raw = Atsuko.Gore.Shots.Raw(row.Joules, 0.92f);
+                float P = Atsuko.Gore.Shots.Punch(row.Joules, 0.92f);
+                row.Raw = raw; row.P = P;
+                float burst = CalMods.X("headburst");
+                bool dyn = Atsuko.Gore.Head.Blowouts;
+                // head: the killing shot
+                string head;
+                if (row.Pellets && G.PelletHead.Value != Atsuko.Gore.PelletMode.AddTogether)
+                    head = G.PelletHead.Value == Atsuko.Gore.PelletMode.TightGroupBlowsOut ? "head: small pellet holes; a tight group up close blows it out" : "head: small pellet holes";
+                else if (G.HeadFull.Value && burst > 0f && P >= G.HeadFullFrom.Value)
+                    head = "head: EVERY hit " + (dyn && !G.HeadBlowWhole.Value ? "is the biggest blowout" : "explodes the whole head");
+                else
+                {
+                    float chance = G.HeadBurstByRound.Value ? 1f - Mathf.Pow(1f - Mathf.Clamp(G.HeadKillBurst.Value, 0f, 0.999f), Mathf.Pow(P, 3.5f)) : G.HeadKillBurst.Value;
+                    chance = Mathf.Clamp01(chance * burst);
+                    float whole = G.HeadFull.Value ? chance * Mathf.Clamp01(G.HeadFullChance.Value * burst * P * P * P) : 0f;
+                    head = dyn ? $"killing head shot: blowout {Pct(chance)} (takes ~{Atsuko.Gore.Head.ShareOf(P) * 100f:0}% of the head), biggest blowout {Pct(whole)}"
+                               : $"killing head shot: burst {Pct(chance)}, whole head {Pct(whole)}";
+                }
+                float hx = Mathf.Max(G.HeadWeakest.Value, raw) * Atsuko.Gore.Shots.Power;
+                if (!row.Pellets) head += hx >= 0.85f ? "; exit wound: always" : "; exit wound: 35%";
+                // body
+                float strength = 0.92f * P;
+                float wound = Mathf.Sqrt(Mathf.Clamp(strength, 0.5f, 2f)) / Mathf.Sqrt(0.92f);
+                string body = $"wounds x{wound:0.00} of a 5.45";
+                if (!G.Cutting) body += "; no cuts (paint only)";
+                else if (G.PaintFirst) body += P >= G.CutAtOnce.Value ? "; chest/belly CUT OPEN at once" : "; chest/belly open once painted deep";
+                // limbs (dead bodies)
+                string limbs;
+                if (!G.Dismember.Value) limbs = "limbs: off";
+                else
+                {
+                    float lx = CalMods.X("limboff"), p3 = Mathf.Max(1e-4f, P * P * P);
+                    float easeL = Mathf.Max(0.01f, G.DismemberEase.Value * lx * G.LegEase.Value), easeA = Mathf.Max(0.01f, G.DismemberEase.Value * lx * G.ArmEase.Value);
+                    int hl = Mathf.CeilToInt(G.LimbSpotHits.Value / easeL / p3), ha = Mathf.CeilToInt(G.LimbSpotHits.Value / easeA / p3);
+                    limbs = lx <= 0f ? "limbs: never" : $"leg off after {hl} hit(s) on one spot, arm {ha}";
+                    if (lx > 0f && P >= G.BigCutPunch.Value) limbs += $"; each hit takes it at once: leg {Pct(Mathf.Clamp01(G.BigCutChance.Value * easeL))}, arm {Pct(Mathf.Clamp01(G.BigCutChance.Value * easeA))}";
+                    if (lx > 0f) limbs += $"; killing shot takes the leg {Pct(Mathf.Clamp01(G.KillLimbChance.Value * easeL * P * P))}";
+                }
+                row.Line1 = head;
+                row.Line2 = body + "  |  " + limbs;
+            }
+            catch (Exception e) { row.Line1 = "(could not work it out: " + e.Message + ")"; }
+            finally { CalMods.Done(); }
+            return row;
+        }
+    }
+}

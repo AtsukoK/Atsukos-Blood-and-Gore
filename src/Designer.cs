@@ -617,6 +617,55 @@ namespace Atsuko.BloodFlow
             }
             GUILayout.EndScrollView();
         }
+        // ---------------- 1.2.67 CALIBRE POWER ----------------
+        static bool powerPage; static Vector2 powerScroll;
+        static void DrawPower(Rect r)
+        {
+            Dummy.LoadRounds();
+            GUILayout.Label("Calibre power  —  how hard each round hits", sTitle);
+            if (showHelp) GUILayout.Label("Power is how hard a round counts for everything Blood & Gore does: wound size, cuts, chest openings, head bursts and blowouts, limbs coming off. Each round starts from its own energy (1 = a 5.45 rifle round); the slider multiplies that for this calibre (1 = as it is, 0.5 = half, 2 = double). The lines under each round show what it does now, worked out with your current settings (at the muzzle, a killing shot; further away rounds are a bit weaker). A changed calibre turns red and is saved like the rest of the calibre settings.", sHelp);
+            var rp = Atsuko.Gore.Plugin.RoundPower;
+            if (rp != null)
+            {
+                GUILayout.BeginHorizontal();
+                bool ch = Mathf.Abs(rp.Value - 1f) > 1e-3f;
+                GUILayout.Label((ch ? "<color=#ff6b6b>" : "") + "<b>All rounds</b> (Round power)" + (ch ? "</color>" : ""), GUILayout.Width(210));
+                float nv = GUILayout.HorizontalSlider(rp.Value, 0.2f, 3f, GUILayout.ExpandWidth(true));
+                nv = Mathf.Round(nv * 20f) / 20f;
+                GUILayout.Label($"x{nv:0.00}", GUILayout.Width(50));
+                if (GUILayout.Button("1", GUILayout.Width(24))) nv = 1f;
+                GUILayout.EndHorizontal();
+                if (Mathf.Abs(nv - rp.Value) > 1e-4f) { rp.Value = nv; PowerPage.Dirty(); }
+            }
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("Every calibre's power back to 1", GUILayout.Width(240))) foreach (var rd in Dummy.Rounds) if (Mathf.Abs(PowerPage.Get(rd.Cal) - 1f) > 1e-4f) PowerPage.Set(rd.Cal, 1f);
+            GUILayout.Label("  energy = the round's own (at the muzzle);  power = its energy's power → with your sliders", sSmall);
+            GUILayout.EndHorizontal();
+            powerScroll = GUILayout.BeginScrollView(powerScroll);
+            foreach (var rd in Dummy.Rounds)
+            {
+                var row = PowerPage.Of(rd);
+                float v = PowerPage.Get(rd.Cal);
+                bool ch = Mathf.Abs(v - 1f) > 1e-3f;
+                GUILayout.BeginVertical(sBox);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label((ch ? "<color=#ff6b6b>" : "") + "<b>" + rd.Name + "</b>" + (ch ? "</color>" : ""), GUILayout.Width(150));
+                GUILayout.Label(row.Joules > 1f ? $"{row.Joules:0} J" : "", sSmall, GUILayout.Width(60));
+                float nv = GUILayout.HorizontalSlider(v, 0f, 3f, GUILayout.ExpandWidth(true));
+                nv = Mathf.Round(nv * 20f) / 20f;
+                GUILayout.Label($"x{nv:0.00}", GUILayout.Width(50));
+                if (GUILayout.Button("1", GUILayout.Width(24))) nv = 1f;
+                if (GUILayout.Button("its page", GUILayout.Width(70))) { powerPage = false; calMode = true; calQuick = true; calSel = rd.Cal; texts.Clear(); PickRound(Dummy.IndexOf(rd.Cal)); }
+                GUILayout.EndHorizontal();
+                if (Mathf.Abs(nv - v) > 1e-4f) PowerPage.Set(rd.Cal, nv);
+                GUILayout.Label($"power {row.Raw:0.00} → <b>{row.P:0.00}</b>{(row.Pellets ? "  (per pellet; shotgun pellets have their own settings)" : "")}", sSmall);
+                if (!string.IsNullOrEmpty(row.Line1)) GUILayout.Label(row.Line1, sHelp);
+                if (!string.IsNullOrEmpty(row.Line2)) GUILayout.Label(row.Line2, sHelp);
+                GUILayout.EndVertical();
+            }
+            GUILayout.EndScrollView();
+        }
+
         // ---------------- 1.2.21 splat picture sheets ----------------
         static bool decalPage; static int decalGroup; static Vector2 decalScroll;
         static string DecalText() => Plugin.DecalPicks == null ? "" : (string)Cur(Plugin.DecalPicks) ?? "";
@@ -959,6 +1008,12 @@ namespace Atsuko.BloodFlow
             GUILayout.BeginArea(r);
             leftW = r.width - 22f;   // 1.2.31: the button width inside the scroll view (scrollbar off)
             leftScroll = GUILayout.BeginScrollView(leftScroll);
+            // 1.2.67 (user: most people tune the calibre power, it must be easy to find): its own page, first thing in the list
+            var pc0 = GUI.backgroundColor; GUI.backgroundColor = new Color(1f, 0.62f, 0.2f);
+            bool pageWas = powerPage; int evWas = evIx; bool calWas = calMode, qWas = calQuick, dWas = decalPage, iWas = impPage, aWas = showAll, chWas = showChanged;
+            if (LBtn("CALIBRE POWER\n<size=11>how hard each round hits: all calibres on one page</size>", powerPage ? sEvOn : sEv, 48)) { powerPage = true; search = ""; }
+            GUI.backgroundColor = pc0;
+            GUILayout.Space(6);
             // 1.2.18: what you are editing, as two big buttons
             GUILayout.Label("What you are editing", sHead);
             var bc0 = GUI.backgroundColor;
@@ -1020,12 +1075,14 @@ namespace Atsuko.BloodFlow
             GUILayout.Label("F12 still works and shows the same settings. Most changes count at once; a few say they need a new raid.", sHelp);
             GUILayout.EndScrollView();
             GUILayout.EndArea();
+            if (pageWas && powerPage && (evIx != evWas || calMode != calWas || calQuick != qWas || decalPage != dWas || impPage != iWas || showAll != aWas || showChanged != chWas)) powerPage = false;
         }
 
         static void DrawMiddle(Rect r)
         {
             GUILayout.BeginArea(r);
             var ev = events[evIx];
+            if (powerPage && search.Length == 0) { DrawPower(r); GUILayout.EndArea(); return; }
             if (calMode) DrawCalHead();
             if (calMode && calQuick && search.Length == 0) { DrawQuickScale(); GUILayout.EndArea(); return; }
             if (decalPage && search.Length == 0) { DrawDecals(r); GUILayout.EndArea(); return; }
