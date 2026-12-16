@@ -737,6 +737,8 @@ namespace Atsuko.BloodFlow
                     Q(Atsuko.Gore.Plugin.FromShots, "shots on dead bodies still do gore"),
                     Q(Atsuko.Gore.Plugin.LimbPhysics, "cut off limbs fall with physics"),
                     Q(Atsuko.Gore.Plugin.RagdollsOn, "Blood & Gore's own ragdolls"),
+                    Q(Atsuko.Gore.Plugin.RagdollShot, "shot push on dead bodies"),
+                    Q(Atsuko.Gore.Plugin.RagdollKillShot, "killing shot push"),
                     Q(Atsuko.Gore.Plugin.WeaponsFall, "weapons drop from dead hands") }),
                 ("Head", new[] {
                     Q(Atsuko.Gore.Plugin.HeadLookCfg, "Dynamic = the head itself breaks; Old = swapped pieces"),

@@ -98,6 +98,12 @@ namespace Atsuko.Gore
                     if (au == 1) BodySync.Claim(p, "shot");
                     if (au != 2) Ragdolls.Shot(col, dir, s.HitPoint, e > 0f ? e : 1500f * energy);   // 0.9.3: push the dead body
                 }
+                else
+                {
+                    // 1.2.78: the shot that kills pushes the body too, once it is a ragdoll (owed up to 0.8 s; nothing if it lives)
+                    int au = BodySync.On ? GoreSync.Authority(shooter0) : 0;
+                    if (au != 2) Ragdolls.Shot(col, dir, s.HitPoint, e > 0f ? e : 1500f * energy, p, true, au == 1);
+                }
                 // shotgun pellets landing together on one body part count as one bigger hit
                 // 1.2.49: pellets of one shell can land a frame or two apart: up to 50 ms counts as together; each one's place is kept
                 int round = 1; try { round = Mathf.Max(1, (s.Ammo?.Template as EFT.InventoryLogic.AmmoTemplate)?.ProjectileCount ?? 1); } catch { }

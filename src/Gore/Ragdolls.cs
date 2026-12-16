@@ -190,11 +190,31 @@ namespace Atsuko.Gore
         }
 
         // a round hit a dead body: a push on the part it hit, by the round's energy (J)
-        internal static void Shot(Collider col, Vector3 dir, Vector3 point, float energyJ)
+        // 1.2.78 (user: "the moment after death they don't quite move"): a push that comes before the body is a ragdoll (the game makes
+        // the corpse / starts its physics a moment after death) waits up to 0.8 s for it instead of being dropped; the killing shot
+        // (the body was alive when hit) is owed too, by "Killing shot push" (it never pushed before: only the game's own small shove)
+        internal static void Shot(Collider col, Vector3 dir, Vector3 point, float energyJ, Player owner = null, bool killing = false, bool claim = false)
         {
-            if (!PushOn || col == null || Plugin.RagdollShot.Value <= 0f) return;
-            float imp = Mathf.Clamp(Mathf.Sqrt(Mathf.Max(energyJ, 50f)) * 0.3f, 2f, 18f)   /* 1.0.14: cap 30 -> 18 (a .50 cal threw the part) */ * Plugin.RagdollShot.Value;
-            Push(col, dir.normalized * imp, point);
+            float k = killing ? Plugin.RagdollKillShot.Value : Plugin.RagdollShot.Value;
+            if (!PushOn || col == null || k <= 0f) return;
+            float imp = Mathf.Clamp(Mathf.Sqrt(Mathf.Max(energyJ, 50f)) * 0.3f, 2f, 18f)   /* 1.0.14: cap 30 -> 18 (a .50 cal threw the part) */ * k;
+            if (!killing && Push(col, dir.normalized * imp, point)) return;
+            if (owed.Count < 64) owed.Add(new Owed { Col = col, Imp = dir.normalized * imp, Pt = col.transform.InverseTransformPoint(point), Until = Time.time + 0.8f, P = owner, Claim = claim, Killing = killing });
+        }
+        sealed class Owed { public Collider Col; public Vector3 Imp, Pt; public float Until; public Player P; public bool Claim, Killing; }
+        static readonly List<Owed> owed = new List<Owed>();
+        internal static int OwedPaid, OwedLost;
+        static void PayOwed(float now)
+        {
+            for (int i = owed.Count - 1; i >= 0; i--)
+            {
+                var o = owed[i];
+                if (o.Col == null) { owed.RemoveAt(i); continue; }
+                if (o.Killing && o.P != null && Shots.Living(o.P)) { if (now > o.Until) owed.RemoveAt(i); continue; }   // not dead (yet)
+                if (o.Claim && o.P != null && BodySync.On) { try { BodySync.Claim(o.P, "shot"); } catch { } o.Claim = false; }
+                if (Push(o.Col, o.Imp, o.Col.transform.TransformPoint(o.Pt))) { owed.RemoveAt(i); OwedPaid++; continue; }
+                if (now > o.Until) { owed.RemoveAt(i); OwedLost++; }
+            }
         }
 
         static bool Ready(Collider col, out Corpse c, out Rigidbody rb, bool blast = false)
@@ -310,6 +330,7 @@ namespace Atsuko.Gore
         {
             if (!patched) return;
             float now = Time.time;
+            if (owed.Count > 0) { try { PayOwed(now); } catch (Exception e) { owed.Clear(); Fail("owed push", e); } }
             // lower settle energy (parts keep moving until they really lie still)
             if (now > nextSettle)
             {
@@ -577,6 +598,6 @@ namespace Atsuko.Gore
             return n;
         }
 
-        internal static string Summary() { var t = $"ragdolls: pushes {Pushes}, blast pushes {BlastPushes}, woken {Rewoken}, frozen again {Refrozen}, frozen late {NetFrozen}, frozen by the limit {CapFrozen}, most loose at once {MostLoose}"; MostLoose = 0; return t; }
+        internal static string Summary() { var t = $"ragdolls: pushes {Pushes} (late {OwedPaid}, too late {OwedLost}), blast pushes {BlastPushes}, woken {Rewoken}, frozen again {Refrozen}, frozen late {NetFrozen}, frozen by the limit {CapFrozen}, most loose at once {MostLoose}"; MostLoose = 0; return t; }
     }
 }
