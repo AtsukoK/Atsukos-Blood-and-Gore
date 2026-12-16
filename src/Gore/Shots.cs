@@ -178,6 +178,26 @@ namespace Atsuko.Gore
         // 1.1.6 (user: limbs came off before any cut showed): shots on one spot / the killing shot take a limb only once that part has an
         // open wound (Limb gash); always true when the setting is off or no limb cuts are made (paint only, Limb insides off)
         static int limbWaits;
+        // 1.2.63: the exit cut open now, sized as the normal exit holes (big rounds: big exits)
+        static int exitHoleLogs;
+        static void ExitHole(Pending d, GoreBody b, bool limb, Vector3 ep, Vector3 en)
+        {
+            try
+            {
+                if (d.P == null || b == null || d.Bone == null || b.Holes.Count >= Plugin.MaxHoles.Value) return;
+                if (Torso.NearPit(b, ep, 0.06f) || Cutter.HoleNear(b, ep, 1.2f)) return;   // already open there
+                bool limbKind = limb && Plugin.LimbInsides.Value;
+                if (limbKind) { var ins = Limb.Ensure(d.P, b, d.Bone); if (ins == null) limbKind = false; else if (Limb.NearGash(ins, ep, 0.03f)) return; }
+                float r = Plugin.ShotHole.Value * d.Strength * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, d.Strength));
+                if (Cutter.PlainHole(d.P, b, ep, en, d.Bone, r, limbKind))
+                {
+                    made++;
+                    if (exitHoleLogs++ < 20) Plugin.Detail($"[Gore] exit hole cut on {d.P.Profile?.Nickname} {d.Part}: r {r:0.000}{(limbKind ? " (limb)" : "")}");
+                }
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] exit hole: " + e.Message); }
+        }
+
         static bool LimbOpened(GoreBody b, Transform bone)
         {
             if (Plugin.LimbAfterCut == null || !Plugin.LimbAfterCut.Value || !Plugin.Cutting || !Plugin.LimbInsides.Value || !Plugin.LimbGashes.Value) return true;
@@ -593,49 +613,56 @@ namespace Atsuko.Gore
             if (!Plugin.Cutting) return;
             // (0.8.6) the body follows the round's energy too (5.45 ~0.92 as before; merged pellets count as one heavier hit)
             if (Plugin.HeadBurstByRound.Value && d.Energy > 1f) d.Strength = 0.92f * Punch(d.Energy, d.Strength);
-            // 1.0.30: arms and legs have muscle and a bone inside (Limb): small holes show meat, gashes open and dig to the bone
-            if (limb && Plugin.LimbInsides.Value && Limb.Hit(d.P, b, d.Bone, at, n, dir, exits, ep, en, d.Strength, full, ptc ? gate : 2)) { made++; return; }
-            // a big hit on the chest / belly tears it open (ribs, organs)
-            // repeated hits on the chest / belly tear it open (ribs and organs show); more in the same place knock pieces out
-            float cutEase = Mathf.Max(0.1f, Plugin.CutEase.Value * Atsuko.BloodFlow.CalMods.X("torso"));   // 1.0.9 "Cutting ease": fewer hits, less strength needed
-            bool torsoPart = d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach;
-            // 1.0.9: a hit into an opened chest / belly always carves it (deeper and wider, as the head bowl) - no waiting for more hits
-            if (torsoPart && b.Torso != null) Wobble.Hit(b, dir, d.Strength);   // 1.2.48
-            if (torsoPart && b.Torso != null && Torso.NearPit(b, at, 0.06f))
+            // 1.2.63 (user: exits were painted but never cut): "Exit wounds always cut a hole" cuts the exit after whatever this hit did
+            // (gash, chest opening, plain holes), unless an opening / hole is already there
+            bool exitCut = exits && Plugin.ExitHoles.Value && d.Part != EBodyPart.Head && !d.Neck;
+            try
             {
-                if (Torso.Carve(d.P, b, d.Bone, at, dir, Mathf.Max(d.Strength, 0.8f))) { made++; return; }
-            }
-            if (torsoPart && (ptc ? gate != 0 : d.Strength * cutEase >= Plugin.TorsoOpenMin.Value))
-            {
-                Vector3 op = exits ? ep : at;
-                int here = Cutter.HitsNear(b, at, 0.12f);
-                if (here >= Mathf.Max(1, Mathf.RoundToInt(Plugin.RibHits.Value / cutEase)) && b.Torso != null && Cutter.HoleNear(b, op, 1.3f))
+                // 1.0.30: arms and legs have muscle and a bone inside (Limb): small holes show meat, gashes open and dig to the bone
+                if (limb && Plugin.LimbInsides.Value && Limb.Hit(d.P, b, d.Bone, at, n, dir, exits, ep, en, d.Strength, full, ptc ? gate : 2)) { made++; return; }
+                // a big hit on the chest / belly tears it open (ribs, organs)
+                // repeated hits on the chest / belly tear it open (ribs and organs show); more in the same place knock pieces out
+                float cutEase = Mathf.Max(0.1f, Plugin.CutEase.Value * Atsuko.BloodFlow.CalMods.X("torso"));   // 1.0.9 "Cutting ease": fewer hits, less strength needed
+                bool torsoPart = d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach;
+                // 1.0.9: a hit into an opened chest / belly always carves it (deeper and wider, as the head bowl) - no waiting for more hits
+                if (torsoPart && b.Torso != null) Wobble.Hit(b, dir, d.Strength);   // 1.2.48
+                if (torsoPart && b.Torso != null && Torso.NearPit(b, at, 0.06f))
                 {
-                    if (Torso.Carve(d.P, b, d.Bone, op, dir, d.Strength)) { made++; return; }
+                    if (Torso.Carve(d.P, b, d.Bone, at, dir, Mathf.Max(d.Strength, 0.8f))) { made++; return; }
                 }
-                // big rounds open it sooner: .338 / slugs at once, full rifle rounds a hit earlier
-                int need = d.Strength >= 1.45f ? 1 : d.Strength >= 1.2f ? Mathf.Max(1, Plugin.TorsoHits.Value - 1) : Plugin.TorsoHits.Value;
-                need = Mathf.Max(1, Mathf.RoundToInt(need / cutEase));
-                if (here >= Mathf.Max(1, Mathf.RoundToInt(Plugin.RibHits.Value / cutEase)) && b.Torso != null && Cutter.HoleNear(b, op, 1.3f)) { }
-                else if ((ptc ? gate > 0 || (gate < 0 && here >= need && d.Strength * cutEase >= Plugin.TorsoOpenMin.Value) : here >= need) && !Torso.NearPit(b, op, 0.07f) && !Torso.NearPit(b, at, 0.07f))   // 1.0.20: 0.02 -> 0.07, no openings packed beside each other   // 1.0.9: plain holes there no longer block it (an earlier exit hole on the same line did)
+                if (torsoPart && (ptc ? gate != 0 : d.Strength * cutEase >= Plugin.TorsoOpenMin.Value))
                 {
-                    if (!ptc && exits && !Cutter.HoleNear(b, at, 1.2f) && !Torso.NearPit(b, at, 0.06f)) Cutter.Hole(d.P, at, n, d.Bone, Plugin.ShotHole.Value * d.Strength);
-                    if (Torso.OpenAt(d.P, b, d.Bone, op, exits ? en : n, dir, d.Strength))
+                    Vector3 op = exits ? ep : at;
+                    int here = Cutter.HitsNear(b, at, 0.12f);
+                    if (here >= Mathf.Max(1, Mathf.RoundToInt(Plugin.RibHits.Value / cutEase)) && b.Torso != null && Cutter.HoleNear(b, op, 1.3f))
                     {
-                        // 1.0.26: a really big round (12.7 and up) tears the entry open too, not only the exit
-                        if (exits && d.Strength >= 1.6f && !Torso.NearPit(b, at, 0.07f)) Torso.OpenAt(d.P, b, d.Bone, at, n, dir, d.Strength * 0.85f);
-                        made++; return;
+                        if (Torso.Carve(d.P, b, d.Bone, op, dir, d.Strength)) { made++; return; }
+                    }
+                    // big rounds open it sooner: .338 / slugs at once, full rifle rounds a hit earlier
+                    int need = d.Strength >= 1.45f ? 1 : d.Strength >= 1.2f ? Mathf.Max(1, Plugin.TorsoHits.Value - 1) : Plugin.TorsoHits.Value;
+                    need = Mathf.Max(1, Mathf.RoundToInt(need / cutEase));
+                    if (here >= Mathf.Max(1, Mathf.RoundToInt(Plugin.RibHits.Value / cutEase)) && b.Torso != null && Cutter.HoleNear(b, op, 1.3f)) { }
+                    else if ((ptc ? gate > 0 || (gate < 0 && here >= need && d.Strength * cutEase >= Plugin.TorsoOpenMin.Value) : here >= need) && !Torso.NearPit(b, op, 0.07f) && !Torso.NearPit(b, at, 0.07f))   // 1.0.20: 0.02 -> 0.07, no openings packed beside each other   // 1.0.9: plain holes there no longer block it (an earlier exit hole on the same line did)
+                    {
+                        if (!ptc && exits && !Cutter.HoleNear(b, at, 1.2f) && !Torso.NearPit(b, at, 0.06f)) Cutter.Hole(d.P, at, n, d.Bone, Plugin.ShotHole.Value * d.Strength);
+                        if (Torso.OpenAt(d.P, b, d.Bone, op, exits ? en : n, dir, d.Strength))
+                        {
+                            // 1.0.26: a really big round (12.7 and up) tears the entry open too, not only the exit
+                            if (exits && d.Strength >= 1.6f && !Torso.NearPit(b, at, 0.07f)) Torso.OpenAt(d.P, b, d.Bone, at, n, dir, d.Strength * 0.85f);
+                            made++; return;
+                        }
                     }
                 }
-            }
 
-            if (full) return;
-            if (ptc) return;   // 1.0.31: paint then cut: small hits are Blood Flow's painted wounds, no plain holes
-            float r = Plugin.ShotHole.Value * d.Strength;
-            // 1.0.29 (user: red impact holes on the cuts): no plain hole within 6 cm of a torso opening
-            // 1.1.9: beside a hole: torn longer toward the hit (Cutter.PlainHole)
-            if (!Torso.NearPit(b, at, 0.06f) && Cutter.PlainHole(d.P, b, at, n, d.Bone, r, false)) made++;
-            if (exits && !Torso.NearPit(b, ep, 0.06f) && Cutter.PlainHole(d.P, b, ep, en, d.Bone, r * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, d.Strength)), false)) made++;   // big rounds: big exits
+                if (full) return;
+                if (ptc) return;   // 1.0.31: paint then cut: small hits are Blood Flow's painted wounds, no plain holes
+                float r = Plugin.ShotHole.Value * d.Strength;
+                // 1.0.29 (user: red impact holes on the cuts): no plain hole within 6 cm of a torso opening
+                // 1.1.9: beside a hole: torn longer toward the hit (Cutter.PlainHole)
+                if (!Torso.NearPit(b, at, 0.06f) && Cutter.PlainHole(d.P, b, at, n, d.Bone, r, false)) made++;
+                if (exits && !Torso.NearPit(b, ep, 0.06f) && Cutter.PlainHole(d.P, b, ep, en, d.Bone, r * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, d.Strength)), false)) made++;   // big rounds: big exits
+            }
+            finally { if (exitCut) ExitHole(d, b, limb, ep, en); }
         }
     }
 }

@@ -216,7 +216,7 @@ namespace Atsuko.Gore
             return true;
         }
 
-        static bool NearGash(Ins ins, Vector3 at, float margin)
+        internal static bool NearGash(Ins ins, Vector3 at, float margin)
         {
             foreach (var g in ins.Gashes) if ((ins.Bone.TransformPoint(g.At) - at).magnitude < g.SkinR * 1.8f + margin) return true;
             return false;
