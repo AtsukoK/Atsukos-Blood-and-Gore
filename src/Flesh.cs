@@ -217,7 +217,12 @@ namespace Atsuko.BloodFlow
             Frame(f, out var c, out var n, out var right, out var along);
             float reach = 0.03f;
             for (int k = 0; k < 4; k++) if (f.S[k] > 0f) reach = Mathf.Max(reach, f.C[k].magnitude + (f.S[k] + 1.7f) * Unit + 0.012f);
-            World.PutOwn(World.Flesh, f.Slot, c, new Vector3(reach, 0.035f, reach), right, n, along,
+            // 1.2.66 (user video, range dummy in a raincoat: a straight-edged band of clean coat across a wide chest wound): the box was
+            // 3.5 cm deep however wide the wound; a loose coat curves more than that away from the hit across 10-15 cm, and the paint
+            // stopped dead where the cloth left the box. Deeper with the width now (up to 8 cm; the shader still drops surfaces that face
+            // away, so arms and the back stay clean).
+            float depth = Mathf.Clamp(0.035f + reach * 0.35f, 0.035f, 0.08f);
+            World.PutOwn(World.Flesh, f.Slot, c, new Vector3(reach, depth, reach), right, n, along,
                 new Vector4(AmbientCode(c, n), f.Kind, f.Seed, f.Last),
                 new Vector4(f.C[0].x, f.C[0].y, f.C[1].x, f.C[1].y), new Vector4(f.C[2].x, f.C[2].y, f.C[3].x, f.C[3].y),
                 new Vector4(f.S[0], f.S[1], f.S[2], f.S[3]));
