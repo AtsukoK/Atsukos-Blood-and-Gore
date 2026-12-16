@@ -400,6 +400,7 @@ namespace Atsuko.Gore
         }
 
         // every machine, from the same seed
+        static int hitGearLogs;
         static void HeadDo(Player p, GoreBody b, Transform head, int flags, Vector3 at, Vector3 dir, Vector3 ep, float[] f)
         {
             float punch = f[0], strength = f[1]; made++;
@@ -424,6 +425,13 @@ namespace Atsuko.Gore
                 if (exits || kill) Head.Chunks(p, b, head, exits ? ep : at, dir, strength, true, kill);
             }
             finally { Head.BlowShare = -1f; }
+            // 1.2.62 (user: helmets stayed on after medium hits): a strong enough hit on a dynamic head knocks the gear off without a burst
+            // (heads only get gore once dead; after a burst KnockGear finds nothing left)
+            if (morphed && Plugin.HeadGearOff.Value && punch >= Plugin.HeadGearFrom.Value)
+            {
+                try { int g = Cutter.KnockGear(p, b, head, dir, (dir.normalized * 0.8f + Vector3.up * 0.3f).normalized, Mathf.Clamp(punch, 0.8f, 1.5f)); if (g > 0 && hitGearLogs++ < 20) Plugin.Detail($"[Gore] head hit power {punch:0.00} knocked {g} gear off {p.Profile?.Nickname}"); }
+                catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] head hit gear: " + e.Message); }
+            }
         }
 
         static void ApplyInner(Pending d)

@@ -91,7 +91,7 @@ namespace Atsuko.Gore
         // strip 1-2 plates wide goes) or twice (3-4 wide) shows them. Strip 1-2: heavy parts tear off, lighter ones hang as flaps;
         // strip 3-4: only heavy parts hang. A flap swings round its strip until it hangs down (the skin over the strip stretches).
         public sealed class Piece { public bool Flap; public List<int> Plates = new List<int>(); public Vector3 Centre, Hinge, Axis; public float Angle; public Vector3 Away; }
-        public static int TearAbove = 14, HeavyFlap = 26; public static float MaxPiece = 0.4f;
+        public static int TearAbove = 14, HeavyFlap = 26; public static float MaxPiece = 0.4f; public static bool ThinHangs = false; public static float BowlPart = 0.2f; public static bool Trace;
         public static List<Piece> Pieces(Damage d, Look l, Vector3 down)
         {
             var o = new List<Piece>(); var sd = d.Seeds; int ns = sd.Length; var gone = d.Gone;
@@ -127,6 +127,8 @@ namespace Atsuko.Gore
             }
             var kept = new bool[ns]; int keptN = 0; for (int i = 0; i < ns; i++) { kept[i] = !gone[i]; if (kept[i]) keptN++; }
             var held = Reach(kept);
+            // 1.2.62: with a real bowl on the neck the 'solid side' is no anchor (it held a floating skull top over the jaw)
+            if (solid >= 0) { int s0 = solid; solid = -1; var h0 = Reach(kept); int hn = 0; for (int i = 0; i < ns; i++) if (h0[i]) hn++; if (hn >= BowlPart * keptN) held = h0; else solid = s0; }
             var taken = new bool[ns];
             void Add(List<int> plates, bool flap)
             {
@@ -145,7 +147,12 @@ namespace Atsuko.Gore
             }
             // 1. not held at all: torn off
             var loose = new bool[ns]; for (int i = 0; i < ns; i++) loose[i] = kept[i] && !held[i];
-            foreach (var c in Comps(loose)) if (c.Count <= MaxPiece * keptN) Add(c, false); else foreach (int i in c) held[i] = true;
+            // 1.2.62 (user: the skull top floated over the kept jaw): a big part not linked to the neck tears off too when the bowl that stays
+            // is a real part of the head (before, it counted as 'the rest' and stayed in the air)
+            int heldN = 0; for (int i = 0; i < ns; i++) if (held[i]) heldN++;
+            bool bowl = solid < 0 && heldN >= BowlPart * keptN;
+            if (Trace) { var cs = Comps(loose); var kc = Comps(kept); string ks = ""; foreach (var c in kc) { float lo = 9, hi = -9; foreach (int i in c) { lo = Mathf.Min(lo, sd[i].y); hi = Mathf.Max(hi, sd[i].y); } ks += $" [{c.Count} y {lo:F3}..{hi:F3}]"; } UnityEngine.Debug.Log($"[HM] pieces: kept {keptN}, held {heldN}, solid {solid}, bowl {bowl}, loose comps {cs.Count}, kept comps{ks}"); }
+            foreach (var c in Comps(loose)) if (bowl || c.Count <= MaxPiece * keptN) Add(c, false); else foreach (int i in c) held[i] = true;
             // 2. / 3. held by a strip: erode once, then twice
             var main = new bool[ns]; for (int i = 0; i < ns; i++) main[i] = held[i];
             for (int pass = 1; pass <= 2; pass++)
@@ -163,7 +170,7 @@ namespace Atsuko.Gore
                         if (bc < bm) part.Add(i);
                     }
                     if (part.Count > MaxPiece * keptN) continue;   // too big to hang off the rest: it IS the rest
-                    if (pass == 1) Add(part, part.Count <= TearAbove);
+                    if (pass == 1) Add(part, ThinHangs && part.Count <= TearAbove);   // 1.2.62 (user: too thin to hang on): a 1-2 plate strip tears
                     else if (part.Count > HeavyFlap) Add(part, true);
                 }
                 for (int i = 0; i < ns; i++) if (taken[i]) main[i] = false;
@@ -450,15 +457,27 @@ namespace Atsuko.Gore
 
         // ---------------- the damage of one head so far ----------------
         public sealed class Damage { public Vector3[] Seeds; public bool[] Gone; public Hit[] Hits; public Look L; public int GoneCount; internal Vector3[] NS; internal bool[] NG;
-            public bool Blow; public Vector3 BC, BA, Down; public float BCut, Share; public List<Piece> Flaps, Torn; }   // 1.2.60: a blowout's gone volume (see Blowout)
+            public bool Blow; public Vector3 BC, BA, Down; public float BCut, Share; public List<Piece> Flaps, Torn; internal Vector3[] TD, KD; }   // 1.2.60: a blowout's gone volume (see Blowout)
 
         // 1.2.60: > 0 = inside the volume a blowout took (beyond a curved, ragged cut across the head on the way out); the neck stays
+        // 1.2.62: > 0 = behind a torn off piece (seen from the head's middle): its brain / flesh goes with it, not left in the air
+        static float TornF(Damage d, Vector3 p)
+        {
+            if (d.TD == null || d.TD.Length == 0) return -1f;
+            var dr = (p - new Vector3(0, 0.11f, 0)).normalized; float t = -2, k = -2;
+            foreach (var x in d.TD) t = Mathf.Max(t, Vector3.Dot(dr, x));
+            foreach (var x in d.KD) k = Mathf.Max(k, Vector3.Dot(dr, x));
+            return (t - k) * 0.12f;
+        }
+        public static float BowlY = 0.125f, BowlHold = 3.5f;   // 1.2.62: below BowlY (head space, eye level) the blowout dies off fast
         static float BlowF(Damage d, Vector3 p)
         {
             if (!d.Blow) return -1f;
             var q = p - d.BC; float al = Vector3.Dot(q, d.BA), perp = q.sqrMagnitude - al * al;
             float f = al - d.BCut - 1.4f * perp + 0.024f * Fb(p * 17) + 0.011f * Fb(p * 43) + 0.004f * Fb(p * 110);   // lumpy, no flat sawn faces
             if (p.y < 0.03f) f -= (0.03f - p.y) * 2.5f;   // fades out towards the neck (a hard stop there made stretched slivers)
+            // 1.2.62 (user: keep more of the lower bowl if it does not completely explode): jaw, lower face and the skull's base hold
+            if (BowlY > 0f && p.y < BowlY) f -= (BowlY - p.y) * BowlHold;
             return f;   // deepest in the middle of the exit, the rim stays longer
         }
 
@@ -544,6 +563,7 @@ namespace Atsuko.Gore
                 for (int i = 0; i < ns; i++)
                 {
                     if (g[i] || seeds[i].y < 0.005f) continue;
+                    if (d.Blow && h.Out && BowlY > 0f && BlowF(d, seeds[i]) < -0.02f) continue;   // 1.2.62: the exit cone only breaks round the blown part (the bowl stays)
                     float q = Vector3.Distance(seeds[i], h.P), r = h.Bone * (0.85f + 0.3f * H(i, 3, 7));
                     if (q < r) near.Add((q, i));
                 }
@@ -577,7 +597,9 @@ namespace Atsuko.Gore
             if (d.Blow && d.Down.sqrMagnitude > 0.25f)
             {
                 var pcs = Pieces(d, l, d.Down.normalized); d.Flaps = new List<Piece>(); d.Torn = new List<Piece>();
-                foreach (var pc in pcs) if (pc.Flap) d.Flaps.Add(pc); else { d.Torn.Add(pc); foreach (int i in pc.Plates) if (!g[i]) { g[i] = true; n++; } }
+                var td = new List<Vector3>(); var c0 = new Vector3(0, 0.11f, 0);
+                foreach (var pc in pcs) if (pc.Flap) d.Flaps.Add(pc); else { d.Torn.Add(pc); foreach (int i in pc.Plates) { if (!g[i]) { g[i] = true; n++; } td.Add((seeds[i] - c0).normalized); } }
+                if (td.Count > 0) { var kd = new List<Vector3>(); for (int i = 0; i < ns; i++) if (!g[i]) kd.Add((seeds[i] - c0).normalized); d.TD = td.ToArray(); d.KD = kd.ToArray(); }
             }
             d.GoneCount = n;
             // only the plates near a hit can be the nearest one where it matters
@@ -904,7 +926,7 @@ namespace Atsuko.Gore
         static (Part, Part) Plate(Fit fit, Damage d, int g)
         {
             var sd = d.Seeds[g];
-            if (d.Blow) { float bf = BlowF(d, sd); if (bf > 0.03f) return (null, null); }   // 1.2.60: no loose plate deep where the head is gone; near the rim cracked bone hangs on
+            if (d.Blow) { float bf = BlowF(d, sd); if (bf > 0.03f || TornF(d, sd) > 0f) return (null, null); }   // 1.2.62: none where a piece tore off (it flew)   // 1.2.60: no loose plate deep where the head is gone; near the rim cracked bone hangs on
             foreach (var h in d.Hits) { float r = h.Hole + 0.012f; if ((h.P - sd).sqrMagnitude < r * r) return (null, null); }
             var nb = new List<Vector3>(); for (int j = 0; j < d.Seeds.Length; j++) if (j != g && (d.Seeds[j] - sd).sqrMagnitude < 0.075f * 0.075f) nb.Add(d.Seeds[j]);
             var bit = Near(fit.Skull, sd, 0.036f); if (bit == null) return (null, null);
@@ -926,7 +948,7 @@ namespace Atsuko.Gore
         // 1.2.60: in a blowout the brain hangs a little past the bone rim, torn
         static void Soft(Part a, Damage d, float push, float crater, bool core, Inner o, int sub)
         {
-            var b = d.Blow ? CutPart(a, p => BlowF(d, p) - (core ? 0.008f : 0.03f) + (core ? 0.008f : 0.016f) * Fb(p * 38), 0.005f, 0.004f, out _) : a.Copy(); var from = new List<(int a, int b, float t)>();
+            var b = d.Blow ? CutPart(a, p => Mathf.Max(BlowF(d, p) - (core ? 0.008f : 0.03f), TornF(d, p)) + (core ? 0.008f : 0.016f) * Fb(p * 38), 0.005f, 0.004f, out _) : a.Copy(); var from = new List<(int a, int b, float t)>();
             GoreMesh.RefineCore(b.v, b.t, from, p => { float m = 9; foreach (var h in d.Hits) m = Mathf.Min(m, Vector3.Distance(p, h.P) - Mathf.Max(h.Crater * 1.2f, h.Bone * 0.9f)); return Mathf.Max(0f, m); }, 0.0065f, 3, 6000);
             b.Blend(from);
             for (int i = 0; i < b.v.Count; i++)

@@ -40,6 +40,7 @@ namespace Atsuko.Gore
             if (Blowouts)
             {
                 float share = BlowShare >= 0f ? BlowShare : ShareOf(Punch);
+                HeadShape.BowlY = Plugin.HeadBlowBowl.Value ? 0.125f : 0f; HeadShape.BowlPart = Plugin.HeadBlowBowl.Value ? 0.2f : 2f; HeadShape.ThinHangs = !Plugin.HeadBlowBowl.Value;   // 1.2.62 (off = 1.2.60 rules)
                 var req = HeadShape.BlowRequest(HeadMorph.PointIn(head, at - dir.normalized * 0.12f), HeadMorph.DirIn(head, dir), Mathf.Clamp(Punch, 1f, 2.5f), share, Random.Range(1, 1 << 23), HeadMorph.DirIn(head, Vector3.down));
                 morph = HeadMorph.Add(p, b, head, new[] { req });
                 if (morph) { n = (dir.normalized * 0.8f + up * 0.2f).normalized; r = 0.06f + 0.07f * share; }
