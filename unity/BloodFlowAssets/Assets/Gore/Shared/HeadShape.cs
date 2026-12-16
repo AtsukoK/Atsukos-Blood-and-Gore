@@ -557,13 +557,20 @@ namespace Atsuko.Gore
                 most = Mathf.Max(most, n);
             }
             var near = new List<(float d, int i)>();
+            // 1.2.62 (user: chip away what a blowout left): hits after the blowout (after its marker) take bone up to 'most of a head
+            // that can go' or the blowout's share, whichever is more, and are not held to the blown volume
+            int all2 = 0; foreach (var s in seeds) if (s.y > 0.005f) all2++;
+            int later = Mathf.Max(most, Mathf.RoundToInt(all2 * Mathf.Min(0.92f, Mathf.Max(l.Most, d.Share + 0.05f) + 0.25f)));
+            bool after = false;
             foreach (var h in hits)
             {
+                if (h.Exit < 0f) { after = true; continue; }
+                if (after && BowlY > 0f) most = later;
                 near.Clear();
                 for (int i = 0; i < ns; i++)
                 {
                     if (g[i] || seeds[i].y < 0.005f) continue;
-                    if (d.Blow && h.Out && BowlY > 0f && BlowF(d, seeds[i]) < -0.02f) continue;   // 1.2.62: the exit cone only breaks round the blown part (the bowl stays)
+                    if (d.Blow && !after && h.Out && BowlY > 0f && BlowF(d, seeds[i]) < -0.02f) continue;   // 1.2.62: the exit cone only breaks round the blown part (the bowl stays)
                     float q = Vector3.Distance(seeds[i], h.P), r = h.Bone * (0.85f + 0.3f * H(i, 3, 7));
                     if (q < r) near.Add((q, i));
                 }
@@ -654,7 +661,7 @@ namespace Atsuko.Gore
         }
         static Vector3 Crater(Damage d, Vector3 p, float k)
         {
-            var p0 = p; float most = d.L != null ? d.L.MaxDig : 0f; if (d.Blow && most <= 0f) most = 0.035f;   // 1.2.60
+            var p0 = p; float most = d.L != null ? d.L.MaxDig : 0f; if (d.Blow && most <= 0f) most = BowlY > 0f ? 0.016f : 0.035f;   // 1.2.60; 1.2.62 (user: clipping parts): less in the new blowouts
             foreach (var h in d.Hits)
             {
                 if (h.Crater <= 0) continue;
@@ -938,8 +945,11 @@ namespace Atsuko.Gore
             }, 0.006f, 0.005f, out var pw);
             int left = 0; foreach (var t in pl.t) left += t.Count;
             if (left < 9) return (null, null);
-            var ax = new Vector3(H(g, 1, 1) - 0.5f, H(g, 2, 1) - 0.5f, H(g, 3, 1) - 0.5f).normalized; var rot = Quaternion.AngleAxis(25 + 40 * H(g, 4, 1), ax);
-            var pu = Push(d, sd) + (new Vector3(0, Mathf.Min(sd.y, 0.14f), 0) - sd).normalized * 0.006f;
+            var ax = new Vector3(H(g, 1, 1) - 0.5f, H(g, 2, 1) - 0.5f, H(g, 3, 1) - 0.5f).normalized;
+            // 1.2.62 (user: clipping parts): in a blowout a loose plate tilts less and sits a bit further in (25-65 degrees about its middle
+            // stuck its edges out through the skin and past the head)
+            var rot = Quaternion.AngleAxis(d.Blow && BowlY > 0f ? 8 + 14 * H(g, 4, 1) : 25 + 40 * H(g, 4, 1), ax);
+            var pu = Push(d, sd) + (new Vector3(0, Mathf.Min(sd.y, 0.14f), 0) - sd).normalized * (d.Blow && BowlY > 0f ? 0.011f : 0.006f);
             foreach (var m in new[] { pl, pw }) for (int i = 0; i < m.v.Count; i++) { m.v[i] = sd + rot * (m.v[i] - sd) + pu; m.n[i] = rot * m.n[i]; }
             return (pl, pw);
         }
