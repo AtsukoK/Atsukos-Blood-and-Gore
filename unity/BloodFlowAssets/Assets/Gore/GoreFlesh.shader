@@ -28,7 +28,7 @@ Shader "Atsuko/Gore/Flesh"
         CGPROGRAM
         #pragma vertex gvert
         #pragma fragment frag
-        #pragma target 4.0
+        #pragma target 5.0
         #pragma multi_compile_prepassfinal
         #include "GoreDeferred.cginc"
         #include "GoreCut.cginc"
@@ -189,8 +189,18 @@ Shader "Atsuko/Gore/Flesh"
         }
 
 #ifdef GORE_FILL
-        gout frag(gv2f v, float face : VFACE, out float outDepth : SV_Depth)
+        // 1.2.80 (user: fps drop close to a body): plain SV_Depth turns the early depth test off, so every hidden pixel of the meat
+        // shell (under the clothes) ran the whole shader. The wall is always FURTHER than the shell's own pixel, so a conservative
+        // depth keeps the early test: hidden pixels are skipped again
+        // (a conservative depth needs the pixel position read at the centroid)
+        struct gv2fC { centroid float4 pos : SV_POSITION; float3 wp : TEXCOORD0; float3 wn : TEXCOORD1; float4 wt : TEXCOORD2; float3 lp : TEXCOORD3; float2 uv : TEXCOORD4; };
+#if defined(UNITY_REVERSED_Z)
+        gout frag(gv2fC i, float face : VFACE, out float outDepth : SV_DepthLessEqual)
+#else
+        gout frag(gv2fC i, float face : VFACE, out float outDepth : SV_DepthGreaterEqual)
+#endif
         {
+            gv2f v; v.pos = i.pos; v.wp = i.wp; v.wn = i.wn; v.wt = i.wt; v.lp = i.lp; v.uv = i.uv;
             return fillFrag(v, face, outDepth);
         }
 #else
