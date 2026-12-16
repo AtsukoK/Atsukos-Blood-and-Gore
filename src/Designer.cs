@@ -619,6 +619,7 @@ namespace Atsuko.BloodFlow
         }
         // ---------------- 1.2.67 CALIBRE POWER ----------------
         static bool powerPage; static Vector2 powerScroll;
+        static readonly (string id, string label)[] powerSwitches = { ("headburst", "head bursts / blowouts"), ("headfull", "whole head explodes"), ("headhole", "clean tunnel"), ("limboff", "limbs come off") };
         static void DrawPower(Rect r)
         {
             Dummy.LoadRounds();
@@ -658,6 +659,20 @@ namespace Atsuko.BloodFlow
                 if (GUILayout.Button("its page", GUILayout.Width(70))) { powerPage = false; calMode = true; calQuick = true; calSel = rd.Cal; texts.Clear(); PickRound(Dummy.IndexOf(rd.Cal)); }
                 GUILayout.EndHorizontal();
                 if (Mathf.Abs(nv - v) > 1e-4f) PowerPage.Set(rd.Cal, nv);
+                // 1.2.74 (user: keep a round's power, only choose what it may do): on / off per round; off = that calibre knob at 0,
+                // on again = 1 (a value other than 0 or 1 set on the round's own page shows as on, and is kept until switched off)
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("this round may:", sSmall, GUILayout.Width(110));
+                foreach (var (id, label) in powerSwitches)
+                {
+                    int k = CalMods.K(id); float kv = CalMods.Get(rd.Cal, k); bool on = kv > 0f;
+                    var c0 = GUI.color; if (!on) GUI.color = new Color(1f, 0.42f, 0.42f);
+                    bool non = GUILayout.Toggle(on, " " + label + (on && Mathf.Abs(kv - 1f) > 1e-3f ? $" (x{kv:0.##})" : ""), GUILayout.ExpandWidth(false));
+                    GUI.color = c0;
+                    GUILayout.Space(10);
+                    if (non != on) { CalMods.Set(rd.Cal, k, non ? 1f : 0f); PowerPage.Dirty(); }
+                }
+                GUILayout.EndHorizontal();
                 GUILayout.Label($"power {row.Raw:0.00} → <b>{row.P:0.00}</b>{(row.Pellets ? "  (per pellet; shotgun pellets have their own settings)" : "")}", sSmall);
                 if (!string.IsNullOrEmpty(row.Line1)) GUILayout.Label(row.Line1, sHelp);
                 if (!string.IsNullOrEmpty(row.Line2)) GUILayout.Label(row.Line2, sHelp);

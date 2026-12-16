@@ -233,6 +233,7 @@ namespace Atsuko.Gore
                     float ease = Mathf.Max(0.01f, Plugin.DismemberEase.Value * Atsuko.BloodFlow.CalMods.X("limboff") * (arm ? Plugin.ArmEase.Value : Plugin.LegEase.Value));
                     float lpunch = Punch(d.Energy, d.Strength);
                     if (GoreApi.Spared(d.P)) continue;   // 1.0.100: a weapon asked to spare the limbs
+                    if (Atsuko.BloodFlow.CalMods.X("limboff") <= 0f) continue;   // 1.2.74: this calibre never takes a limb
                     bool big = lpunch >= Plugin.BigCutPunch.Value && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigCutChance.Value * ease);
                     bool kill = UnityEngine.Random.value < Mathf.Clamp01(Plugin.KillLimbChance.Value * ease * Mathf.Pow(lpunch, 2f));
                     if (kill && !big && !LimbOpened(Cutter.Get(d.P), d.Bone)) kill = false;   // 1.1.6: only once cut open
@@ -387,8 +388,9 @@ namespace Atsuko.Gore
             // 1.0.31 (user: the AK-50 sometimes did nothing: the burst was only ever rolled on the killing shot of a living man, so a
             // .50 into a head already dead only chipped it): rounds from "whole head explodes from round power" take the whole
             // head on any hit; a killing burst is the whole head by chance (x the round's power cubed)
-            bool bigFull = Plugin.HeadFull.Value && !small && !tight && burst > 0f && d.Energy > 1f && punch >= Plugin.HeadFullFrom.Value;
-            bool chanceFull = Plugin.HeadFull.Value && kill && UnityEngine.Random.value < Mathf.Clamp01(tight ? Plugin.PelletExplode.Value * burst : Plugin.HeadFullChance.Value * burst * punch * punch * punch);
+            float fullX = Atsuko.BloodFlow.CalMods.X("headfull");   // 1.2.74: per calibre, 0 = never the whole head
+            bool bigFull = Plugin.HeadFull.Value && fullX > 0f && !small && !tight && burst > 0f && d.Energy > 1f && punch >= Plugin.HeadFullFrom.Value;
+            bool chanceFull = Plugin.HeadFull.Value && fullX > 0f && kill && UnityEngine.Random.value < Mathf.Clamp01((tight ? Plugin.PelletExplode.Value * burst : Plugin.HeadFullChance.Value * burst * punch * punch * punch) * fullX);
             // 1.0.76 (user): or a clean hole through the head (rifle-class killing shots; the whole head went first)
             // 1.2.69 (user: a clean tunnel with the new system): the dynamic head gets a channel through instead of the old swapped head
             bool tunnel = HeadMorph.On && !bigFull && !chanceFull && !small && !tight && punch >= 0.8f
@@ -547,7 +549,7 @@ namespace Atsuko.Gore
             // 1.0.100: a weapon asked to keep this head on
             if ((d.Neck || d.Part == EBodyPart.Head) && GoreApi.HeadSpared(d.P)) { if (headLogs++ < 6) Plugin.Detail($"[Gore] head hit on {d.P.Profile?.Nickname}: kept (the weapon spares heads)"); return; }
             // 1.0.31: a really big round through the neck takes the whole head (the .50 hit the neck: nothing happened)
-            if (d.Neck && Plugin.HeadFull.Value && d.Energy > 1f && Punch(d.Energy, d.Strength) >= Plugin.HeadFullFrom.Value)
+            if (d.Neck && Plugin.HeadFull.Value && Atsuko.BloodFlow.CalMods.X("headfull") > 0f && d.Energy > 1f && Punch(d.Energy, d.Strength) >= Plugin.HeadFullFrom.Value)
             {
                 var hd = d.P.PlayerBones?.Head?.Original;
                 // 1.2.60: or the biggest blowout there is (from the same seed on every machine)
@@ -603,7 +605,7 @@ namespace Atsuko.Gore
             }
 
             // 0.9.0: arms and legs come off after enough on one spot (or a really big round), cut where they were hit
-            if (limb && Plugin.Dismember.Value && !livingNow && !GoreApi.Spared(d.P))   // 1.0.100: unless a weapon spared them
+            if (limb && Plugin.Dismember.Value && !livingNow && !GoreApi.Spared(d.P) && Atsuko.BloodFlow.CalMods.X("limboff") > 0f)   // 1.0.100: unless a weapon spared them; 1.2.74: or the calibre's 'limbs come off' is 0
             {
                 // 0.9.4: "7. Dismemberment" eases (master x arm / leg) scale the threshold and the chances
                 bool arm = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm;

@@ -24,6 +24,7 @@ namespace Atsuko.BloodFlow
             new Knob { Id = "power", Group = "The round as a whole (1.2.49)", Name = "Power", Help = "How hard this round counts everywhere: wound size, cuts, head bursts, limbs." },
             new Knob { Id = "headdmg", Group = "The round as a whole (1.2.49)", Name = "Head damage", Help = "How much of a head one hit takes (dynamic head)." },
             new Knob { Id = "headburst", Group = "The round as a whole (1.2.49)", Name = "Head bursts / explodes", Help = "x the chances of a head burst and of the whole head exploding. 0 = never." },
+            new Knob { Id = "headfull", Group = "The round as a whole (1.2.49)", Name = "Whole head explodes", Help = "1.2.74 (user): x the chance of the whole head exploding (dynamic head: the biggest blowout), also from the round's power alone. 0 = this round never takes the whole head; its power and ordinary bursts stay as they are." },
             new Knob { Id = "headhole", Group = "The round as a whole (1.2.49)", Name = "Clean tunnel through the head", Help = "x the chance of a clean tunnel through the head (the dynamic head's tunnel; with the Old look the old clean hole through)." },
             new Knob { Id = "limboff", Group = "The round as a whole (1.2.49)", Name = "Limbs come off", Help = "x how easily arms and legs come off. 0 = never." },
             new Knob { Id = "torso", Group = "The round as a whole (1.2.49)", Name = "Chest / belly opens", Help = "x how easily the chest and belly are torn open." },
