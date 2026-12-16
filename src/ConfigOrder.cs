@@ -20,6 +20,7 @@ namespace Atsuko.BloodFlow
         static string Key(string section)
         {
             string s = section ?? "";
+            if (s == QuickF12.Section) return "";   // 1.2.79: quick access at the very top
             if (s.StartsWith("0.", StringComparison.Ordinal)) s = " " + s;   // the presets first
             return Num.Replace(s, m => m.Value.PadLeft(6, '0'));
         }

@@ -80,8 +80,8 @@ namespace Atsuko.BloodFlow
 
         // 1.0.95: HollywoodFX's own body / wall blood decals off while this mod is on (the user's setup). Start: every plugin's Awake
         // (and so HollywoodFX's settings) is done. HollywoodFX reads both when a raid's Effects wake, so this counts from the next raid.
-        private void Start() { HfxDecals(); ModFind.Warm(false); ConfigOrder.Sort(Config); Invoke(nameof(SortLater), 10f); }
-        private void SortLater() { ModFind.Warm(true); ConfigOrder.Sort(Config); }   // 1.0.99: other mods looked up once, here, not in a raid   // 1.0.97: settings made later (Gore start) too
+        private void Start() { HfxDecals(); ModFind.Warm(false); if (!Atsuko.Gore.GoreSync.Headless) QuickF12.Make(Config); ConfigOrder.Sort(Config); Invoke(nameof(SortLater), 10f); }
+        private void SortLater() { ModFind.Warm(true); if (!Atsuko.Gore.GoreSync.Headless) QuickF12.Make(Config); ConfigOrder.Sort(Config); }   // 1.0.99: other mods looked up once, here, not in a raid   // 1.0.97: settings made later (Gore start) too
         internal static void HfxDecals()
         {
             try

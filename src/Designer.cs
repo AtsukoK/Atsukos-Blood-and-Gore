@@ -128,7 +128,7 @@ namespace Atsuko.BloodFlow
             var bySec = stageDefs.Where(d => d.sec > 0).ToDictionary(d => d.sec, d => d.id);
             foreach (var kv in Plugin.Cfg.OrderBy(k => k.Key.Section).ThenBy(k => k.Key.Key))
             {
-                var e = kv.Value; if (e == null) continue;
+                var e = kv.Value; if (e == null || kv.Key.Section == QuickF12.Section) continue;   // 1.2.79: F12 copies
                 if (e == Plugin.FlightPathsCfg || e == Plugin.CalibreCfg || e == Plugin.CalibreOwnCfg) continue;
                 if (e == Plugin.DecalPicks || e == Plugin.ImpactUses) { stageOf[e] = "look"; continue; }   // 1.2.22: + impact builder places
                 if (e == Plugin.ImpactLib) continue;   // 1.2.22: the impact builder page   // 1.2.21: its own page (sheets), per calibre like the look stage   // 1.2.18: edited on the PER CALIBRE page   // 1.2.5: edited on its own page
@@ -686,7 +686,7 @@ namespace Atsuko.BloodFlow
         // switches and a few sliders, each the real setting (changing it here is the same as on its own page; master values)
         static bool quickPage; static Vector2 quickScroll;
         static (string group, (ConfigEntryBase e, string note)[] rows)[] quickRows;
-        static (string, (ConfigEntryBase, string)[])[] QuickRows()
+        internal static (string, (ConfigEntryBase, string)[])[] QuickRows()
         {
             if (quickRows != null) return quickRows;
             var G = typeof(Atsuko.Gore.Plugin);

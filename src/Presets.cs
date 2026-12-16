@@ -127,6 +127,7 @@ namespace Atsuko.BloodFlow
 
         static bool InPreset(ConfigDefinition d) =>
             d.Section != Section
+            && d.Section != QuickF12.Section   // 1.2.79: copies of real settings
             && d.Key != "Settings copied from the old files"
             && d.Key != "Atsuko mode"
             && !d.Key.StartsWith("Test", StringComparison.OrdinalIgnoreCase);
