@@ -697,7 +697,8 @@ namespace Atsuko.BloodFlow
                     Q(Plugin.Enabled, "Blood & Gore as a whole"),
                     Q(Plugin.LightMode, "less blood far away, for weaker PCs"),
                     Q(Atsuko.Gore.Plugin.RoundPower, "how hard every round hits (each calibre: CALIBRE POWER)"),
-                    Q(Plugin.AllSize, "the size of all blood") }),
+                    Q(Plugin.AllSize, "the size of all blood"),
+                    Q(Plugin.CrowdLimit, "blood layers on one spot at most (lower = faster up close, 0 = no limit)") }),
                 ("Wounds and cutting", new[] {
                     Q(Atsuko.Gore.Plugin.Wounds, "paint only, cut only, or paint first and cut on later hits"),
                     Q(Atsuko.Gore.Plugin.ShaderHoles, "openings drawn by the body shader instead of cut into the mesh"),

@@ -31,6 +31,7 @@ namespace Atsuko.BloodFlow
         public bool UsingOwn, PreferGame;
         public bool Grid;     // 0.14.0 stamp atlas: tile = one cell of an 8 x 8 grid, square, its +v along the box's forward (no stretched rows)
         public Vector2 MainScale = Vector2.one, MainOffset;
+        public long[] Cells;   // 1.2.80: the crowd cell each slot is counted in (World.Crowded)
         public List<Vector4>[] Uv3, Uv4, Uv5;     // own-shader kinds: more per-decal data, set on the mesh after the game's own channels
         public int Rows => UsingOwn ? OwnRows : GameRows;
         public int Cols => UsingOwn ? OwnCols : GameCols;
@@ -104,6 +105,7 @@ namespace Atsuko.BloodFlow
                         if (p == Vector3.zero || !b.Contains(p)) continue;
                         for (int j = 1; j < 24; j++) m.Vertices[v0 + j] = p;
                         if (k.Owner[s] != 0) { k.Owner[s] = 0; k.Live--; }
+                        Uncount(k, s);
                         if (k.MH != null && s < k.MH.Length) k.MH[s] = 0f;
                         any = true; n++;
                     }
@@ -197,7 +199,7 @@ namespace Atsuko.BloodFlow
                     if (meshes != null && meshes.TryGetValue(mat, out var m) && m == k.Meshes[c]) { meshes.Remove(mat); try { m.Dispose(); } catch { } }
                     UnityEngine.Object.Destroy(mat);
                 }
-            all.Clear();
+            all.Clear(); crowd.Clear();
             Stains = Drops = Pools = Runs = Spatter = Smears = Flows = Needles = Streaks = Puddles = Splats = Wounds = Flesh = Stamped = CutEdges = null;
             R = null; meshes = null; cams = null;
         }
@@ -310,9 +312,42 @@ namespace Atsuko.BloodFlow
         }
 
         // a box for an own-shader kind: centre, half size (across, depth, along), its axes, and the kind's data (see the shaders)
+        // 1.2.80 (user, VR test range: GPU latency rises close to where lots of blood lies, fine further away): every decal is a box
+        // the GPU shades over what is under it, and hundreds of shots on one spot stack hundreds of them (each kind keeps thousands):
+        // up close they fill the view, every pixel drawn hundreds of times. At most "Blood layers on one spot" decals count per
+        // 25 cm cell; past that a new one is drawn as nothing (the spot is soaked already). Body blood (wounds, cut edges) and pools
+        // are not limited.
+        static readonly Dictionary<long, int> crowd = new Dictionary<long, int>();
+        const long NoCell = long.MinValue;
+        internal static int CrowdSkipped;
+        static bool Limited(Kind k) => k != null && k != Wounds && k != Flesh && k != CutEdges && k != Pools && k != Puddles;
+        static void Uncount(Kind k, int slot)
+        {
+            if (k.Cells == null || slot < 0 || slot >= k.Cells.Length) return;
+            long old = k.Cells[slot]; if (old == NoCell) return;
+            k.Cells[slot] = NoCell;
+            if (crowd.TryGetValue(old, out int n)) { if (n <= 1) crowd.Remove(old); else crowd[old] = n - 1; }
+        }
+        // true = too many here: draw this slot as nothing
+        static bool Crowded(Kind k, int slot, Vector3 pos)
+        {
+            if (!Limited(k)) return false;
+            if (k.Cells == null) { k.Cells = new long[k.Cap]; for (int i = 0; i < k.Cap; i++) k.Cells[i] = NoCell; }
+            Uncount(k, slot);
+            int lim = Plugin.CrowdLimit.Value;
+            if (lim <= 0) return false;
+            long x = Mathf.FloorToInt(pos.x * 4f) & 0x1FFFFF, y = Mathf.FloorToInt(pos.y * 4f) & 0x1FFFFF, z = Mathf.FloorToInt(pos.z * 4f) & 0x1FFFFF;
+            long key = (x << 42) | (y << 21) | z;
+            crowd.TryGetValue(key, out int n);
+            if (n >= lim) { CrowdSkipped++; return true; }
+            crowd[key] = n + 1; k.Cells[slot] = key;
+            return false;
+        }
+
         internal static void PutOwn(Kind k, int slot, Vector3 c, Vector3 size, Vector3 right, Vector3 up, Vector3 along, Vector4 data, Vector4 d3, Vector4 d4, Vector4 d5)
         {
             if (k == null || slot < 0 || slot >= k.Cap) return;
+            if (Crowded(k, slot, c)) size = Vector3.zero;
             int ci = slot / k.ChunkSize;
             var m = k.Meshes[ci];
             if (m == null || m.Mesh == null) return;
@@ -668,6 +703,7 @@ namespace Atsuko.BloodFlow
             int ci = slot / k.ChunkSize;
             var m = k.Meshes[ci];
             if (m == null || m.Mesh == null) return;
+            bool crowded = Crowded(k, slot, pos);
             // square boxes only (see Tex): the long side becomes the box, the picture row with that much length fills it
             if (halfX > halfZ) { var t = right; right = fwd; fwd = t; float f = halfX; halfX = halfZ; halfZ = f; }
             int cols = k.Cols, rows = k.Rows;
@@ -693,7 +729,7 @@ namespace Atsuko.BloodFlow
             // deep boxes: a decal only shows where a seen surface lies inside its box, and the bullet colliders we hit can sit a few cm off
             // the drawn wall (runs with 3 cm drew nothing at all, 2026-12-03). The game's own blood uses 0.5 m.
             if (halfX > 1e-3f) halfH = Mathf.Max(halfH, Plugin.BoxDepth.Value);
-            var size = new Vector3(halfX, halfH, halfZ);
+            var size = crowded ? Vector3.zero : new Vector3(halfX, halfH, halfZ);
             DeferredDecalMeshHelper.GenerateVerts(verts, pos, size, right, up, fwd);
             int tc = tile % cols, tr = tile / cols;
             var rect = new Vector4((float)tc / cols, (float)tr / rows, (float)(tc + 1) / cols, (float)(tr + 1) / rows);

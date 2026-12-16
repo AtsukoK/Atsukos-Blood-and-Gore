@@ -76,7 +76,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> HideMinDist, HideLookAhead, HideDelay, HideSideReach;
         internal static ConfigEntry<float> RoundAt, SlantAt, FloorDirectional, FloorAmount;
         internal static ConfigEntry<float> Strands;
-        internal static ConfigEntry<int> BodyResolution, StampsPerFrame, MaxStains;
+        internal static ConfigEntry<int> BodyResolution, StampsPerFrame, MaxStains, CrowdLimit;
 
         // 1.0.95: HollywoodFX's own body / wall blood decals off while this mod is on (the user's setup). Start: every plugin's Awake
         // (and so HollywoodFX's settings) is done. HollywoodFX reads both when a raid's Effects wake, so this counts from the next raid.
@@ -373,6 +373,7 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             OffScreenAngle = Config.Bind(Layout.S(P, "Off-screen angle (degrees)"), "Off-screen angle (degrees)", 70f, new ConfigDescription("1.0.52: how far from where you look (the middle of the view) a body counts as on screen, plus a body-sized margin. Keep it wider than half the headset's view.", new AcceptableValueRange<float>(45f, 120f)));
             LeftoverCap = Config.Bind(Layout.S(P, "Leftover stains kept"), "Leftover stains kept", 2000, new ConfigDescription("1.0.105 (user: in long raids splats vanish while their streaks stay): when a splat is overwritten (the oldest go first) a plain cheap stain is left where it was, so places you come back to still look bloody. How many are kept (the oldest go first). 0 = none. Next raid.", new AcceptableValueRange<int>(0, 30000)));
             LeftoverSmall = Config.Bind(Layout.S(P, "Leftover stains: share of small drops"), "Leftover stains: share of small drops", 0.125f, new ConfigDescription("1.0.105: big wall / floor splats always leave a leftover stain; small drops only this share of them (so a cluster keeps a few marks).", new AcceptableValueRange<float>(0f, 1f)));
+            CrowdLimit = Config.Bind(Layout.S(P, "Blood layers on one spot"), "Blood layers on one spot", 12, new ConfigDescription("1.2.80 (user: fps and VR latency drop close to where a lot of blood lies, fine from further away): at most this many blood decals (splats, stains, drops, runs, smears...) are drawn on one 25 cm spot; more on the same spot are left out (it is soaked already). Hundreds of shots on one place stacked hundreds, and up close the graphics card drew every pixel there hundreds of times. Body blood and pools are not limited. 0 = no limit (as before). New blood.", new AcceptableValueRange<int>(0, 100)));
             MaxStains = Config.Bind(Layout.S(P, "Stains kept"), "Stains kept", 1000, new ConfigDescription("Per kind (stains, drops). The oldest go first. Next raid.", new AcceptableValueRange<int>(50, 2000)));
 
             OwnShapes.SettingChanged += (_, __) => World.ApplyShapes();
