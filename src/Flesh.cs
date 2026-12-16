@@ -17,8 +17,12 @@ namespace Atsuko.BloodFlow
         public float First, Last, Seed, NextMove;
         public int Slot = -1, Id;
         public Vector3 LastP, LastN;
-        public Vector3 Pos => Bone.TransformPoint(LP);
-        public Vector3 Nrm => Bone.TransformDirection(LN).normalized;
+        // 1.2.64 (user: wounds slid on bent ragdolls): near a joint also held on the bone across it (Bone2, W 0..0.5), see BodyCopy.Anchor
+        public Transform Bone2; public Vector3 LP2, LN2, LAlong2; public float W;
+        bool Two => W > 0f && Bone2 != null;
+        public Vector3 Pos => Two ? Vector3.Lerp(Bone.TransformPoint(LP), Bone2.TransformPoint(LP2), W) : Bone.TransformPoint(LP);
+        public Vector3 Nrm => (Two ? Vector3.Lerp(Bone.TransformDirection(LN), Bone2.TransformDirection(LN2), W) : Bone.TransformDirection(LN)).normalized;
+        public Vector3 AlongW => Two ? Vector3.Lerp(Bone.TransformDirection(LAlong), Bone2.TransformDirection(LAlong2), W) : Bone.TransformDirection(LAlong);
     }
 
     internal static class Flesh
@@ -88,6 +92,19 @@ namespace Atsuko.BloodFlow
                 First = Time.time, Last = Time.time, Seed = Random.Range(1f, 90f), Id = World.NewId()
             };
             np.S[0] = s0;
+            // 1.2.64: held on the bone the skin there follows (+ the one across a nearby joint); heads and necks stay on their bone
+            if (!head && !neck && p != null)
+            {
+                try
+                {
+                    if (Atsuko.Gore.BodyCopy.Anchor(((Component)p).transform, pos, out var a1, out var a2, out float aw) && a1 != null)
+                    {
+                        np.Bone = a1; np.LP = a1.InverseTransformPoint(pos); np.LN = a1.InverseTransformDirection(n); np.LAlong = a1.InverseTransformDirection(alongW);
+                        if (a2 != null && aw > 0f) { np.Bone2 = a2; np.W = aw; np.LP2 = a2.InverseTransformPoint(pos); np.LN2 = a2.InverseTransformDirection(n); np.LAlong2 = a2.InverseTransformDirection(alongW); }
+                    }
+                }
+                catch { }
+            }
             if (b.F.Count >= MaxPatches)
             {
                 // full: never drop a wound, the hit goes on the nearest patch's nearest blob instead
@@ -189,7 +206,7 @@ namespace Atsuko.BloodFlow
         static void Frame(FleshPatch f, out Vector3 c, out Vector3 n, out Vector3 right, out Vector3 along)
         {
             c = f.Pos; n = f.Nrm;
-            along = Vector3.ProjectOnPlane(f.Bone.TransformDirection(f.LAlong), n).normalized;
+            along = Vector3.ProjectOnPlane(f.AlongW, n).normalized;
             if (along.sqrMagnitude < 0.5f) along = Vector3.Cross(n, Vector3.right).normalized;
             right = Vector3.Cross(n, along).normalized;     // right x up = along (own-shader boxes)
         }

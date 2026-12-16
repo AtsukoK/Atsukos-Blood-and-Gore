@@ -18,8 +18,12 @@ namespace Atsuko.BloodFlow
         public int Slot = -1, Id;
         public Vector3 LDown, LastP, LastN;
         public float R, Seed, HitAt, Trail, Written = -1f, NextMove;
-        public Vector3 Pos => Bone.TransformPoint(LP);
-        public Vector3 Nrm => Bone.TransformDirection(LN).normalized;
+        // 1.2.64 (user: wounds slid on bent ragdolls): near a joint also held on the bone across it (Bone2, W 0..0.5), see BodyCopy.Anchor
+        public Transform Bone2; public Vector3 LP2, LN2, LDown2; public float W;
+        bool Two => W > 0f && Bone2 != null;
+        public Vector3 Pos => Two ? Vector3.Lerp(Bone.TransformPoint(LP), Bone2.TransformPoint(LP2), W) : Bone.TransformPoint(LP);
+        public Vector3 Nrm => (Two ? Vector3.Lerp(Bone.TransformDirection(LN), Bone2.TransformDirection(LN2), W) : Bone.TransformDirection(LN)).normalized;
+        public Vector3 DownW => Two ? Vector3.Lerp(Bone.TransformDirection(LDown), Bone2.TransformDirection(LDown2), W) : Bone.TransformDirection(LDown);
     }
 
     // 1.1.4: a hit too far away for blood, written down only (bone space); becomes a real wound when you come near
@@ -289,6 +293,20 @@ namespace Atsuko.BloodFlow
                 if (down.sqrMagnitude < 1e-4f) down = Vector3.ProjectOnPlane(bone.right, n);
                 down.Normalize();
                 w.LDown = bone.InverseTransformDirection(down);
+                // 1.2.64: held on the bone the skin there follows (+ the one across a nearby joint); heads stay on their bone
+                var wpl = b.P as EFT.Player;
+                if (wpl != null && !bone.name.Contains("Head") && !bone.name.Contains("Neck"))
+                {
+                    try
+                    {
+                        if (Atsuko.Gore.BodyCopy.Anchor(((Component)wpl).transform, pos, out var a1, out var a2, out float aw) && a1 != null)
+                        {
+                            w.Bone = a1; w.LP = a1.InverseTransformPoint(pos); w.LN = a1.InverseTransformDirection(n); w.LDown = a1.InverseTransformDirection(down);
+                            if (a2 != null && aw > 0f) { w.Bone2 = a2; w.W = aw; w.LP2 = a2.InverseTransformPoint(pos); w.LN2 = a2.InverseTransformDirection(n); w.LDown2 = a2.InverseTransformDirection(down); }
+                        }
+                    }
+                    catch { }
+                }
                 w.Id = World.NewId();
                 w.HitAt = Time.time;
                 w.Seed = Rand(1f, 90f) * (exit ? -1f : 1f);
@@ -348,7 +366,7 @@ namespace Atsuko.BloodFlow
             for (int i = b.W.Count - 1; i >= 0; i--)
             {
                 var w = b.W[i];
-                if (w.Bone == null || (w.Bone.TransformPoint(w.LP) - pos).sqrMagnitude > (r + 0.04f) * (r + 0.04f)) continue;   // 1.0.29: + 4 cm
+                if (w.Bone == null || (w.Pos - pos).sqrMagnitude > (r + 0.04f) * (r + 0.04f)) continue;   // 1.0.29: + 4 cm
                 if (w.T != null) activeTrickles--;
                 FreeWound(w); w.T = null; w.Bone = null;
                 b.W.RemoveAt(i); n++;
@@ -441,9 +459,9 @@ namespace Atsuko.BloodFlow
         static void PutWound(Wound w, float now)
         {
             if (w.Bone == null || !World.Owns(World.Wounds, w.Slot, w.Id)) { w.Slot = -1; return; }
-            Vector3 p = w.Bone.TransformPoint(w.LP);
-            Vector3 n = w.Bone.TransformDirection(w.LN).normalized;
-            Vector3 down = Vector3.ProjectOnPlane(w.Bone.TransformDirection(w.LDown), n);
+            Vector3 p = w.Pos;
+            Vector3 n = w.Nrm;
+            Vector3 down = Vector3.ProjectOnPlane(w.DownW, n);
             if (down.sqrMagnitude < 1e-6f) return;
             World.PutWound(w.Slot, p, n, down.normalized, w.R, w.Seed, w.HitAt, w.BleedUntil, w.Trail, 0.25f * Plugin.FlowSpeed.Value);
             w.LastP = p; w.LastN = n; w.Written = w.BleedUntil;

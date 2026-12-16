@@ -18,7 +18,23 @@ namespace Atsuko.Gore
         const string GameShader = "p0/Reflective/Bumped Specular SMap_Decal";
         const int MaxHoles = 16, MaxSegs = 32, MaxCuts = 6;
 
-        struct Hole { public Transform Bone; public Vector3 A, B, U; public float R, Stretch, Seed; }   // 1.1.12: U (bone space), stretch, seed
+        struct Hole
+        {
+            public Transform Bone; public Vector3 A, B, U; public float R, Stretch, Seed;   // 1.1.12: U (bone space), stretch, seed
+            // 1.2.64 (user: clothes slid back over the holes on ragdolls): near a joint the hole is also held on the bone across it
+            // (Bone2, its own A2/B2/U2) and drawn between the two by W (0..0.5), as the skin there is weighted
+            public Transform Bone2; public Vector3 A2, B2, U2; public float W;
+            bool Two => W > 0f && Bone2 != null;
+            public Vector3 PA => Two ? Vector3.Lerp(Bone.TransformPoint(A), Bone2.TransformPoint(A2), W) : Bone.TransformPoint(A);
+            public Vector3 PB => Two ? Vector3.Lerp(Bone.TransformPoint(B), Bone2.TransformPoint(B2), W) : Bone.TransformPoint(B);
+            public Vector3 DU => Two ? Vector3.Lerp(Bone.TransformDirection(U), Bone2.TransformDirection(U2), W) : Bone.TransformDirection(U);
+            public static Hole At(Transform b1, Transform b2, float w, Vector3 a, Vector3 b, Vector3 u)
+            {
+                var h = new Hole { Bone = b1, A = b1.InverseTransformPoint(a), B = b1.InverseTransformPoint(b), U = b1.InverseTransformDirection(u) };
+                if (b2 != null && w > 0f) { h.Bone2 = b2; h.W = w; h.A2 = b2.InverseTransformPoint(a); h.B2 = b2.InverseTransformPoint(b); h.U2 = b2.InverseTransformDirection(u); }
+                return h;
+            }
+        }
         // 1.1.14: a bone segment, its ends held on transforms (a body: the bones; a piece: the piece itself)
         sealed class Seg { public Transform TA, TB; public Vector3 LA, LB; public float R; public Transform Bone; }
         sealed class LimbCut { public Transform T; public Vector3 C, Ax, E1; public float R0, Seed; public bool All; }
@@ -229,13 +245,17 @@ namespace Atsuko.Gore
             var bones = s.bones;
             if (bones != null) foreach (var t in bones) { if (t == null) continue; float d = (t.position - at).sqrMagnitude; if (d < best) { best = d; bone = t; } }
             if (bone == null) bone = s.rootBone != null ? s.rootBone : s.transform;
+            // 1.2.64: the bone the skin there follows (nearest bone segment, not nearest joint) + the one across a joint
+            var pl = s.GetComponentInParent<EFT.Player>();
+            Transform bone2 = null; float w2 = 0f;
+            if (pl != null && Anchor(((Component)pl).transform, at, out var ab1, out bone2, out w2)) bone = ab1;
             var list = StateOf(s).Holes;
             Vector3 a = at + n * outside, b = at - n * Mathf.Max(0.03f, r * 0.8f);
             if (list.Count >= MaxHoles)
             {
                 // full: the nearest hole grows a little instead
                 int k = 0; float kd = float.MaxValue;
-                for (int i = 0; i < list.Count; i++) { if (list[i].Bone == null) continue; float d = (list[i].Bone.TransformPoint(list[i].B) - at).sqrMagnitude; if (d < kd) { kd = d; k = i; } }
+                for (int i = 0; i < list.Count; i++) { if (list[i].Bone == null) continue; float d = (list[i].PB - at).sqrMagnitude; if (d < kd) { kd = d; k = i; } }
                 var h = list[k]; h.R = Mathf.Min(h.R * 1.15f, 0.12f); list[k] = h;
                 return true;
             }
@@ -250,8 +270,9 @@ namespace Atsuko.Gore
             // oval toward them (and grows if it must) until it reaches well into each; the shader clips the union, so the outlines merge
             Vector3 shift = Merge(list, at, n, r, ref R, ref stretch, ref side);
             a += shift; b += shift;
-            list.Add(new Hole { Bone = bone, A = bone.InverseTransformPoint(a), B = bone.InverseTransformPoint(b), R = R,
-                                U = bone.InverseTransformDirection(side.normalized), Stretch = stretch, Seed = Random.Range(0f, 100f) });
+            var nh = Hole.At(bone, bone2, w2, a, b, side.normalized);
+            nh.R = R; nh.Stretch = stretch; nh.Seed = Random.Range(0f, 100f);
+            list.Add(nh);
             HoleCount++;
             return true;
         }
@@ -272,12 +293,12 @@ namespace Atsuko.Gore
             {
                 var h = list[i];
                 if (h.Bone == null) continue;
-                Vector3 ha = h.Bone.TransformPoint(h.A), hb = h.Bone.TransformPoint(h.B), ab = hb - ha;
+                Vector3 ha = h.PA, hb = h.PB, ab = hb - ha;
                 if (ab.sqrMagnitude < 1e-8f || Vector3.Dot(ab.normalized, n) > -0.5f) continue;   // shot from quite another side: its own hole
                 float t = Mathf.Clamp01(Vector3.Dot(at - ha, ab) / ab.sqrMagnitude);
                 Vector3 off = Vector3.ProjectOnPlane(at - (ha + ab * t), n);
                 float dist = off.magnitude;
-                Vector3 w = ab.normalized, u = h.Bone.TransformDirection(h.U); u = (u - w * Vector3.Dot(u, w)).normalized; Vector3 v = Vector3.Cross(w, u);
+                Vector3 w = ab.normalized, u = h.DU; u = (u - w * Vector3.Dot(u, w)).normalized; Vector3 v = Vector3.Cross(w, u);
                 Vector3 dir = dist > 1e-5f ? off / dist : u;
                 float reach = Reach(h.R, Mathf.Max(h.Stretch, 1f), u, v, dir);
                 float inside = dist / Mathf.Max(reach, 1e-4f);   // 0 = middle, 1 = on the edge
@@ -302,7 +323,7 @@ namespace Atsuko.Gore
             foreach (var h in list)
             {
                 if (h.Bone == null) continue;
-                Vector3 ha = h.Bone.TransformPoint(h.A), hb = h.Bone.TransformPoint(h.B), ab = hb - ha;
+                Vector3 ha = h.PA, hb = h.PB, ab = hb - ha;
                 float t = Mathf.Clamp01(Vector3.Dot(at - ha, ab) / Mathf.Max(1e-8f, ab.sqrMagnitude));
                 Vector3 off = Vector3.ProjectOnPlane(ha + ab * t - at, n);
                 float dist = off.magnitude;
@@ -380,6 +401,39 @@ namespace Atsuko.Gore
             return -1f;
         }
 
+        // 1.2.64: where a point on the body is held: the key bone whose segment (joint to child joint) is nearest; within a few cm of
+        // either end of it also the bone across that joint, sharing up to half (skin at a joint is weighted to both bones). Holes and
+        // painted wounds held this way stay on the clothes when the ragdoll bends (held on the nearest JOINT, a thigh hole near the knee
+        // went with the calf, a chest hole near the shoulder with the arm).
+        internal static bool Anchor(Transform root, Vector3 p, out Transform b1, out Transform b2, out float w2)
+        {
+            b1 = null; b2 = null; w2 = 0f;
+            if (root == null) return false;
+            List<Seg> segs;
+            try { segs = Segments(root); } catch { return false; }
+            Seg bestS = null; float bestD = float.MaxValue, bestT = 0f, bestL = 0f;
+            foreach (var g in segs)
+            {
+                if (g.TA == null || g.TB == null) continue;
+                Vector3 a = g.TA.TransformPoint(g.LA), b = g.TB.TransformPoint(g.LB), ab = b - a;
+                float L2 = ab.sqrMagnitude;
+                float t = L2 > 1e-8f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / L2) : 0f;
+                // measured from the segment's surface (its thickness), so a thick spine wins over a thin arm passing near the chest
+                float d = (p - (a + ab * t)).magnitude - g.R;
+                if (d < bestD) { bestD = d; bestS = g; bestT = t; bestL = Mathf.Sqrt(L2); }
+            }
+            if (bestS == null || bestS.Bone == null) return false;
+            b1 = bestS.Bone;
+            float blend = Mathf.Clamp(bestL * 0.35f, 0.03f, 0.08f), dStart = bestT * bestL, dEnd = (1f - bestT) * bestL;
+            if (dStart < blend)
+            {
+                Transform par = b1.parent; while (par != null && !KeyBone(par)) par = par.parent;
+                if (par != null) { b2 = par; w2 = 0.5f * (1f - dStart / blend); }
+            }
+            else if (dEnd < blend && bestS.TB != null && bestS.TB != bestS.TA) { b2 = bestS.TB; w2 = 0.5f * (1f - dEnd / blend); }
+            return true;
+        }
+
         static bool KeyBone(Transform t) => t != null && t.name.StartsWith("Base Human") && !t.name.Contains("Twist") && !t.name.Contains("Finger") && !t.name.Contains("Digit") && Thick(t.name) > 0f;
 
         static void KeyChildren(Transform t, List<Transform> into)
@@ -449,8 +503,8 @@ namespace Atsuko.Gore
                 foreach (var h in fs.Holes)
                 {
                     if (h.Bone == null || st.Holes.Count >= MaxHoles) continue;
-                    st.Holes.Add(new Hole { Bone = t, A = t.InverseTransformPoint(h.Bone.TransformPoint(h.A)), B = t.InverseTransformPoint(h.Bone.TransformPoint(h.B)),
-                                            U = t.InverseTransformDirection(h.Bone.TransformDirection(h.U)), R = h.R, Stretch = h.Stretch, Seed = h.Seed });
+                    st.Holes.Add(new Hole { Bone = t, A = t.InverseTransformPoint(h.PA), B = t.InverseTransformPoint(h.PB),
+                                            U = t.InverseTransformDirection(h.DU), R = h.R, Stretch = h.Stretch, Seed = h.Seed });
                 }
         }
 
@@ -481,12 +535,12 @@ namespace Atsuko.Gore
                 foreach (var h in kv.Value.Holes)
                 {
                     if (h.Bone == null) continue;
-                    Vector3 a = h.Bone.TransformPoint(h.A), b = h.Bone.TransformPoint(h.B), ab = b - a;
+                    Vector3 a = h.PA, b = h.PB, ab = b - a;
                     if (ab.sqrMagnitude < 1e-8f) continue;
                     Vector3 w = ab.normalized;
                     float s = Mathf.Max(h.Stretch, 1f);
                     float narrow = h.R / Mathf.Sqrt(s), rr = narrow * 0.7f;
-                    Vector3 u = h.Bone.TransformDirection(h.U); u = (u - w * Vector3.Dot(u, w)).normalized;
+                    Vector3 u = h.DU; u = (u - w * Vector3.Dot(u, w)).normalized;
                     Tube(list, cp, a, w, rr);
                     if (s > 1.3f)
                     {
@@ -555,8 +609,8 @@ namespace Atsuko.Gore
                 foreach (var h in st.Holes)
                 {
                     if (h.Bone == null || n >= MaxHoles) continue;
-                    Vector3 a = h.Bone.TransformPoint(h.A), b = h.Bone.TransformPoint(h.B);
-                    Vector3 u = h.Bone.TransformDirection(h.U);
+                    Vector3 a = h.PA, b = h.PB;
+                    Vector3 u = h.DU;
                     A[n] = new Vector4(a.x, a.y, a.z, h.R); B[n] = new Vector4(b.x, b.y, b.z, h.Stretch); C[n] = new Vector4(u.x, u.y, u.z, h.Seed); n++;
                 }
                 Mpb.SetVectorArray(_HoleA, A);
