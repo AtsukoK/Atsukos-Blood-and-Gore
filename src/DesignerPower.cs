@@ -58,8 +58,12 @@ namespace Atsuko.BloodFlow
                     float chance = G.HeadBurstByRound.Value ? 1f - Mathf.Pow(1f - Mathf.Clamp(G.HeadKillBurst.Value, 0f, 0.999f), Mathf.Pow(P, 3.5f)) : G.HeadKillBurst.Value;
                     chance = Mathf.Clamp01(chance * burst);
                     float whole = G.HeadFull.Value ? chance * Mathf.Clamp01(G.HeadFullChance.Value * burst * P * P * P) : 0f;
-                    head = dyn ? $"killing head shot: blowout {Pct(chance)} (takes ~{Atsuko.Gore.Head.ShareOf(P) * 100f:0}% of the head), biggest blowout {Pct(whole)}"
-                               : $"killing head shot: burst {Pct(chance)}, whole head {Pct(whole)}";
+                    // 1.2.69: the clean tunnel is rolled after the whole head and takes the place of a burst (Shots.HeadShot)
+                    float tun = Atsuko.Gore.HeadMorph.On && P >= 0.8f ? Mathf.Clamp01(G.HeadTunnel.Value * CalMods.X("headhole")) : 0f;
+                    float tunnel = (1f - whole) * tun, blow = whole + (chance - whole) * (1f - tun);
+                    head = dyn ? $"killing head shot: blowout {Pct(blow)} (takes ~{Atsuko.Gore.Head.ShareOf(P) * 100f:0}% of the head), biggest blowout {Pct(whole)}"
+                               : $"killing head shot: burst {Pct(blow)}, whole head {Pct(whole)}";
+                    head += Atsuko.Gore.HeadMorph.On ? (P >= 0.8f ? $"; clean tunnel {Pct(tunnel)} (any head hit)" : "; clean tunnel: too weak (needs power 0.8)") : "";
                 }
                 float hx = Mathf.Max(G.HeadWeakest.Value, raw) * Atsuko.Gore.Shots.Power;
                 if (!row.Pellets) head += hx >= 0.85f ? "; exit wound: always" : "; exit wound: 35%";
