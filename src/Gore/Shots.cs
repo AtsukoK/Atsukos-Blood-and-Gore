@@ -192,6 +192,8 @@ namespace Atsuko.Gore
                 if (Cutter.PlainHole(d.P, b, ep, en, d.Bone, r, limbKind))
                 {
                     made++;
+                    // 1.2.68 (user: the exit holes had no rim like the openings): the same painted torn edge (soaked cloth, torn rim, runs)
+                    try { Blood.CutEdge(d.P, d.Bone, ep, en, r, 0.7f); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] exit hole rim: " + e.Message); }
                     if (exitHoleLogs++ < 20) Plugin.Detail($"[Gore] exit hole cut on {d.P.Profile?.Nickname} {d.Part}: r {r:0.000}{(limbKind ? " (limb)" : "")}");
                 }
             }
