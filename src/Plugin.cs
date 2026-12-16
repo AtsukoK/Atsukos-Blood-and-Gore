@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.80")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.81")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -77,6 +77,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> RoundAt, SlantAt, FloorDirectional, FloorAmount;
         internal static ConfigEntry<float> Strands;
         internal static ConfigEntry<int> BodyResolution, StampsPerFrame, MaxStains, CrowdLimit;
+        internal static ConfigEntry<float> RangePictureFps;
 
         // 1.0.95: HollywoodFX's own body / wall blood decals off while this mod is on (the user's setup). Start: every plugin's Awake
         // (and so HollywoodFX's settings) is done. HollywoodFX reads both when a raid's Effects wake, so this counts from the next raid.
@@ -288,6 +289,7 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             RangeRightMortal = Config.Bind(Layout.S(W, "Test range right dummy dies from hits"), "Test range right dummy dies from hits", false, "1.2.7: the same for the right (lines) dummy. Live.");
             RangeEvenLight = Config.Bind(Layout.S(W, "Test range: light every corner"), "Test range: light every corner", false, "1.2.78 (user: some sides of the test range are darker, the body is not always lit in the corners): a second set of lights in every corner and along the walls, plus low lights round the dummies from both sides and behind, so the whole range and the body are evenly lit. Off = the usual 5 lights. Live.");
             RangeEvenLight.SettingChanged += (_, __) => { try { TestRoom.EvenLight(); } catch { } };
+            RangePictureFps = Config.Bind(Layout.S(W, "Hit designer picture: pictures per second"), "Hit designer picture: pictures per second", 15f, new ConfigDescription("1.2.81 (user: VR much heavier in the test range): while the hit designer is open in the test range, its picture draws the whole room and all its blood a second time, this many times a second (was always 30). Lower = less work for the graphics card; 0 = the picture stops (frozen). Live.", new AcceptableValueRange<float>(0f, 30f)));
             RangePictureBody = Config.Bind(Layout.S(W, "Test range picture shows your whole body"), "Test range picture shows your whole body", true, "1.2.10: the hit designer's picture draws you as the full third-person model (head, body, gear) instead of the first-person arms and legs. Your own view is unchanged. Live.");
             PictureBody.Hook();
             RangeClickFire = Config.Bind(Layout.S(W, "Test range left click fires a test"), "Test range left click fires a test", true, "1.2.30: in the test range with no weapon in hand, a left click does the hit designer's Fire test (cleans up first), so the window need not be opened. Live.");

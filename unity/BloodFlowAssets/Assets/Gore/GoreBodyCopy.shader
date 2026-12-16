@@ -67,6 +67,10 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
             float r = _HoleA[i].w * rsqrt(s);
             float x = dot(o, u), y = dot(o, v);
             float d = length(float3(x / s, y, dot(o, w)));
+            // 1.2.81 (user: VR far heavier up close): the torn edge moves the rim between 0.7 and 1.3 x r, so the two noises are only
+            // needed in that band: past it nothing to leave out, inside it always left out (same look, most pixels skip the noise)
+            if (d >= r * 1.31) continue;
+            if (d < r * 0.69) { clip(-1); continue; }
             float3 q = float3(x, y, dot(wp - a, w));
             float seed = _HoleC[i].w;
             float lobes = bcNoise(q / max(r * 0.9, 1e-4) + seed);          // a few big bites out of the edge

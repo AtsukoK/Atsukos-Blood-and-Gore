@@ -405,9 +405,11 @@ namespace Atsuko.BloodFlow
             // 1.2.16: the picture at most 30 times a second (it drew the whole room again every frame)
             if (Live && Cam != null)
             {
-                bool draw = Time.unscaledTime >= nextPicture;
+                // 1.2.81: "Hit designer picture: pictures per second" (each one draws the whole room and its blood again)
+                float fps = Plugin.RangePictureFps.Value;
+                bool draw = fps > 0.5f && Time.unscaledTime >= nextPicture;
                 Cam.enabled = draw;
-                if (draw) nextPicture = Time.unscaledTime + 1f / 30f;
+                if (draw) nextPicture = Time.unscaledTime + 1f / Mathf.Max(1f, fps);
             }
             if (Cam != null && Cam.allowHDR != RealColours) Cam.allowHDR = RealColours;   // 1.2.30
             if (Live && Cam != null && Cam.enabled)

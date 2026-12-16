@@ -1467,6 +1467,7 @@ namespace Atsuko.BloodFlow
             GUILayout.BeginHorizontal();
             freshDummy = GUILayout.Toggle(freshDummy, "Fresh dummy for every test");
             { bool el = GUILayout.Toggle(Plugin.RangeEvenLight.Value, "Light every corner"); if (el != Plugin.RangeEvenLight.Value) Set(Plugin.RangeEvenLight, el); }   // 1.2.78
+            { float pf = Plugin.RangePictureFps.Value; GUILayout.Label(pf > 0.5f ? $"Picture {pf:0}/s" : "Picture: paused", GUILayout.Width(100)); float npf = Mathf.Round(GUILayout.HorizontalSlider(pf, 0f, 30f, GUILayout.Width(90), GUILayout.Height(20))); if (Mathf.Abs(npf - pf) > 0.4f) Set(Plugin.RangePictureFps, npf); }   // 1.2.81
             GUILayout.EndHorizontal();
             // 1.2.56: a corpse as another mod lays one down (no Player, frozen), wounded through GoreApi.WoundCorpseRandom
             GUILayout.BeginHorizontal();
