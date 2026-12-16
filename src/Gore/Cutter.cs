@@ -241,6 +241,10 @@ namespace Atsuko.Gore
         static void Inside(GoreBody b, SkinnedMeshRenderer s)
         {
             if (!Plugin.InsidePaint.Value || Plugin.Flesh == null) return;
+            // 1.2.61 (user: a blown off limb's outline stayed, red meat inside): a skin whose limb was cut by the shader still holds the
+            // limb's triangles; this back-face copy has no shader cut, so it drew the whole limb again as flesh (made later, when a shot
+            // measured another limb: Limb.Ensure -> LimbSkin -> Own). Such a skin gets no inside (BodyCopy.CanCut keeps the other order).
+            if (BodyCopy.HasCuts(s)) { if (insideSkipped++ < 6) Plugin.Detail($"[Gore] {s.name}: no inside layer (a limb of it is cut by the shader)"); return; }
             try
             {
                 var go = new GameObject(s.name + " (gore inside)");
@@ -264,7 +268,7 @@ namespace Atsuko.Gore
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] body inside: " + e.Message); }
         }
-        static Material insideMat;
+        static Material insideMat; static int insideSkipped;
 
         // 1.0.55 (users: "SkinnedMeshRenderer: Rendering stopped ... mesh data size and vertex stride" still on 1.0.54): a skinned
         // renderer that has drawn a mesh keeps its skinning buffers sized for that vertex count; when a clean cut adds vertices it

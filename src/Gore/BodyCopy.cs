@@ -352,6 +352,9 @@ namespace Atsuko.Gore
 
         // can this renderer be cut by the shader? (holes on, our copy on every material of it, its mesh readable for the weights, and no
         // mesh-cut inside layer of an earlier cut on it: that one would keep drawing the limb's inside)
+        // 1.2.61: a limb / head of it was cut by the shader (Cutter.Inside must not draw its inside again)
+        internal static bool HasCuts(Renderer s) => s != null && states.TryGetValue(s, out var st) && st != null && st.Cuts.Count > 0;
+
         internal static bool CanCut(SkinnedMeshRenderer s)
         {
             if (!HolesOn || s == null || s.sharedMesh == null || !s.sharedMesh.isReadable) return false;
