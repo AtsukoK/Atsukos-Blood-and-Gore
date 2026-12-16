@@ -95,6 +95,7 @@ namespace Atsuko.BloodFlow
 
         internal static void Tick()
         {
+            AllocMark(-1);   // 1.2.76: start counting here (before, "other" also counted the rest of the game's frame since the last update)
             if (!Singleton<GameWorld>.Instantiated || !Singleton<Effects>.Instantiated)
             {
                 if (fx != null) Reset();
