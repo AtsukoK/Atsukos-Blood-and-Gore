@@ -19,14 +19,14 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.75")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.76")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
         // 1.1.0 (user: like the other mods, detail log on/off, off by default, up top by the presets): the per-event lines (every hole, cut,
         // gush, blast...; ~10000 a raid) only with this on. Startup lines, warnings, errors, test results and the 30 s summaries always.
         internal static ConfigEntry<bool> DetailLog;
-        internal static ConfigEntry<bool> WarmShaders, ScopeOn, SimDistant;
+        internal static ConfigEntry<bool> EntrySquirtOwn, WarmShaders, ScopeOn, SimDistant;
         internal static ConfigEntry<float> ScopeDistance, ScopeKeep;
         internal static void Detail(string s) { if (DetailLog != null && DetailLog.Value) Log.LogInfo(s); }
         internal static BepInEx.Configuration.ConfigFile Cfg;   // 1.0.0: shared with the Gore part
@@ -41,7 +41,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<bool> SmoothStreams, WoundsByEnergy, Gushes, Ooze, HeadWounds, BlastWounds, VisibleDrops, Mist, EdgeDrips, FleshWounds, HitPools, Enabled, Wounds, Trickles, Pools, Spray, Runs, Drips, DripsSelf, FloorImpacts, OwnShapes, Report, ExitAlways, Behind, PoolsFollow, Arterial, TestNow, TestShapes, GameWall, StreakTurn, HfxPictures, HfxDecalsOff, Squibs, OwnStamps, MediumSplats, FlipStamps, MistClouds, SpreadingSplats, Splashes, EdgeRuns, DarkenGameBlood, ReplaceGameBlood, LightMode, SizeByPower, HeadPourNeck, BloodDries, OpenPlumeMist, OpenBigSplat, FeetRose, HeadWallSplat, HeadKeepSize, CollarSoak, HeadSideSplats;
         internal static ConfigEntry<float> DryTime, OldLighter, ExitSpread, DripRate, DripSize, DripSpread;   // 1.2.57
         internal static ConfigEntry<bool> BatchFlights;   // perf branch
-        internal static ConfigEntry<float> PaintFrameMs, SprayFrameMs, OffScreenAngle, BlastWallBlood, GushTime, OozeTime, BlastAmount, DropSize, SquirtChance, WoundSize, PoolSize, PoolTime, SprayAmount, SprayReach, RunLength, BleedTime, MaxDistance, SpatterSize, Brightness, FlowSpeed, ArterialPower, ArterialChance, AroundAmount, FleshAmount, SquibSize, MistSize, MistBrightness, SplashSize, HeadFountain, HeadSpray, UnderSplat, LowerWall, DripChance, FloorSplatSize, OpenFloorSplats, HeadFloorSplat, HeadBigSplats, BlastSplats, WallRunSpeed, LightFar, MinPunch, AllSize, SpatterShrink, SpatterFarSize, SpatterFarAt, BigSplatReach, DropFarSize, OpenPlume, OpenPlumeExits, OpenFan, AngledSize, SpurtSpeed, SpurtTime, FleshAmbient, NeckSoakAmount, HeadWallReach;
+        internal static ConfigEntry<float> PaintFrameMs, SprayFrameMs, OffScreenAngle, BlastWallBlood, GushTime, OozeTime, BlastAmount, DropSize, SquirtChance, WoundSize, PoolSize, PoolTime, SprayAmount, SprayReach, EntrySquirtAmount, EntrySquirtReach, RunLength, BleedTime, MaxDistance, SpatterSize, Brightness, FlowSpeed, ArterialPower, ArterialChance, AroundAmount, FleshAmount, SquibSize, MistSize, MistBrightness, SplashSize, HeadFountain, HeadSpray, UnderSplat, LowerWall, DripChance, FloorSplatSize, OpenFloorSplats, HeadFloorSplat, HeadBigSplats, BlastSplats, WallRunSpeed, LightFar, MinPunch, AllSize, SpatterShrink, SpatterFarSize, SpatterFarAt, BigSplatReach, DropFarSize, OpenPlume, OpenPlumeExits, OpenFan, AngledSize, SpurtSpeed, SpurtTime, FleshAmbient, NeckSoakAmount, HeadWallReach;
         internal static ConfigEntry<bool> KillDirOnly;   // 1.1.23
         internal static ConfigEntry<KeyboardShortcut> HitDesignerKey;   // 1.1.25
         internal static ConfigEntry<KeyboardShortcut> RangeWeaponKey, RangeCleanKey, RangeDummyKey, RangeKillKey;   // 1.2.0 test range
@@ -298,6 +298,9 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             Spray = Config.Bind(Layout.S(W, "Exit spray"), "Exit spray", true, "Drops fly out behind a through-and-through hit and land as stains (stretched when they hit at an angle).");
             SprayAmount = Config.Bind(Layout.S(W, "Spray amount"), "Spray amount", 1f, new ConfigDescription("", new AcceptableValueRange<float>(0.2f, 3f)));
             SprayReach = Config.Bind(Layout.S(W, "Spray reach"), "Spray reach", 1f, new ConfigDescription("", new AcceptableValueRange<float>(0.3f, 2.5f)));
+            EntrySquirtOwn = Config.Bind(Layout.S(W, "Entry squirt: own amount and reach"), "Entry squirt: own amount and reach", false, "1.2.76: the small squirt out of the entry wound, back towards the shooter, gets its own two settings below (for every round; the per-calibre Quick scale still multiplies them). Off: it uses Spray amount and its built-in speed, as before.");
+            EntrySquirtAmount = Config.Bind(Layout.S(W, "Entry squirt amount"), "Entry squirt amount", 1f, new ConfigDescription("1.2.76: x the drops of the entry squirt (needs 'Entry squirt: own amount and reach'). 0 = no entry squirt.", new AcceptableValueRange<float>(0f, 3f)));
+            EntrySquirtReach = Config.Bind(Layout.S(W, "Entry squirt reach"), "Entry squirt reach", 1f, new ConfigDescription("1.2.76: x how fast and far the entry squirt drops fly back towards the shooter (needs 'Entry squirt: own amount and reach').", new AcceptableValueRange<float>(0.3f, 3f)));
             BoxDepth = Config.Bind(Layout.S(W, "Decal depth (m)"), "Decal depth (m)", 0.2f, new ConfigDescription("How far in front of / behind the surface each blood decal reaches (half). Too small and walls whose bullet collider is off the drawn wall show nothing; too big and blood bends round corners. The game uses 0.5.", new AcceptableValueRange<float>(0.03f, 0.6f)));
             HfxPictures = Config.Bind(Layout.S(W, "HollywoodFX pictures for stains and spatter"), "HollywoodFX pictures for stains and spatter", false, "1.0.99: off by default (this mod's own blood pictures everywhere; HollywoodFX keeps its other effects). With HollywoodFX installed: stains and spatter behind hits use HollywoodFX's blood pictures (the game's wall / drip blood it replaces). Drops, runs, blades, pools and smears keep this mod's shapes (they need long pictures). Off: this mod's own pictures everywhere.");
             HfxDecalsOff = Config.Bind(Layout.S(W, "Turn off HollywoodFX stains and splatter"), "Turn off HollywoodFX stains and splatter", true, "1.0.95: with HollywoodFX installed and this mod on, HollywoodFX's own blood decals (its \"Wound Decals on Bodies\" and \"Blood Splatter on Environment\") are switched off, so the blood left on bodies and walls is only this mod's. HollywoodFX's sprays, squirts and arterial bleeds stay. Off: both are put back on. Next raid.");

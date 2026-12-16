@@ -1131,13 +1131,16 @@ namespace Atsuko.BloodFlow
             if (back.sqrMagnitude < 1e-4f) back = -shotDir;
             back = (back.normalized + Vector3.up * 0.15f).normalized;
             Vector3 side = Vector3.Cross(back, Mathf.Abs(back.y) > 0.95f ? Vector3.right : Vector3.up).normalized;
-            int k = Mathf.Clamp(Mathf.RoundToInt((5f + 8f * energy) * Mathf.Sqrt(cal) * Plugin.SprayAmount.Value), 3, 20);
+            bool own = Plugin.EntrySquirtOwn.Value;   // 1.2.76: optional own amount and reach
+            float amt = own ? Plugin.EntrySquirtAmount.Value : Plugin.SprayAmount.Value, reach = own ? Plugin.EntrySquirtReach.Value : 1f;
+            if (amt <= 0f) return;
+            int k = Mathf.Clamp(Mathf.RoundToInt((5f + 8f * energy) * Mathf.Sqrt(cal) * amt), own ? 1 : 3, own ? 40 : 20);
             if (Plugin.Mist.Value) Airborne.Mist(at + back * 0.02f, back, 40f, Mathf.RoundToInt(12f + 14f * energy), Mathf.Lerp(2.5f, 5f, energy));
             for (int i = 0; i < k; i++)
             {
                 float big = Random.value; big *= big;
                 Vector3 d = Cone(back, side, Rand(0f, 35f));
-                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + back * 0.02f, V = d * Rand(1.5f, 4.5f) * Mathf.Lerp(0.8f, 1.2f, energy), Origin = at, Size = Mathf.Lerp(0.006f, 0.02f, big) * cal, Kind = KStain, Ign = ignore, T0 = Time.time + Rand(0f, 0.08f) });
+                flights.Enqueue(new Flight { Head = burstHead, Burst = burstNow, P = at + back * 0.02f, V = d * Rand(1.5f, 4.5f) * Mathf.Lerp(0.8f, 1.2f, energy) * reach, Origin = at, Size = Mathf.Lerp(0.006f, 0.02f, big) * cal, Kind = KStain, Ign = ignore, T0 = Time.time + Rand(0f, 0.08f) });
             }
         }
 

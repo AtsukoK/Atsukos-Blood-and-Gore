@@ -709,6 +709,9 @@ namespace Atsuko.BloodFlow
                 ("Blood", new[] {
                     Q(Plugin.Spray, "blood out of the back of a hit"),
                     Q(Plugin.SprayAmount, "how much of it"),
+                    Q(Plugin.EntrySquirtOwn, "entry squirt (towards the shooter) uses its own settings"),
+                    Q(Plugin.EntrySquirtAmount, "entry squirt amount"),
+                    Q(Plugin.EntrySquirtReach, "entry squirt reach"),
                     Q(Plugin.Trickles, "blood running down bodies"),
                     Q(Plugin.Arterial, "pumping sprays from big wounds"),
                     Q(Plugin.Gushes, "gushes from wounds"),
