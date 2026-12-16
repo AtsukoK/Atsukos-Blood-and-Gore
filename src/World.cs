@@ -32,6 +32,7 @@ namespace Atsuko.BloodFlow
         public bool Grid;     // 0.14.0 stamp atlas: tile = one cell of an 8 x 8 grid, square, its +v along the box's forward (no stretched rows)
         public Vector2 MainScale = Vector2.one, MainOffset;
         public long[] Cells;   // 1.2.80: the crowd cell each slot is counted in (World.Crowded)
+        public Vector3[] CellPos; public float[] CellSize;   // 1.2.82: where / how big (half) each counted slot is, for combining
         public List<Vector4>[] Uv3, Uv4, Uv5;     // own-shader kinds: more per-decal data, set on the mesh after the game's own channels
         public int Rows => UsingOwn ? OwnRows : GameRows;
         public int Cols => UsingOwn ? OwnCols : GameCols;
@@ -317,37 +318,90 @@ namespace Atsuko.BloodFlow
         // up close they fill the view, every pixel drawn hundreds of times. At most "Blood layers on one spot" decals count per
         // 25 cm cell; past that a new one is drawn as nothing (the spot is soaked already). Body blood (wounds, cut edges) and pools
         // are not limited.
-        static readonly Dictionary<long, int> crowd = new Dictionary<long, int>();
+        // 1.2.82 (user: "is there a way to effectively combine them?"): each cell keeps the list of its slots (oldest first). When it
+        // is full, a new decal takes the place of the oldest one it covers (that one is drawn as nothing from now on), so the newest
+        // blood still shows and the spot keeps at most the limit; only a new one that covers none is left out (as in 1.2.80).
+        struct Layer { public Kind K; public int Slot; }
+        static readonly Dictionary<long, List<Layer>> crowd = new Dictionary<long, List<Layer>>();
         const long NoCell = long.MinValue;
-        internal static int CrowdSkipped;
+        internal static int CrowdSkipped, CrowdCombined;
         static bool Limited(Kind k) => k != null && k != Wounds && k != Flesh && k != CutEdges && k != Pools && k != Puddles;
         static void Uncount(Kind k, int slot)
         {
             if (k.Cells == null || slot < 0 || slot >= k.Cells.Length) return;
             long old = k.Cells[slot]; if (old == NoCell) return;
             k.Cells[slot] = NoCell;
-            if (crowd.TryGetValue(old, out int n)) { if (n <= 1) crowd.Remove(old); else crowd[old] = n - 1; }
+            if (crowd.TryGetValue(old, out var list))
+            {
+                for (int i = 0; i < list.Count; i++) if (list[i].K == k && list[i].Slot == slot) { list.RemoveAt(i); break; }
+                if (list.Count == 0) crowd.Remove(old);
+            }
         }
-        // true = too many here: draw this slot as nothing
-        static bool Crowded(Kind k, int slot, Vector3 pos)
+        // a slot drawn as nothing from now on (its box squashed to one point), no leftover stain when it is taken over later
+        static void Erase(Kind k, int s)
+        {
+            Uncount(k, s);
+            if (k.MH != null && s < k.MH.Length) k.MH[s] = 0f;
+            int ci = s / k.ChunkSize;
+            var m = ci < k.Meshes.Length ? k.Meshes[ci] : null;
+            if (m == null || m.Vertices == null) return;
+            int v0 = (s % k.ChunkSize) * 24;
+            if (v0 + 24 > m.Vertices.Length) return;
+            var p = m.Vertices[v0];
+            for (int j = 1; j < 24; j++) m.Vertices[v0 + j] = p;
+            k.ChunkDirty[ci] = true; k.Dirty = true;
+        }
+        // true = too many here: draw this slot as nothing. half = the new decal's half size on the surface
+        static bool Crowded(Kind k, int slot, Vector3 pos, float half)
         {
             if (!Limited(k)) return false;
-            if (k.Cells == null) { k.Cells = new long[k.Cap]; for (int i = 0; i < k.Cap; i++) k.Cells[i] = NoCell; }
+            if (k.Cells == null)
+            {
+                k.Cells = new long[k.Cap]; for (int i = 0; i < k.Cap; i++) k.Cells[i] = NoCell;
+                k.CellPos = new Vector3[k.Cap]; k.CellSize = new float[k.Cap];
+            }
             Uncount(k, slot);
             int lim = Plugin.CrowdLimit.Value;
             if (lim <= 0) return false;
             long x = Mathf.FloorToInt(pos.x * 4f) & 0x1FFFFF, y = Mathf.FloorToInt(pos.y * 4f) & 0x1FFFFF, z = Mathf.FloorToInt(pos.z * 4f) & 0x1FFFFF;
             long key = (x << 42) | (y << 21) | z;
-            crowd.TryGetValue(key, out int n);
-            if (n >= lim) { CrowdSkipped++; return true; }
-            crowd[key] = n + 1; k.Cells[slot] = key;
+            if (!crowd.TryGetValue(key, out var list)) { list = new List<Layer>(lim); crowd[key] = list; }
+            if (list.Count >= lim)
+            {
+                int take = -1;
+                if (Plugin.CrowdCombine.Value)
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        var o = list[i];
+                        if (o.K.CellSize == null) continue;
+                        float oh = o.K.CellSize[o.Slot];
+                        // covered: no bigger, and lying inside the new one (a little slack: the pictures are ragged anyway)
+                        if (oh <= half * 1.05f && (o.K.CellPos[o.Slot] - pos).magnitude + oh * 0.7f <= half * 1.1f) { take = i; break; }
+                    }
+                if (take < 0) { CrowdSkipped++; return true; }
+                var v = list[take];
+                Erase(v.K, v.Slot);   // removes it from this list too
+                CrowdCombined++;
+            }
+            list.Add(new Layer { K = k, Slot = slot });
+            k.Cells[slot] = key; k.CellPos[slot] = pos; k.CellSize[slot] = half;
             return false;
+        }
+
+        // 1.2.82: how deep (half) a decal's box is. Every pixel the box covers on screen is shaded (depth + normals read, 4 targets
+        // blended) even where the picture is empty, and a small drop with the full 'Decal depth' was a 40 cm tall column: up close it
+        // covers many times its own spot. Slim boxes: about the decal's own size, at least 6 cm (bullet colliders sit a few cm off
+        // the drawn wall; 3 cm drew nothing on some walls, 2026-12-03), never more than before.
+        internal static float Slim(float half, float depth)
+        {
+            if (!Plugin.SlimBoxes.Value) return depth;
+            return Mathf.Min(depth, Mathf.Max(Plugin.SlimMin.Value, half * 1.2f));
         }
 
         internal static void PutOwn(Kind k, int slot, Vector3 c, Vector3 size, Vector3 right, Vector3 up, Vector3 along, Vector4 data, Vector4 d3, Vector4 d4, Vector4 d5)
         {
             if (k == null || slot < 0 || slot >= k.Cap) return;
-            if (Crowded(k, slot, c)) size = Vector3.zero;
+            if (Crowded(k, slot, c, Mathf.Max(size.x, size.z))) size = Vector3.zero;
             int ci = slot / k.ChunkSize;
             var m = k.Meshes[ci];
             if (m == null || m.Mesh == null) return;
@@ -396,7 +450,7 @@ namespace Atsuko.BloodFlow
             r *= Plugin.AllSize.Value;   // 0.14.28
             Vector3 right = Vector3.Cross(n, along).normalized;
             SplatBox(p, along, r, stretch, UnityEngine.Random.value, UnityEngine.Random.value, UnityEngine.Random.value, out var c, out float hx, out float hz, out var d3, kind);
-            float depth = Mathf.Clamp(Plugin.BoxDepth.Value * 0.5f, 0.04f, 0.15f);
+            float depth = Slim(Mathf.Max(hx, hz), Mathf.Clamp(Plugin.BoxDepth.Value * 0.5f, 0.04f, 0.15f));
             int slot = Alloc(k, NewId());
             Remember(k, slot, p, n, r, false);
             PutOwn(k, slot, c, new Vector3(hx, depth, hz), right, n, along, new Vector4(Time.time, stretch, UnityEngine.Random.Range(1f, 90f), r), d3, Vector4.zero, Vector4.zero);
@@ -438,7 +492,7 @@ namespace Atsuko.BloodFlow
             Vector3 right = Vector3.Cross(n, down).normalized;
             float X = tan0 * k * (1f - Mathf.Exp(-len / Mathf.Max(k, 1e-3f)));
             // 0.14.34: room for the wander, a split strand (sideways) and the head drop (above): BloodRun.shader M_TOP = 1.6 widths
-            var size = new Vector3(w * 4f + Mathf.Abs(X), Mathf.Max(0.05f, Plugin.BoxDepth.Value), len * 0.5f + w * 1.6f);
+            var size = new Vector3(w * 4f + Mathf.Abs(X), Slim(w * 4f + Mathf.Abs(X), Mathf.Max(0.05f, Plugin.BoxDepth.Value)), len * 0.5f + w * 1.6f);
             float seed = UnityEngine.Random.Range(1f, 90f) * (falls ? -1f : 1f);
             PutOwn(Streaks, slot, p + down * (len * 0.5f) + right * (X * 0.5f), size, right, n, down, new Vector4(start, dur, seed, w), new Vector4(tan0, k, X * 0.5f, 0f), Vector4.zero, Vector4.zero);
         }
@@ -670,7 +724,7 @@ namespace Atsuko.BloodFlow
             if (!Plugin.SpreadingSplats.Value) spread = 0f;
             // the box: the cell's middle; the hit point (where the spreading starts) is hitV along it
             Vector3 c = p + along * (0.5f - hitV) * 2f * half;
-            float depth = Mathf.Clamp(Plugin.BoxDepth.Value * 0.5f, 0.05f, 0.2f);
+            float depth = Slim(half, Mathf.Clamp(Plugin.BoxDepth.Value * 0.5f, 0.05f, 0.2f));
             // 0.14.15 (user: in long raids the wall splats vanished while their runs stayed): 3072 slots were shared with the impact
             // splats of every drop (tens of thousands a raid), so a big wall splat was overwritten within minutes. Now the big ones
             // (large + medium sheet: wall splats, big floor splats, head on the floor) have their own half, the small ones the other
@@ -703,7 +757,7 @@ namespace Atsuko.BloodFlow
             int ci = slot / k.ChunkSize;
             var m = k.Meshes[ci];
             if (m == null || m.Mesh == null) return;
-            bool crowded = Crowded(k, slot, pos);
+            bool crowded = Crowded(k, slot, pos, Mathf.Max(halfX, halfZ));
             // square boxes only (see Tex): the long side becomes the box, the picture row with that much length fills it
             if (halfX > halfZ) { var t = right; right = fwd; fwd = t; float f = halfX; halfX = halfZ; halfZ = f; }
             int cols = k.Cols, rows = k.Rows;
@@ -728,7 +782,7 @@ namespace Atsuko.BloodFlow
             }
             // deep boxes: a decal only shows where a seen surface lies inside its box, and the bullet colliders we hit can sit a few cm off
             // the drawn wall (runs with 3 cm drew nothing at all, 2026-12-03). The game's own blood uses 0.5 m.
-            if (halfX > 1e-3f) halfH = Mathf.Max(halfH, Plugin.BoxDepth.Value);
+            if (halfX > 1e-3f) halfH = Mathf.Max(halfH, Slim(Mathf.Max(halfX, halfZ), Plugin.BoxDepth.Value));
             var size = crowded ? Vector3.zero : new Vector3(halfX, halfH, halfZ);
             DeferredDecalMeshHelper.GenerateVerts(verts, pos, size, right, up, fwd);
             int tc = tile % cols, tr = tile / cols;

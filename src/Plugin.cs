@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.81")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.82")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -77,6 +77,8 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> RoundAt, SlantAt, FloorDirectional, FloorAmount;
         internal static ConfigEntry<float> Strands;
         internal static ConfigEntry<int> BodyResolution, StampsPerFrame, MaxStains, CrowdLimit;
+        internal static ConfigEntry<bool> CrowdCombine, SlimBoxes;
+        internal static ConfigEntry<float> SlimMin;
         internal static ConfigEntry<float> RangePictureFps;
 
         // 1.0.95: HollywoodFX's own body / wall blood decals off while this mod is on (the user's setup). Start: every plugin's Awake
@@ -376,6 +378,9 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             LeftoverCap = Config.Bind(Layout.S(P, "Leftover stains kept"), "Leftover stains kept", 2000, new ConfigDescription("1.0.105 (user: in long raids splats vanish while their streaks stay): when a splat is overwritten (the oldest go first) a plain cheap stain is left where it was, so places you come back to still look bloody. How many are kept (the oldest go first). 0 = none. Next raid.", new AcceptableValueRange<int>(0, 30000)));
             LeftoverSmall = Config.Bind(Layout.S(P, "Leftover stains: share of small drops"), "Leftover stains: share of small drops", 0.125f, new ConfigDescription("1.0.105: big wall / floor splats always leave a leftover stain; small drops only this share of them (so a cluster keeps a few marks).", new AcceptableValueRange<float>(0f, 1f)));
             CrowdLimit = Config.Bind(Layout.S(P, "Blood layers on one spot"), "Blood layers on one spot", 12, new ConfigDescription("1.2.80 (user: fps and VR latency drop close to where a lot of blood lies, fine from further away): at most this many blood decals (splats, stains, drops, runs, smears...) are drawn on one 25 cm spot; more on the same spot are left out (it is soaked already). Hundreds of shots on one place stacked hundreds, and up close the graphics card drew every pixel there hundreds of times. Body blood and pools are not limited. 0 = no limit (as before). New blood.", new AcceptableValueRange<int>(0, 100)));
+            CrowdCombine = Config.Bind(Layout.S(P, "Soaked spots: new blood replaces covered layers"), "Soaked spots: new blood replaces covered layers", true, "1.2.82: when a spot already has 'Blood layers on one spot', new blood takes the place of the oldest layer it covers (that one was hidden under it anyway) instead of being left out, so fresh blood still shows on top and the spot stays as light to draw. Off = new blood on a full spot is left out (1.2.80).");
+            SlimBoxes = Config.Bind(Layout.S(P, "Slim decal boxes"), "Slim decal boxes", true, "1.2.82: each blood decal is a box the graphics card shades everywhere it covers on screen, even where the picture is empty. Before, a 5 cm drop had a box reaching 'Decal depth' (20 cm) in front of and behind the wall: up close a tall column many times its spot. Now a box is about as deep as the decal is wide (at least 'Slim decal boxes: least depth'). Turn off if blood goes missing on some walls. New blood.");
+            SlimMin = Config.Bind(Layout.S(P, "Slim decal boxes: least depth (m)"), "Slim decal boxes: least depth (m)", 0.06f, new ConfigDescription("1.2.82: the shallowest a slim box gets (half depth, m). Raise it if small drops go missing on some walls or floors (the wall you hit can sit a few cm off the wall you see).", new AcceptableValueRange<float>(0.02f, 0.3f)));
             MaxStains = Config.Bind(Layout.S(P, "Stains kept"), "Stains kept", 1000, new ConfigDescription("Per kind (stains, drops). The oldest go first. Next raid.", new AcceptableValueRange<int>(50, 2000)));
 
             OwnShapes.SettingChanged += (_, __) => World.ApplyShapes();
