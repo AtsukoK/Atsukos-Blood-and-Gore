@@ -404,7 +404,8 @@ namespace Atsuko.Gore
         {
             float punch = f[0], strength = f[1]; made++;
             // 1.2.60 (user): with the dynamic head, the whole head explode and the side burst are one dynamic blowout (setting)
-            bool blowouts = Head.Blowouts, explode = (flags & FExplode) != 0;
+            bool explode = (flags & FExplode) != 0;
+            bool blowouts = Head.Blowouts && !(explode && Plugin.HeadBlowWhole.Value);   // 1.2.61: or the whole head explode stays (setting)
             if (explode && !blowouts && Head.Explode(p, b, head, at, dir, punch)) return;
             if ((flags & FThrough) != 0 && Head.Through(p, b, head, at, dir, punch)) return;
             bool morphed = false;
@@ -507,7 +508,7 @@ namespace Atsuko.Gore
             {
                 var hd = d.P.PlayerBones?.Head?.Original;
                 // 1.2.60: or the biggest blowout there is (from the same seed on every machine)
-                if (hd != null && Head.Blowouts && !Head.Burst(b))
+                if (hd != null && Head.Blowouts && !Plugin.HeadBlowWhole.Value && !Head.Burst(b))
                 {
                     var pp = d.P; var hit = at; var way = dir; float pu = Punch(d.Energy, d.Strength);
                     GoreOps.Seeded(d.Seed, () => { Head.BlowShare = Head.MaxShare; Head.Punch = pu; try { Head.Chunks(pp, b, hd, hit, way, pu, true, true); } finally { Head.BlowShare = -1f; } });
