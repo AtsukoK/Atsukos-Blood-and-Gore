@@ -154,10 +154,45 @@ namespace Atsuko.Gore
                 states.Add(st); Made++;
             }
             st.Look = Keep(LookNow(), st.Look);
-            st.Hits.AddRange(hits);
+            int merged = 0;
+            int baked = 0; foreach (Skin sk0 in st.Skins) baked = Math.Max(baked, sk0.From);   // hits before this are baked into a skin: never changed
+            foreach (var h in hits) { if (Merge(st.Hits, h, baked)) merged++; else st.Hits.Add(h); }   // 1.2.73
+            if (merged > 0) Merged += merged;
             // a head takes at most this many (each one costs): the smallest old ones are forgotten first
             while (st.Hits.Count > 40) { int lo = 0; for (int i = 1; i < st.Hits.Count - hits.Count; i++) if (st.Hits[i].Bone < st.Hits[lo].Bone) lo = i; st.Hits.RemoveAt(lo); foreach (Skin s in st.Skins) { if (s.From > lo) s.From--; if (s.Applied > lo) s.Applied--; } }
             st.Dirty = true; st.At = Time.time;
+            return true;
+        }
+        // 1.2.73 (user: a head shot 40 times took 1.2 s to rebuild, the work grows with every hit): a hit on the spot of an earlier one
+        // becomes part of it (one bigger, deeper hit) instead of a hit of its own. Same breaks for the same shots; the head's hit list
+        // stays short. Every machine merges the same hits in the same order (Fika). Blowouts, their markers and tunnels stay their own.
+        internal static int Merged;
+        static bool Plain(HeadShape.Hit h) => h.Exit >= 0f && h.Tunnel <= 0f && !h.Out;
+        static bool Merge(List<HeadShape.Hit> list, HeadShape.Hit h, int from)
+        {
+            if (!Plain(h)) return false;
+            int best = -1; float bd = 9f;
+            for (int i = from; i < list.Count; i++)
+            {
+                var e = list[i]; if (!Plain(e) || e.Bone < 0.004f) continue;   // the small painted old wounds stay as they are
+                float m = Mathf.Clamp(0.6f * Mathf.Max(e.Bone, h.Bone), 0.01f, 0.035f);
+                float d = (e.P - h.P).magnitude;
+                if (d < m && d < bd && Vector3.Dot(e.D.normalized, h.D.normalized) > 0.5f) { bd = d; best = i; }
+            }
+            if (best < 0) return false;
+            var o = list[best]; var n = o;
+            float Grow(float a, float b, float k, float max) => Mathf.Min(max, Mathf.Max(a, b) + k * Mathf.Min(a, b));
+            n.P = Vector3.Lerp(o.P, h.P, 0.3f);
+            n.D = (o.D.normalized + h.D.normalized).normalized;
+            n.Bone = Grow(o.Bone, h.Bone, 0.15f, 0.085f);   // hits on one spot overlap: together they break only a little more than the biggest (preview: m_*.png)
+            n.Hole = Grow(o.Hole, h.Hole, 0.25f, 0.03f);
+            n.R = Mathf.Min(0.13f, Mathf.Max(o.R, h.R) * 1.05f);
+            n.Depth = Grow(o.Depth, h.Depth, 0.2f, 0.045f);
+            n.Sag = Mathf.Max(o.Sag, h.Sag);
+            n.Crater = Grow(o.Crater, h.Crater, 0.2f, 0.06f);
+            n.Blood = Mathf.Max(o.Blood, h.Blood);
+            n.Exit = Mathf.Max(o.Exit, h.Exit);
+            list[best] = n;
             return true;
         }
         // the plate size of a head stays as its first hit made it (the cells would jump)
@@ -265,7 +300,7 @@ namespace Atsuko.Gore
                 ClearPaint(st.B.P);
                 st.Later = true;
             }
-            if (logs++ < 60) Plugin.Detail($"[Gore] dynamic head on {st.B.P?.Profile?.Nickname}{(j.Later ? " (lower detail)" : "")}: {j.Hits} hits, {j.D?.GoneCount} of {j.D?.Seeds.Length} plates gone, {n} skins, worker {j.Ms:0} ms ({j.Prof}), main thread {w.Elapsed.TotalMilliseconds:0.0} ms");
+            if (logs++ < 60) Plugin.Detail($"[Gore] dynamic head on {st.B.P?.Profile?.Nickname}{(j.Later ? " (lower detail)" : "")}: {j.Hits} hits ({Merged} merged into earlier ones so far), {j.D?.GoneCount} of {j.D?.Seeds.Length} plates gone, {n} skins, worker {j.Ms:0} ms ({j.Prof}), main thread {w.Elapsed.TotalMilliseconds:0.0} ms");
         }
 
         static float nextPrep;

@@ -21,11 +21,25 @@ namespace Atsuko.BloodFlow
         static double msSum, msMax;
         static readonly string[] partNames = { "bodies", "arteries", "gushes", "spray+landings", "gush ribbons", "drops in air", "wound bursts", "mist", "splashes", "body paint", "upload", "corpse detail" };
         static readonly double[] partSum = new double[12], partMax = new double[12];
+        // 1.2.73 (user: 226 MB of garbage in 30 s under heavy fire): memory made by each part, written in the [Alloc] line
+        static readonly string[] allocNames = { "bodies", "arteries", "gushes", "spray", "gush ribbons", "drops in air", "wound bursts", "mist", "splashes", "body paint", "upload+range+designer", "corpse detail", "neck soak", "other (setup, report, census)" };
+        static readonly long[] partAlloc = new long[14]; static long allocAt;
+        internal static string AllocParts()
+        {
+            var l = new List<(long b, int i)>(); for (int i = 0; i < partAlloc.Length; i++) if (partAlloc[i] > 512 * 1024) l.Add((partAlloc[i], i));
+            l.Sort((x, y) => y.b.CompareTo(x.b));
+            var sb = new System.Text.StringBuilder();
+            foreach (var x in l) sb.Append(sb.Length > 0 ? ", " : "").Append(allocNames[x.i]).Append(' ').Append((x.b / 1048576.0).ToString("0.0"));
+            System.Array.Clear(partAlloc, 0, partAlloc.Length);
+            return sb.Length > 0 ? sb.ToString() : "nothing over 0.5 MB";
+        }
+        static void AllocMark(int into) { long n = AllocMeter.Now(); if (n == 0) return; if (into >= 0 && allocAt != 0 && n > allocAt) partAlloc[into] += n - allocAt; allocAt = n; }
         static int partNow = -1;
         static double partStart;
         static void Part(int next)
         {
             double t = sw.Elapsed.TotalMilliseconds;
+            AllocMark(partNow);   // 1.2.73
             if (partNow >= 0) { double d = t - partStart; partSum[partNow] += d; if (d > partMax[partNow]) partMax[partNow] = d; }
             partNow = next; partStart = t;
         }
@@ -107,8 +121,11 @@ namespace Atsuko.BloodFlow
             sw.Restart();
             cam = CamPos();
             // 0.14.16: time by part (the 30 s line): which part costs what
+            AllocMark(13);   // everything this frame before the parts (setup, Reset, Warmup)
             Part(0); try { Bodies.Tick(cam); } catch (Exception ex) { Fault("bodies", ex); } finally { CalMods.Done(); }
+            AllocMark(0);
             try { NeckSoak.Tick(); } catch (Exception ex) { Fault("neck soak", ex); }
+            AllocMark(12);
             Part(11); try { CorpseLod.Tick(Bodies.All); } catch (Exception ex) { Fault("corpse detail", ex); }   // 1.0.79: own timer
             Part(1); try { Artery.Tick(cam); } catch (Exception ex) { Fault("arteries", ex); }
             Part(2); try { Gush.Tick(cam, Time.deltaTime); } catch (Exception ex) { Fault("gushes", ex); }

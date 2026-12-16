@@ -45,7 +45,7 @@ namespace Atsuko.BloodFlow
             for (int i = 0; i < names.Length; i++) { if (i > 0) parts.Append(", "); parts.Append(names[i]).Append(' ').Append((sum[i] / 1048576.0).ToString("0.0")); }
             string gc = "?"; try { gc = GarbageCollector.GCMode.ToString(); } catch { }
             Plugin.Log.LogInfo($"[Alloc] last {secs:0} s: heap {heap / 1048576} MB, {(grew >= 0 ? "grew " + (grew / 1048576.0).ToString("0") + " MB (" + (grew / 1048576.0 / secs).ToString("0.0") + " MB/s)" : "shrank (a collection ran)")}; GC {gc}; " +
-                $"this mod {ours / 1048576.0:0.0} MB ({(grew > 0 ? 100.0 * ours / grew : 0):0}% of the growth): {parts}{(Range.Active ? "; in the test range" : "")}");
+                $"this mod {ours / 1048576.0:0.0} MB ({(grew > 0 ? 100.0 * ours / grew : 0):0}% of the growth): {parts}{(Range.Active ? "; in the test range" : "")}; Blood & Gore update by part (MB): {Blood.AllocParts()}");
             Array.Clear(sum, 0, sum.Length); Array.Clear(calls, 0, calls.Length);
             lastHeap = heap; lastAt = now; nextReport = now + 30f;
         }
