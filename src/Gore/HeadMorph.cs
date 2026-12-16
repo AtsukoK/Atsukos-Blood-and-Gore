@@ -30,7 +30,7 @@ namespace Atsuko.Gore
             internal List<object> Skins = new List<object>();
             internal FitJob Fit; internal GameObject Go; internal Mesh Mesh;
             internal bool Dirty, Later, Dead; internal Job Run; internal float At;
-            internal HeadShape.Look Look;
+            internal HeadShape.Look Look; internal int Thrown;
         }
         internal sealed class FitJob { public volatile bool Done; public HeadShape.Fit Fit; public Exception Error; }
         internal sealed class Job { public volatile bool Done; public bool Later; public int Hits; public HeadShape.Inner Inner; public HeadShape.Damage D; public Exception Error; public double Ms; public string Prof; internal List<object> Skins; }
@@ -251,6 +251,17 @@ namespace Atsuko.Gore
                     st.B.Made.Add(st.Go);
                 }
                 j.Inner.Fill(st.Mesh);
+                // 1.2.60: blowout parts that tore off fly away (the head lost them in this job)
+                if (j.D?.Torn != null && j.D.Torn.Count > st.Thrown)
+                {
+                    for (int k = st.Thrown; k < j.D.Torn.Count; k++)
+                    {
+                        var pc = j.D.Torn[k];
+                        var at = st.Head.TransformPoint(fromHead.MultiplyPoint3x4(pc.Centre)); var away = st.Head.TransformDirection(fromHead.MultiplyVector(pc.Away)).normalized; var shot = st.Head.TransformDirection(fromHead.MultiplyVector(j.D.BA)).normalized;
+                        Head.TornPiece(at, (away * 0.6f + shot * 0.6f + Vector3.up * 0.25f).normalized * UnityEngine.Random.Range(2.5f, 5f), pc.Plates.Count);
+                    }
+                    st.Thrown = j.D.Torn.Count;
+                }
                 ClearPaint(st.B.P);
                 st.Later = true;
             }

@@ -12,7 +12,7 @@ namespace Atsuko.Gore
     {
         // P where it goes in, D the way it flies, Bone how far plates break, Hole the bullet hole, R / Depth / Sag the dent, Crater how
         // deep the brain is dug out, Blood 0..1, Exit > 0: plates broken where it comes out
-        public struct Hit { public Vector3 P, D; public float Bone, Hole, R, Depth, Sag, Crater, Blood, Exit; public bool Out; }
+        public struct Hit { public Vector3 P, D; public float Bone, Hole, R, Depth, Sag, Crater, Blood, Exit; public bool Out; public Vector3 Down; }   // Down: not packed (1.2.60 blowout marker only)
         public const int Floats = 14;
         public static void Pack(Hit h, List<float> f)
         {
@@ -25,7 +25,7 @@ namespace Atsuko.Gore
             R = f[o + 8], Depth = f[o + 9], Sag = f[o + 10], Crater = f[o + 11], Blood = f[o + 12], Exit = f[o + 13]
         };
 
-        public sealed class Look { public float Plate = 0.021f, SkinExtra = 0.0045f, Loose = 0.3f, Blood = 1f, Most = 0.6f; }
+        public sealed class Look { public float Plate = 0.021f, SkinExtra = 0.0045f, Loose = 0.3f, Blood = 1f, Most = 0.6f, MaxDig = 0f; }   // 1.2.60: MaxDig > 0 = the most all craters together move a point (blowouts: many craters would push it out through the head)
 
         // the hit of a round of this power (1 = a 5.45 rifle round): measured on the preview's pistol / rifle / big rifle
         public static Hit Round(Vector3 p, Vector3 d, float x, float size)
@@ -37,6 +37,169 @@ namespace Atsuko.Gore
                 R = Mathf.Min(0.13f, 0.072f * Mathf.Pow(x, 0.75f) * Mathf.Sqrt(size)), Depth = Mathf.Min(0.045f, 0.018f * Mathf.Pow(x, 1.4f) * size),
                 Sag = 0.003f * x, Crater = Mathf.Min(0.055f, 0.024f * Mathf.Pow(x, 1.3f) * size), Blood = Mathf.Clamp01(0.6f + 0.12f * x)
             };
+        }
+
+        // 1.2.60 PROTOTYPE (user: big rounds should blow out a dynamic share of the head, some of it left): a small entry and a cone of
+        // breaks round the exit, until about 'share' of the plates above the neck are gone. Pair with Look.Most = share (+ a little).
+        // Seeded, so every machine makes the same blowout.
+        // 1.2.60: what is sent and kept for a blowout: one hit that every machine turns into the same blowout (Expand, with the head's fit).
+        // P / D the shot, Bone the round's power, Blood the share, Hole the seed, R / Depth / Sag the way down (head space) for hanging flaps
+        public const float Request = -100f;
+        public static Hit BlowRequest(Vector3 p, Vector3 d, float x, float share, int seed, Vector3 down) =>
+            new Hit { P = p, D = d, Bone = x, Blood = share, Hole = seed & 0x7fffff, R = down.x, Depth = down.y, Sag = down.z, Exit = Request };
+        public static List<Hit> Blowout(Fit f, Vector3 p, Vector3 d, float x, float share, int seed, Vector3 down = default)
+        {
+            var rnd = new System.Random(seed); float U(float a, float b) => a + (b - a) * (float)rnd.NextDouble();
+            d = d.sqrMagnitude > 1e-6f ? d.normalized : Vector3.forward;
+            var o = new List<Hit>();
+            var entry = Round(p, d, Mathf.Min(x, 1.2f), 0.9f); entry.Exit = 0f; entry.Depth *= 0.4f; entry.Sag = 0f; entry.R *= 0.6f; o.Add(entry);
+            // the middle of the head
+            Vector3 c = Vector3.zero; int n = 0; foreach (var q in f.P) if (q.y > 0.03f) { c += q; n++; }
+            c = n > 0 ? c / n : new Vector3(0, 0.11f, 0);
+            // the cone round the way out; wider for a bigger share
+            float half = 30f + 85f * share;
+            int k = Mathf.RoundToInt(3 + 7 * share);
+            var t1 = Vector3.Cross(d, Mathf.Abs(d.y) > 0.9f ? Vector3.right : Vector3.up).normalized; var t2 = Vector3.Cross(d, t1);
+            var cl = new List<(float ang, Hit h)>();
+            for (int i = 0; i < k * 3 && cl.Count < k; i++)
+            {
+                float ang = i == 0 ? 0f : half * Mathf.Sqrt(U(0f, 1f)), az = U(0f, Mathf.PI * 2f);
+                var dir = Quaternion.AngleAxis(ang, t1 * Mathf.Cos(az) + t2 * Mathf.Sin(az)) * d;
+                float t = Ray(f, c + dir * 0.35f, -dir); if (t <= 0f) continue;
+                var q = c + dir * 0.35f - dir * t; if (q.y < 0.01f) continue;   // the neck stays
+                float edge = ang / Mathf.Max(1f, half);
+                cl.Add((ang, new Hit
+                {
+                    P = q, D = -dir, Bone = (0.055f + 0.03f * share) * U(0.85f, 1.15f) * (1f - 0.25f * edge), Hole = 0.012f,
+                    R = 0.02f, Depth = 0f, Sag = 0f, Crater = 0.095f * (1f - 0.4f * edge), Blood = 1f, Out = true
+                }));
+            }
+            cl.Sort((a, b) => a.ang.CompareTo(b.ang));   // the middle of the cone first: the cap trims the edge
+            foreach (var h in cl) o.Add(h.h);
+            // the gone volume: a cut across the head, 'share' of the way back from the exit side (head ~0.1 m from the middle)
+            // the kept end of a ball of radius R holds h^2 (3R - h) / 4R^3 of it: find the h that keeps 1 - share
+            const float Rh = 0.095f; float lo = 0f, hi = 2f * Rh;
+            for (int it = 0; it < 30; it++) { float h = (lo + hi) * 0.5f, kept = h * h * (3f * Rh - h) / (4f * Rh * Rh * Rh); if (kept < 1f - share) lo = h; else hi = h; }
+            float cut = -Rh + (lo + hi) * 0.5f;
+            o.Add(new Hit { P = c, D = d, R = 1e-5f, Blood = share, Exit = -(1f + cut), Down = down });
+            return o;
+        }
+
+        // ---------------- 1.2.60: what still holds after a blowout (user choice b: torn off, or hanging flaps) ----------------
+        // The kept plates as a graph (neighbours = plates closer than about two plates); the plates at the bottom of the head never break and
+        // hold everything. Parts not linked to them are torn off. Parts linked only through a thin strip: eroding the kept plates once (a
+        // strip 1-2 plates wide goes) or twice (3-4 wide) shows them. Strip 1-2: heavy parts tear off, lighter ones hang as flaps;
+        // strip 3-4: only heavy parts hang. A flap swings round its strip until it hangs down (the skin over the strip stretches).
+        public sealed class Piece { public bool Flap; public List<int> Plates = new List<int>(); public Vector3 Centre, Hinge, Axis; public float Angle; public Vector3 Away; }
+        public static int TearAbove = 14, HeavyFlap = 26; public static float MaxPiece = 0.4f;
+        public static List<Piece> Pieces(Damage d, Look l, Vector3 down)
+        {
+            var o = new List<Piece>(); var sd = d.Seeds; int ns = sd.Length; var gone = d.Gone;
+            float rr = l.Plate * 1.95f; rr *= rr;
+            var nb = new List<int>[ns];
+            for (int i = 0; i < ns; i++) { nb[i] = new List<int>(); for (int j = 0; j < ns; j++) if (j != i && (sd[j] - sd[i]).sqrMagnitude < rr) nb[i].Add(j); }
+            // held: the neck plates, and the solid side of the head (the plate least in the blowout's way: bone holds the big part)
+            int solid = -1; if (d.Blow) { float lo = 9; for (int i = 0; i < ns; i++) if (!gone[i]) { float f = BlowF(d, sd[i]); if (f < lo) { lo = f; solid = i; } } }
+            bool Anchor(int i) => sd[i].y < 0.012f || i == solid;
+            bool[] Reach(bool[] set)
+            {
+                var r = new bool[ns]; var q = new Queue<int>();
+                for (int i = 0; i < ns; i++) if (set[i] && Anchor(i)) { r[i] = true; q.Enqueue(i); }
+                while (q.Count > 0) { int i = q.Dequeue(); foreach (int j in nb[i]) if (set[j] && !r[j]) { r[j] = true; q.Enqueue(j); } }
+                return r;
+            }
+            List<List<int>> Comps(bool[] set)
+            {
+                var seen = new bool[ns]; var cs = new List<List<int>>();
+                for (int i = 0; i < ns; i++)
+                {
+                    if (!set[i] || seen[i]) continue; var c = new List<int>(); var q = new Queue<int>(); q.Enqueue(i); seen[i] = true;
+                    while (q.Count > 0) { int x = q.Dequeue(); c.Add(x); foreach (int j in nb[x]) if (set[j] && !seen[j]) { seen[j] = true; q.Enqueue(j); } }
+                    cs.Add(c);
+                }
+                return cs;
+            }
+            bool[] Erode(bool[] set)
+            {
+                var e = new bool[ns];
+                for (int i = 0; i < ns; i++) { if (!set[i]) continue; bool all = true; foreach (int j in nb[i]) if (!set[j]) { all = false; break; } e[i] = all || Anchor(i); }
+                return e;
+            }
+            var kept = new bool[ns]; int keptN = 0; for (int i = 0; i < ns; i++) { kept[i] = !gone[i]; if (kept[i]) keptN++; }
+            var held = Reach(kept);
+            var taken = new bool[ns];
+            void Add(List<int> plates, bool flap)
+            {
+                var pc = new Piece { Flap = flap }; foreach (int i in plates) { if (taken[i]) continue; taken[i] = true; pc.Plates.Add(i); pc.Centre += sd[i]; }
+                if (pc.Plates.Count == 0) return; pc.Centre /= pc.Plates.Count;
+                // the strip: its plates that touch the plates that stay
+                var strip = Vector3.zero; int sn = 0;
+                foreach (int i in pc.Plates) foreach (int j in nb[i]) if (kept[j] && !taken[j]) { strip += sd[i]; sn++; break; }
+                pc.Hinge = sn > 0 ? strip / sn : pc.Centre;
+                var v = pc.Centre - pc.Hinge;
+                pc.Axis = Vector3.Cross(v, down); float al = pc.Axis.magnitude;
+                pc.Axis = al > 1e-5f ? pc.Axis / al : Vector3.right;
+                pc.Angle = v.sqrMagnitude > 1e-6f ? Mathf.Min(115f, Vector3.Angle(v, down) * 0.8f) : 0f;
+                pc.Away = (pc.Centre - new Vector3(0, 0.11f, 0)).normalized;
+                o.Add(pc);
+            }
+            // 1. not held at all: torn off
+            var loose = new bool[ns]; for (int i = 0; i < ns; i++) loose[i] = kept[i] && !held[i];
+            foreach (var c in Comps(loose)) if (c.Count <= MaxPiece * keptN) Add(c, false); else foreach (int i in c) held[i] = true;
+            // 2. / 3. held by a strip: erode once, then twice
+            var main = new bool[ns]; for (int i = 0; i < ns; i++) main[i] = held[i];
+            for (int pass = 1; pass <= 2; pass++)
+            {
+                var e = main; for (int k = 0; k < pass; k++) e = Erode(e);
+                var r = Reach(e); var cut = new bool[ns]; for (int i = 0; i < ns; i++) cut[i] = e[i] && !r[i];
+                foreach (var c in Comps(cut))
+                {
+                    // the part = the cut-off core + the plates eroded away round it (closer to it than to what stays held)
+                    var part = new List<int>(c); var inC = new HashSet<int>(c);
+                    for (int i = 0; i < ns; i++)
+                    {
+                        if (!main[i] || e[i] || taken[i]) continue;
+                        float bc = 9, bm = 9; for (int j = 0; j < ns; j++) { if (!e[j]) continue; float q = (sd[j] - sd[i]).sqrMagnitude; if (inC.Contains(j)) bc = Mathf.Min(bc, q); else if (r[j]) bm = Mathf.Min(bm, q); }
+                        if (bc < bm) part.Add(i);
+                    }
+                    if (part.Count > MaxPiece * keptN) continue;   // too big to hang off the rest: it IS the rest
+                    if (pass == 1) Add(part, part.Count <= TearAbove);
+                    else if (part.Count > HeavyFlap) Add(part, true);
+                }
+                for (int i = 0; i < ns; i++) if (taken[i]) main[i] = false;
+            }
+            return o;
+        }
+
+        // which piece a point belongs to (-1 = stays): the plate seen in the same direction from the head's middle
+        public static int[] PieceOf(Damage d, List<Piece> pcs, IList<Vector3> pts)
+        {
+            var c = new Vector3(0, 0.11f, 0); var sd = d.Seeds; var own = new int[sd.Length]; for (int i = 0; i < own.Length; i++) own[i] = -1;
+            for (int k = 0; k < pcs.Count; k++) foreach (int i in pcs[k].Plates) own[i] = k;
+            var dirs = new Vector3[sd.Length]; for (int i = 0; i < sd.Length; i++) dirs[i] = (sd[i] - c).normalized;
+            var o = new int[pts.Count];
+            System.Threading.Tasks.Parallel.For(0, pts.Count, v =>
+            {
+                var p = pts[v]; var dr = (p - c).normalized; float best = -2; int b = -1;
+                for (int i = 0; i < dirs.Length; i++) { float q = Vector3.Dot(dr, dirs[i]); if (q > best) { best = q; b = i; } }
+                o[v] = b >= 0 ? own[b] : -1;
+            });
+            return o;
+        }
+
+        // a flap point swung down round its strip (the skin right at the strip moves less: it stretches)
+        public static Vector3 Swing(Piece pc, Vector3 p)
+        {
+            var v = pc.Centre - pc.Hinge; float vl = v.magnitude; if (vl < 1e-4f) return p;
+            float t = Vector3.Dot(p - pc.Hinge, v / vl), w = Smooth(-0.004f, 0.022f, t);
+            return pc.Hinge + Quaternion.AngleAxis(pc.Angle * w, pc.Axis) * (p - pc.Hinge);
+        }
+
+        // a triangle whose edge the swing stretched far past its length tore (skin stretches a little, not across the head)
+        public static bool Torn(IList<Vector3> a, IList<Vector3> b, int i, int j, int k)
+        {
+            bool E(int x, int y) { float l0 = (a[x] - a[y]).magnitude, l1 = (b[x] - b[y]).magnitude; return l1 > l0 * 2.5f + 0.006f; }
+            return E(i, j) || E(j, k) || E(k, i);
         }
 
         // ---------------- noise ----------------
@@ -170,8 +333,33 @@ namespace Atsuko.Gore
                 }
                 m.n = new List<Vector3>(Normals(m.v, m.v, m.t, m.n));
             }
-            f.Skull = InnerWall(skull.Copy()); Press(f.Skull, p => 0.0055f);
-            f.Brain = brain.Copy(); Press(f.Brain, p => 0.013f);
+            // 1.2.60 (user: the skull was smaller than the head in places): the cranium (top, back, sides; not the face bones) is also pulled
+            // OUT to sit just under the skin; points facing inwards move with the nearest outward one, so the bone keeps its thickness
+            void Grow(Part m, float gap)
+            {
+                var c = new Vector3(0, 0.13f, 0.01f); int nv = m.v.Count; var disp = new Vector3[nv]; var outer = new bool[nv];
+                for (int i = 0; i < nv; i++)
+                {
+                    var p = m.v[i]; outer[i] = Vector3.Dot(m.n[i], p - c) > 0f;
+                    float wy = Mathf.Clamp01((p.y - 0.06f) / 0.035f); if (!outer[i] || wy <= 0f) continue;
+                    float best = 9; int b = -1;
+                    for (int k = 0; k < pa.Length; k++) { float dx = pa[k].x - p.x, dy = pa[k].y - p.y, dz = pa[k].z - p.z, d = dx * dx + dy * dy + dz * dz; if (d < best) { best = d; b = k; } }
+                    if (b < 0) continue;
+                    float h = Vector3.Dot(p - pa[b], na[b]);   // < 0 = under the skin
+                    if (h < -gap) disp[i] = na[b] * Mathf.Min(0.03f, -h - gap) * wy;
+                }
+                // inward-facing points: the move of the nearest outward point
+                var ov = new List<int>(); for (int i = 0; i < nv; i++) if (outer[i]) ov.Add(i);
+                System.Threading.Tasks.Parallel.For(0, nv, i =>
+                {
+                    if (outer[i]) return; var p = m.v[i]; float best = 9; int b = -1;
+                    foreach (int k in ov) { float d = (m.v[k] - p).sqrMagnitude; if (d < best) { best = d; b = k; } }
+                    if (b >= 0 && best < 0.02f * 0.02f) disp[i] = disp[b];
+                });
+                for (int i = 0; i < nv; i++) m.v[i] += disp[i];
+            }
+            f.Skull = InnerWall(skull.Copy()); Grow(f.Skull, 0.0055f); Press(f.Skull, p => 0.0055f);
+            f.Brain = brain.Copy(); Grow(f.Brain, 0.013f); Press(f.Brain, p => 0.013f);
             f.Core = Core(P, T); Press(f.Core, p => p.y < 0.03f ? 0.011f : 0.005f);
             f.Ms = w.Elapsed.TotalMilliseconds;
             return f;
@@ -261,7 +449,18 @@ namespace Atsuko.Gore
         }
 
         // ---------------- the damage of one head so far ----------------
-        public sealed class Damage { public Vector3[] Seeds; public bool[] Gone; public Hit[] Hits; public Look L; public int GoneCount; internal Vector3[] NS; internal bool[] NG; }
+        public sealed class Damage { public Vector3[] Seeds; public bool[] Gone; public Hit[] Hits; public Look L; public int GoneCount; internal Vector3[] NS; internal bool[] NG;
+            public bool Blow; public Vector3 BC, BA, Down; public float BCut, Share; public List<Piece> Flaps, Torn; }   // 1.2.60: a blowout's gone volume (see Blowout)
+
+        // 1.2.60: > 0 = inside the volume a blowout took (beyond a curved, ragged cut across the head on the way out); the neck stays
+        static float BlowF(Damage d, Vector3 p)
+        {
+            if (!d.Blow) return -1f;
+            var q = p - d.BC; float al = Vector3.Dot(q, d.BA), perp = q.sqrMagnitude - al * al;
+            float f = al - d.BCut - 1.4f * perp + 0.024f * Fb(p * 17) + 0.011f * Fb(p * 43) + 0.004f * Fb(p * 110);   // lumpy, no flat sawn faces
+            if (p.y < 0.03f) f -= (0.03f - p.y) * 2.5f;   // fades out towards the neck (a hard stop there made stretched slivers)
+            return f;   // deepest in the middle of the exit, the rim stays longer
+        }
 
         // first point of the skin along o + d*t, < 0 = none
         public static float Ray(Fit f, Vector3 o, Vector3 d)
@@ -284,6 +483,14 @@ namespace Atsuko.Gore
             var o = new List<Hit>();
             foreach (var h0 in raw)
             {
+                if (h0.Exit <= Request * 0.5f)   // 1.2.60 blowout request: laid on the skin, then the blowout itself
+                {
+                    var rd = h0.D.sqrMagnitude > 1e-6f ? h0.D.normalized : Vector3.forward; var rp = h0.P; float rt = Ray(f, rp - rd * 0.25f, rd);
+                    if (rt > 0f && ((rp - rd * 0.25f + rd * rt) - rp).sqrMagnitude < 0.14f * 0.14f) rp = rp - rd * 0.25f + rd * rt;
+                    o.AddRange(Blowout(f, rp, rd, h0.Bone, Mathf.Clamp(h0.Blood, 0.05f, 0.92f), (int)h0.Hole, new Vector3(h0.R, h0.Depth, h0.Sag)));
+                    continue;
+                }
+                if (h0.Exit < 0f) { o.Add(h0); continue; }   // 1.2.60 blowout marker: not a place on the skin
                 var h = h0; h.D = h.D.sqrMagnitude > 1e-6f ? h.D.normalized : Vector3.forward;
                 var from = h.P - h.D * 0.25f; float t = Ray(f, from, h.D); bool on = t > 0f;
                 if (on) { var q = from + h.D * t; if ((q - h.P).sqrMagnitude > 0.14f * 0.14f) on = false; else h.P = q; }
@@ -317,11 +524,19 @@ namespace Atsuko.Gore
             return o.ToArray();
         }
 
+        public static Damage LastDamage;   // PREVIEW convenience (not thread safe): the last Break
         public static Damage Break(Vector3[] seeds, Hit[] hits, Look l)
         {
             int ns = seeds.Length; var d = new Damage { Seeds = seeds, Hits = hits, L = l, Gone = new bool[ns] }; var g = d.Gone;
             int most = 0, n = 0; foreach (var s in seeds) if (s.y > 0.005f) most++;
             most = Mathf.RoundToInt(most * l.Most);
+            foreach (var h in hits) if (h.Exit < 0f) { d.Blow = true; d.BC = h.P; d.BA = h.D.normalized; d.BCut = -h.Exit - 1f; d.Share = h.Blood; d.Down = h.Down; }
+            if (d.Blow) { int all = 0; foreach (var s in seeds) if (s.y > 0.005f) all++; most = Mathf.RoundToInt(all * Mathf.Min(0.92f, d.Share + 0.05f)); }   // a blowout: its own share, not 'most of a head'
+            if (d.Blow)
+            {   // every plate in the blown volume goes (not capped), the rest of the hits as before
+                for (int i = 0; i < ns; i++) if (seeds[i].y > 0.005f && BlowF(d, seeds[i]) > 0f) { g[i] = true; n++; }
+                most = Mathf.Max(most, n);
+            }
             var near = new List<(float d, int i)>();
             foreach (var h in hits)
             {
@@ -343,6 +558,7 @@ namespace Atsuko.Gore
                 for (int i = 0; i < ns; i++)
                 {
                     if (g[i] || seeds[i].y < 0.01f) continue;
+                    if (d.Blow && BlowF(d, seeds[i]) < -0.006f) continue;   // 1.2.60: what a blowout leaves stays (no strips eaten away ring by ring)
                     int all = 0, off = 0; bool across = false; away.Clear();
                     for (int j = 0; j < ns; j++)
                     {
@@ -357,19 +573,27 @@ namespace Atsuko.Gore
                 if (fall.Count == 0) break;
                 foreach (var i in fall) { if (n >= most) break; g[i] = true; n++; }
             }
+            // 1.2.60: what a blowout left weakly held tears off (gone here, thrown by the game side) or hangs (swung in Skin / All)
+            if (d.Blow && d.Down.sqrMagnitude > 0.25f)
+            {
+                var pcs = Pieces(d, l, d.Down.normalized); d.Flaps = new List<Piece>(); d.Torn = new List<Piece>();
+                foreach (var pc in pcs) if (pc.Flap) d.Flaps.Add(pc); else { d.Torn.Add(pc); foreach (int i in pc.Plates) if (!g[i]) { g[i] = true; n++; } }
+            }
             d.GoneCount = n;
             // only the plates near a hit can be the nearest one where it matters
             var ns2 = new List<Vector3>(); var ng = new List<bool>();
-            for (int i = 0; i < ns; i++) foreach (var h in hits) { float q = h.Bone * 1.2f + h.Hole * 2f + 0.035f + 0.05f; if ((seeds[i] - h.P).sqrMagnitude < q * q) { ns2.Add(seeds[i]); ng.Add(g[i]); break; } }
+            for (int i = 0; i < ns; i++) if (d.Blow) { ns2.Add(seeds[i]); ng.Add(g[i]); } else foreach (var h in hits) { float q = h.Bone * 1.2f + h.Hole * 2f + 0.035f + 0.05f; if ((seeds[i] - h.P).sqrMagnitude < q * q) { ns2.Add(seeds[i]); ng.Add(g[i]); break; } }
             d.NS = ns2.ToArray(); d.NG = ng.ToArray();
+            LastDamage = d;
             return d;
         }
 
         // > 0 = shot away: the broken plates and the bullet holes
-        static float Field(Damage d, Vector3 p)
+        static float Field(Damage d, Vector3 p) => Field0(d, p);   // 1.2.60: a blowout's skin and bone break along the plates too (its smooth cut made flat, sawn edges)
+        static float Field0(Damage d, Vector3 p)
         {
-            bool close = false;
-            foreach (var h in d.Hits) { float r = h.Bone * 1.2f + h.Hole * 2f + 0.035f; if ((p - h.P).sqrMagnitude < r * r) { close = true; break; } }
+            bool close = d.Blow;
+            if (!close) foreach (var h in d.Hits) { float r = h.Bone * 1.2f + h.Hole * 2f + 0.035f; if ((p - h.P).sqrMagnitude < r * r) { close = true; break; } }
             if (!close) return -1f;
             float f = -1f;
             if (d.GoneCount > 0)
@@ -408,6 +632,7 @@ namespace Atsuko.Gore
         }
         static Vector3 Crater(Damage d, Vector3 p, float k)
         {
+            var p0 = p; float most = d.L != null ? d.L.MaxDig : 0f; if (d.Blow && most <= 0f) most = 0.035f;   // 1.2.60
             foreach (var h in d.Hits)
             {
                 if (h.Crater <= 0) continue;
@@ -415,6 +640,7 @@ namespace Atsuko.Gore
                 r *= 1 + 0.22f * Fb(p * 60); float al = Vector3.Dot(q, h.D); float s = (q - h.D * al).sqrMagnitude; if (s >= r * r) continue;
                 float far = Mathf.Sqrt(r * r - s); if (al < far) p += h.D * (far - al) * (1 + 0.1f * Fb(p * 170));
             }
+            if (most > 0f) { var m = p - p0; float l = m.magnitude; if (l > most) p = p0 + m * (most / l); }
             return p;
         }
 
@@ -458,6 +684,7 @@ namespace Atsuko.Gore
                 }
                 D.Add(p + q); if (q.sqrMagnitude > 1e-12f) { mv[i] = true; any = true; }
             }
+            if (d.Flaps != null && d.Flaps.Count > 0 && Hang(d, D, T, used, mv)) any = true;   // 1.2.60
             Vector3[] nn = null;
             if (any && c.hasN)
             {
@@ -627,14 +854,43 @@ namespace Atsuko.Gore
                 int b = o.V.Count; o.V.AddRange(a[i].V); o.N.AddRange(a[i].N); o.Rest.AddRange(a[i].Rest); o.UV.AddRange(a[i].UV); o.Tan.AddRange(a[i].Tan); o.Col.AddRange(a[i].Col);
                 for (int s = 0; s < Inner.Subs; s++) foreach (int x in a[i].T[s]) o.T[s].Add(b + x);
             }
+            if (d.Flaps != null && d.Flaps.Count > 0)
+            {   // the wet layer (a[0]) was made from the hung skin already
+                var used = new bool[o.V.Count]; var sub = new List<int>[Inner.Subs - 1];
+                for (int q = 1; q < Inner.Subs; q++) { sub[q - 1] = o.T[q]; foreach (int x in o.T[q]) used[x] = true; }
+                for (int i = 0; i < a[0].V.Count && i < used.Length; i++) used[i] = false;
+                Hang(d, o.V, sub, used, null, o.N);
+                for (int q = 1; q < Inner.Subs; q++) o.T[q] = sub[q - 1];
+            }
             skin = so; inner = o;
+        }
+        // 1.2.60: the points on a flap swung down round its strip; triangles torn wide by it go
+        static bool Hang(Damage d, List<Vector3> V, List<int>[] T, bool[] used, bool[] mv, List<Vector3> N = null)
+        {
+            var own = PieceOf(d, d.Flaps, V); var before = new Vector3[V.Count]; bool any = false;
+            for (int i = 0; i < V.Count; i++)
+            {
+                before[i] = V[i]; if (!used[i] || own[i] < 0) continue;
+                var pc = d.Flaps[own[i]]; var v = pc.Centre - pc.Hinge; float vl = v.magnitude; if (vl < 1e-4f) continue;
+                var rot = Quaternion.AngleAxis(pc.Angle * Smooth(-0.004f, 0.022f, Vector3.Dot(V[i] - pc.Hinge, v / vl)), pc.Axis);
+                V[i] = pc.Hinge + rot * (V[i] - pc.Hinge); if (N != null) N[i] = rot * N[i];
+                if (mv != null) mv[i] = true; any = true;
+            }
+            if (!any) return false;
+            for (int s = 0; s < T.Length; s++)
+            {
+                var t = T[s]; var k = new List<int>(t.Count);
+                for (int i = 0; i < t.Count; i += 3) if (!Torn(before, V, t[i], t[i + 1], t[i + 2])) { k.Add(t[i]); k.Add(t[i + 1]); k.Add(t[i + 2]); }
+                T[s] = k;
+            }
+            return true;
         }
 
         public static string Prof = "";   // the last head's times, for the log
 
         static void Bones(Fit fit, Damage d, Inner o)
         {
-            var sk = CutPart(fit.Skull, p => { float f = Field(d, p); return f <= -0.5f ? -1f : f + 0.0012f * Fb(p * 260); }, 0.005f, 0.005f, out var wall);
+            var sk = CutPart(fit.Skull, p => { float f = Field(d, p); if (f <= -0.5f) return -1f; if (d.Blow) f -= 0.012f + 0.013f * Fb(p * 23) + 0.004f * Fb(p * 70); return f + 0.0012f * Fb(p * 260); }, 0.005f, 0.005f, out var wall);   // 1.2.60: a blowout's bone breaks less far than the scalp: a ragged shelf of skull past the torn skin
             for (int i = 0; i < sk.v.Count; i++) sk.v[i] += Push(d, sk.v[i]);
             sk.n = new List<Vector3>(Normals(sk.v, sk.v, sk.t, sk.n));
             for (int i = 0; i < wall.v.Count; i++) wall.v[i] += Push(d, wall.v[i]);
@@ -648,6 +904,7 @@ namespace Atsuko.Gore
         static (Part, Part) Plate(Fit fit, Damage d, int g)
         {
             var sd = d.Seeds[g];
+            if (d.Blow) { float bf = BlowF(d, sd); if (bf > 0.03f) return (null, null); }   // 1.2.60: no loose plate deep where the head is gone; near the rim cracked bone hangs on
             foreach (var h in d.Hits) { float r = h.Hole + 0.012f; if ((h.P - sd).sqrMagnitude < r * r) return (null, null); }
             var nb = new List<Vector3>(); for (int j = 0; j < d.Seeds.Length; j++) if (j != g && (d.Seeds[j] - sd).sqrMagnitude < 0.075f * 0.075f) nb.Add(d.Seeds[j]);
             var bit = Near(fit.Skull, sd, 0.036f); if (bit == null) return (null, null);
@@ -666,9 +923,10 @@ namespace Atsuko.Gore
         }
 
         // brain / flesh: split finer round the hits, pushed along, dug out
+        // 1.2.60: in a blowout the brain hangs a little past the bone rim, torn
         static void Soft(Part a, Damage d, float push, float crater, bool core, Inner o, int sub)
         {
-            var b = a.Copy(); var from = new List<(int a, int b, float t)>();
+            var b = d.Blow ? CutPart(a, p => BlowF(d, p) - (core ? 0.008f : 0.03f) + (core ? 0.008f : 0.016f) * Fb(p * 38), 0.005f, 0.004f, out _) : a.Copy(); var from = new List<(int a, int b, float t)>();
             GoreMesh.RefineCore(b.v, b.t, from, p => { float m = 9; foreach (var h in d.Hits) m = Mathf.Min(m, Vector3.Distance(p, h.P) - Mathf.Max(h.Crater * 1.2f, h.Bone * 0.9f)); return Mathf.Max(0f, m); }, 0.0065f, 3, 6000);
             b.Blend(from);
             for (int i = 0; i < b.v.Count; i++)

@@ -15,6 +15,11 @@ namespace Atsuko.Gore
     internal static partial class Head
     {
         internal static float Punch = 1f;
+        // 1.2.60: dynamic blowouts (the dynamic head + the setting); BlowShare >= 0: the share the next burst takes (set round Chunks)
+        internal static float BlowShare = -1f;
+        internal static bool Blowouts => HeadMorph.On && Plugin.HeadBlowouts.Value;
+        internal static float MaxShare => Mathf.Clamp(1f - Plugin.HeadBlowLeast.Value, 0.1f, 0.92f);
+        internal static float ShareOf(float punch) => Mathf.Clamp((0.2f + 0.45f * (punch - 1f)) * Plugin.HeadBlowAmt.Value, 0.12f, MaxShare);
         internal static Vector3 BlowCentre, BlowAxis; internal static float BlowR, BlowHoleR;   // the last blow: the skull's middle, out of the opening, the head's radius there   // the last head shot's punch (Shots.Punch): 1 = a 5.45 rifle round
         // returns false if nothing could be cut (then the caller does the old burst only); hole: the middle of the opening, n: out of it
         internal static bool Blow(Player p, GoreBody b, Transform head, Vector3 at, Vector3 dir, Vector3 outN, float power, out Vector3 hole, out Vector3 n)
@@ -31,7 +36,16 @@ namespace Atsuko.Gore
             float r = Plugin.HeadBlowSize.Value * Mathf.Lerp(0.92f, 1.1f, Mathf.InverseLerp(0.8f, 1.6f, power)) * Mathf.Clamp(0.75f + 0.25f * Punch, 0.85f, 1.25f);   // 0.8.4: bigger rounds take more
             // 1.2.49 the dynamic head: the burst is one more (big) hit on it, from inside out
             bool morph = false; int cut = 0;
-            if (HeadMorph.On)
+            // 1.2.60 (user): a dynamic blowout: the side the round came out is blown away (a share by the round), weak parts tear off / hang
+            if (Blowouts)
+            {
+                float share = BlowShare >= 0f ? BlowShare : ShareOf(Punch);
+                var req = HeadShape.BlowRequest(HeadMorph.PointIn(head, at - dir.normalized * 0.12f), HeadMorph.DirIn(head, dir), Mathf.Clamp(Punch, 1f, 2.5f), share, Random.Range(1, 1 << 23), HeadMorph.DirIn(head, Vector3.down));
+                morph = HeadMorph.Add(p, b, head, new[] { req });
+                if (morph) { n = (dir.normalized * 0.8f + up * 0.2f).normalized; r = 0.06f + 0.07f * share; }
+                if (morph) Plugin.Detail($"[Gore] head BLOWOUT on {p.Profile?.Nickname}: {share * 100f:0}% of the head, power {Punch:0.00}");
+            }
+            else if (HeadMorph.On)
             {
                 float sz = r * Random.Range(0.9f, 1.1f);
                 var big = new HeadShape.Hit { P = HeadMorph.PointIn(head, centre + n * 0.09f), D = HeadMorph.DirIn(head, -n), Bone = Mathf.Min(0.09f, sz * 0.62f), Hole = 0.018f, R = Mathf.Min(0.13f, sz), Depth = 0.004f * Plugin.HeadCave.Value, Crater = Mathf.Min(0.055f, sz * 0.36f * Plugin.HeadBrain.Value), Blood = 0.95f };

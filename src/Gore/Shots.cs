@@ -403,17 +403,26 @@ namespace Atsuko.Gore
         static void HeadDo(Player p, GoreBody b, Transform head, int flags, Vector3 at, Vector3 dir, Vector3 ep, float[] f)
         {
             float punch = f[0], strength = f[1]; made++;
-            if ((flags & FExplode) != 0 && Head.Explode(p, b, head, at, dir, punch)) return;
+            // 1.2.60 (user): with the dynamic head, the whole head explode and the side burst are one dynamic blowout (setting)
+            bool blowouts = Head.Blowouts, explode = (flags & FExplode) != 0;
+            if (explode && !blowouts && Head.Explode(p, b, head, at, dir, punch)) return;
             if ((flags & FThrough) != 0 && Head.Through(p, b, head, at, dir, punch)) return;
+            bool morphed = false;
             if (HeadMorph.On)
             {
                 var hits = new List<HeadShape.Hit>(); for (int i = 2; i + HeadShape.Floats <= f.Length; i += HeadShape.Floats) hits.Add(HeadShape.Unpack(f, i));
-                HeadMorph.Add(p, b, head, hits);
+                morphed = HeadMorph.Add(p, b, head, hits);
             }
+            if (explode && blowouts && !morphed && Head.Explode(p, b, head, at, dir, punch)) return;   // a head that cannot change: the old explode
             Head.Punch = Plugin.HeadBurstByRound.Value ? punch : 1f;
-            bool exits = (flags & FExit) != 0, kill = (flags & FKill) != 0;
-            Head.Chunks(p, b, head, at, dir, (flags & FSmall) != 0 ? 0.35f : strength * 0.7f, false, false);
-            if (exits || kill) Head.Chunks(p, b, head, exits ? ep : at, dir, strength, true, kill);
+            bool exits = (flags & FExit) != 0, kill = (flags & FKill) != 0 || explode && blowouts;
+            Head.BlowShare = explode && blowouts ? Head.MaxShare : Head.ShareOf(punch);
+            try
+            {
+                Head.Chunks(p, b, head, at, dir, (flags & FSmall) != 0 ? 0.35f : strength * 0.7f, false, false);
+                if (exits || kill) Head.Chunks(p, b, head, exits ? ep : at, dir, strength, true, kill);
+            }
+            finally { Head.BlowShare = -1f; }
         }
 
         static void ApplyInner(Pending d)
@@ -497,6 +506,13 @@ namespace Atsuko.Gore
             if (d.Neck && Plugin.HeadFull.Value && d.Energy > 1f && Punch(d.Energy, d.Strength) >= Plugin.HeadFullFrom.Value)
             {
                 var hd = d.P.PlayerBones?.Head?.Original;
+                // 1.2.60: or the biggest blowout there is (from the same seed on every machine)
+                if (hd != null && Head.Blowouts && !Head.Burst(b))
+                {
+                    var pp = d.P; var hit = at; var way = dir; float pu = Punch(d.Energy, d.Strength);
+                    GoreOps.Seeded(d.Seed, () => { Head.BlowShare = Head.MaxShare; Head.Punch = pu; try { Head.Chunks(pp, b, hd, hit, way, pu, true, true); } finally { Head.BlowShare = -1f; } });
+                    if (Head.Burst(b)) { made++; return; }
+                }
                 if (hd != null && Head.Explode(d.P, b, hd, at, dir, Punch(d.Energy, d.Strength))) { made++; return; }
             }
             if (d.Neck) { if (++neckSkipped <= 3) Plugin.Detail($"[Gore] neck hit on {d.P.Profile?.Nickname}: left to Blood Flow (no cut, no head pieces)"); return; }

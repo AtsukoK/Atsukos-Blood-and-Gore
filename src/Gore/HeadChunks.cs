@@ -153,6 +153,14 @@ namespace Atsuko.Gore
             return true;
         }
 
+        // 1.2.60: a part a blowout tore off: a big chunk (more pieces for a bigger part), thrown
+        internal static void TornPiece(Vector3 at, Vector3 v, int plates)
+        {
+            int np = Mathf.Clamp(plates / 3, 3, 9); float sz = Mathf.Clamp(0.95f + plates * 0.012f, 1f, 1.35f);
+            Gibs.Later(() => Chunk(at, v, np, sz));
+            Gibs.Spawn(Gibs.Kind.Brain, at, v * 0.8f + Random.insideUnitSphere, R(0.35f, 0.6f));
+        }
+
         // one chunk of head: a random piece of the solid head model and some of its touching neighbours, joined into one mesh, thrown
         static bool Chunk(Vector3 at, Vector3 v, int pieces, float size)
         {
