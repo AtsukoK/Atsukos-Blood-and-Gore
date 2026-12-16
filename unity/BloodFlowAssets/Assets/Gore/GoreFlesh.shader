@@ -65,6 +65,7 @@ Shader "Atsuko/Gore/Flesh"
         #pragma multi_compile_local __ GORE_FILL
         float4 _FillR, _FillA, _FillB;   // _FillShape 1: egg of radii _FillR.xyz at 0; 2: tube _FillA -> _FillB, radius _FillR.x
         float _FillShape, _FillRing;
+        float _GoreFillDebug;   // global: 1 = debug colours (green wall, yellow band, magenta = wall thrown away as past the meat)
 
         float segD(float3 p, float3 a, float3 b)
         {
@@ -100,6 +101,7 @@ Shader "Atsuko/Gore/Flesh"
         gout fillFrag(gv2f v, float face, out float outDepth)
         {
             outDepth = v.pos.z;
+            if (face < 0 && _GoreFillDebug > 0.5) return gpack(float3(0, 0.8, 0.9), 0.3, -normalize(v.wn), 1);   // debug: cyan = its inside seen
             if (face < 0) discard;   // only the outside of the closed shell: it is the meat's surface
             if (_KeepOn > 0.5)
             {
@@ -108,7 +110,9 @@ Shader "Atsuko/Gore/Flesh"
                 clip(best);
             }
             float3 lp = v.lp;
-            float3 wd = normalize(v.wp - _WorldSpaceCameraPos);
+            // the view ray from the view matrix itself (VR rigs may set their own eye matrices: _WorldSpaceCameraPos can be off)
+            float3 vp = mul(UNITY_MATRIX_V, float4(v.wp, 1)).xyz;
+            float3 wd = normalize(mul(vp, (float3x3)UNITY_MATRIX_V));
             float3 rd = normalize(mul((float3x3)unity_WorldToObject, wd));
             // walk out of the tunnels (a hit on one may lie inside the next: up to 4 steps)
             float t = 0; int last = -1; float ring = 1e9;
@@ -132,11 +136,13 @@ Shader "Atsuko/Gore/Flesh"
             {
                 // not in a tunnel: the meat under the skin hole, only in a ring round the tunnels (it would poke out of the body elsewhere);
                 // a dark wet torn band right at the tunnel's edge
+                if (ring > _FillRing && _GoreFillDebug > 0.5) return gpack(float3(0.1, 0.2, 0.9), 0.3, normalize(v.wn), 1);   // debug: blue = the shell away from wounds
                 if (ring > _FillRing) discard;
                 float3 col = muscle(q, hgt, wet);
                 float torn = saturate((1.35 - ring) / 0.35) * (0.6 + 0.4 * n3(q * 12));
                 col = lerp(col, lerp(_Muscle.rgb, _Blood.rgb, 0.75) * (0.55 + 0.8 * n3(q * 20)), torn);
                 float3 n0 = bumpFromHeight(v.wp, normalize(v.wn), hgt * _Bump * (1 + torn));
+                if (_GoreFillDebug > 0.5) return gpack(float3(0.9, 0.8, 0), 0.3, n0, 1);
                 return gpack(col * 0.6, lerp(0.75, 0.9, torn), n0, 1);
             }
             float3 X = lp + rd * t;
@@ -153,8 +159,9 @@ Shader "Atsuko/Gore/Flesh"
                 }
             }
             // past the meat (the tunnel came out of the body): nothing here, the far side shows
-            if (_FillShape < 1.5) { float3 e = X / max(_FillR.xyz, 1e-4); if (dot(e, e) > 1.0) discard; }
-            else if (segD(X, _FillA.xyz, _FillB.xyz) > _FillR.x) discard;
+            bool past = _FillShape < 1.5 ? dot(X / max(_FillR.xyz, 1e-4), X / max(_FillR.xyz, 1e-4)) > 1.0 : segD(X, _FillA.xyz, _FillB.xyz) > _FillR.x;
+            if (past && _GoreFillDebug > 0.5) return gpack(float3(1, 0, 1), 0.3, normalize(v.wn), 1);
+            if (past) discard;
             float3 xw = mul(unity_ObjectToWorld, float4(X, 1)).xyz;
             float4 cp = mul(UNITY_MATRIX_VP, float4(xw, 1));
             outDepth = cp.z / cp.w;
@@ -177,6 +184,7 @@ Shader "Atsuko/Gore/Flesh"
             float pool = saturate((fbm(qx * 2) - 0.55) * 3) * deep;
             col = lerp(col, _Blood.rgb * 0.8, pool);
             float3 n1 = bumpFromHeight(xw, nw, (hgt + n3(qx * 7) * 0.8) * _Bump * 1.6);
+            if (_GoreFillDebug > 0.5) col = float3(0.1, 0.8, 0.15) * (1 - deep * 0.7);
             return gpack(col, lerp(0.8, 0.93, max(pool, torn)), n1, 1);
         }
 

@@ -56,7 +56,13 @@ namespace Atsuko.Gore
             m.SetFloat("_FillShape", shape);
             m.SetVector("_FillR", r); m.SetVector("_FillA", a); m.SetVector("_FillB", b);
             m.SetFloat("_FillRing", 1.6f);
+            if (fillLogs++ < 6)
+            {
+                bool has = false; try { has = m.shader.keywordSpace.FindKeyword("GORE_FILL").isValid; } catch { }
+                Plugin.Log.LogInfo($"[Gore] solid insides: shape {shape}, keyword on {m.IsKeywordEnabled("GORE_FILL")}, shader has it {has}, shader {m.shader.name} supported {m.shader.isSupported}, r {r.x:0.000}/{r.y:0.000}/{r.z:0.000}, a {a}, b {b}");
+            }
         }
+        static int fillLogs;
 
         // an egg (ellipsoid) of radii x, y (up), z (forward), drawn both sides; uv.x deep (dark flesh, blood)
         // 1.0.29: a thick egg shell: the outer egg (faces out) + the inner egg (faces in). Drawn with inside faces only, it shows only where an
