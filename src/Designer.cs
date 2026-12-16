@@ -666,6 +666,109 @@ namespace Atsuko.BloodFlow
             GUILayout.EndScrollView();
         }
 
+        // ---------------- 1.2.69 QUICK SETTINGS ----------------
+        // (user: a lot of features were added; people should not scroll through pages to turn the main ones on or off) the main
+        // switches and a few sliders, each the real setting (changing it here is the same as on its own page; master values)
+        static bool quickPage; static Vector2 quickScroll;
+        static (string group, (ConfigEntryBase e, string note)[] rows)[] quickRows;
+        static (string, (ConfigEntryBase, string)[])[] QuickRows()
+        {
+            if (quickRows != null) return quickRows;
+            var G = typeof(Atsuko.Gore.Plugin);
+            (ConfigEntryBase, string) Q(ConfigEntryBase e, string note) => (e, note);
+            quickRows = new[]
+            {
+                ("Main", new[] {
+                    Q(Plugin.Enabled, "Blood & Gore as a whole"),
+                    Q(Plugin.LightMode, "less blood far away, for weaker PCs"),
+                    Q(Atsuko.Gore.Plugin.RoundPower, "how hard every round hits (each calibre: CALIBRE POWER)"),
+                    Q(Plugin.AllSize, "the size of all blood") }),
+                ("Wounds and cutting", new[] {
+                    Q(Atsuko.Gore.Plugin.Wounds, "paint only, cut only, or paint first and cut on later hits"),
+                    Q(Atsuko.Gore.Plugin.ShaderHoles, "openings drawn by the body shader instead of cut into the mesh"),
+                    Q(Plugin.WoundSize, "size of every wound"),
+                    Q(Plugin.ExitAlways, "an exit wound on every hit that goes through"),
+                    Q(Atsuko.Gore.Plugin.ExitHoles, "exit wounds also cut a hole"),
+                    Q(Plugin.FleshWounds, "deep layered wounds (skin, fat, flesh)"),
+                    Q(Plugin.WetWounds, "shiny wet wounds") }),
+                ("Blood", new[] {
+                    Q(Plugin.Spray, "blood out of the back of a hit"),
+                    Q(Plugin.SprayAmount, "how much of it"),
+                    Q(Plugin.Trickles, "blood running down bodies"),
+                    Q(Plugin.Arterial, "pumping sprays from big wounds"),
+                    Q(Plugin.Gushes, "gushes from wounds"),
+                    Q(Plugin.Pools, "pools under bodies"),
+                    Q(Plugin.Runs, "blood running down walls"),
+                    Q(Plugin.Mist, "a red mist at hits"),
+                    Q(Plugin.Squibs, "little bursts out of wounds"),
+                    Q(Plugin.ReplaceGameBlood, "Blood & Gore's blood instead of the game's"),
+                    Q(Plugin.BloodDries, "blood dries and darkens over time"),
+                    Q(Plugin.DryTime, "how long drying takes"),
+                    Q(Plugin.OldLighter, "old blood turns lighter (0 = never)"),
+                    Q(Plugin.BleedTime, "how long bodies keep bleeding") }),
+                ("Bodies and limbs", new[] {
+                    Q(Atsuko.Gore.Plugin.Dismember, "limbs come off"),
+                    Q(Atsuko.Gore.Plugin.BigCutChance, "chance a big round takes a limb"),
+                    Q(Atsuko.Gore.Plugin.KillLimbChance, "chance the killing shot takes the limb"),
+                    Q(Atsuko.Gore.Plugin.BlastLimbs, "explosions tear limbs off"),
+                    Q(Atsuko.Gore.Plugin.BlastOpens, "explosions open the chest"),
+                    Q(Atsuko.Gore.Plugin.FullInsides, "ribcage and guts can be shot apart"),
+                    Q(Atsuko.Gore.Plugin.InsidesWhole, "ribs and guts never break"),
+                    Q(Atsuko.Gore.Plugin.FromShots, "shots on dead bodies still do gore"),
+                    Q(Atsuko.Gore.Plugin.LimbPhysics, "cut off limbs fall with physics"),
+                    Q(Atsuko.Gore.Plugin.RagdollsOn, "Blood & Gore's own ragdolls"),
+                    Q(Atsuko.Gore.Plugin.WeaponsFall, "weapons drop from dead hands") }),
+                ("Head", new[] {
+                    Q(Atsuko.Gore.Plugin.HeadLookCfg, "Dynamic = the head itself breaks; Old = swapped pieces"),
+                    Q(Atsuko.Gore.Plugin.HeadKillBurst, "chance a killing head shot blows the brains out"),
+                    Q(Atsuko.Gore.Plugin.HeadBlowouts, "dynamic head: bursts blow out part of the head"),
+                    Q(Atsuko.Gore.Plugin.HeadFull, "the whole head can explode"),
+                    Q(Atsuko.Gore.Plugin.HeadFullChance, "chance of the whole head on a burst"),
+                    Q(Atsuko.Gore.Plugin.HeadTunnel, "dynamic head: chance of a clean tunnel through"),
+                    Q(Atsuko.Gore.Plugin.HelmetShootOff, "helmets can be shot off") }),
+                ("Multiplayer", new[] {
+                    Q(Atsuko.Gore.Plugin.SyncGore, "everyone in a Fika raid sees the same gore") }),
+            };
+            return quickRows;
+        }
+        static void DrawQuick(Rect r)
+        {
+            GUILayout.Label("Quick settings  —  the main switches in one place", sTitle);
+            if (showHelp) GUILayout.Label("These are the same settings as on their own pages (changing one here changes it there), always the master values for every round. Red = changed from the default; Reset puts it back. Everything else is in the lists on the left.", sHelp);
+            bool cm = calMode; calMode = false;   // master values here, whatever is being edited on the other pages
+            try
+            {
+                float w = r.width - 40f;
+                quickScroll = GUILayout.BeginScrollView(quickScroll);
+                foreach (var (group, rows) in QuickRows())
+                {
+                    GUILayout.Space(4);
+                    GUILayout.Label(group, sHead);
+                    GUILayout.BeginVertical(sBox);
+                    foreach (var (e, note) in rows)
+                    {
+                        if (e == null) continue;
+                        bool ch = Changed(e);
+                        GUILayout.BeginHorizontal();
+                        var c0 = GUI.color; if (ch) GUI.color = new Color(1f, 0.42f, 0.42f);
+                        GUILayout.BeginVertical(GUILayout.Width(w * 0.44f));
+                        GUILayout.Label(e.Definition.Key, sKey);
+                        GUI.color = c0;
+                        GUILayout.Label(note, sSmall);
+                        GUILayout.EndVertical();
+                        Value(e, w * 0.44f);
+                        if (ch) { if (GUILayout.Button("Reset", GUILayout.Width(52))) Set(e, e.DefaultValue); }
+                        else GUILayout.Space(56);
+                        GUILayout.EndHorizontal();
+                        GUILayout.Space(2);
+                    }
+                    GUILayout.EndVertical();
+                }
+                GUILayout.EndScrollView();
+            }
+            finally { calMode = cm; }
+        }
+
         // ---------------- 1.2.21 splat picture sheets ----------------
         static bool decalPage; static int decalGroup; static Vector2 decalScroll;
         static string DecalText() => Plugin.DecalPicks == null ? "" : (string)Cur(Plugin.DecalPicks) ?? "";
@@ -1011,7 +1114,11 @@ namespace Atsuko.BloodFlow
             // 1.2.67 (user: most people tune the calibre power, it must be easy to find): its own page, first thing in the list
             var pc0 = GUI.backgroundColor; GUI.backgroundColor = new Color(1f, 0.62f, 0.2f);
             bool pageWas = powerPage; int evWas = evIx; bool calWas = calMode, qWas = calQuick, dWas = decalPage, iWas = impPage, aWas = showAll, chWas = showChanged;
-            if (LBtn("CALIBRE POWER\n<size=11>how hard each round hits: all calibres on one page</size>", powerPage ? sEvOn : sEv, 48)) { powerPage = true; search = ""; }
+            if (LBtn("CALIBRE POWER\n<size=11>how hard each round hits: all calibres on one page</size>", powerPage ? sEvOn : sEv, 48)) { powerPage = true; quickPage = false; search = ""; }
+            // 1.2.69 (user): the main on / off switches in one place
+            GUI.backgroundColor = new Color(0.35f, 0.85f, 0.45f);
+            bool quickWas = quickPage;
+            if (LBtn("QUICK SETTINGS\n<size=11>the main features on / off in one list</size>", quickPage ? sEvOn : sEv, 48)) { quickPage = true; powerPage = false; search = ""; }
             GUI.backgroundColor = pc0;
             GUILayout.Space(6);
             // 1.2.18: what you are editing, as two big buttons
@@ -1076,6 +1183,7 @@ namespace Atsuko.BloodFlow
             GUILayout.EndScrollView();
             GUILayout.EndArea();
             if (pageWas && powerPage && (evIx != evWas || calMode != calWas || calQuick != qWas || decalPage != dWas || impPage != iWas || showAll != aWas || showChanged != chWas)) powerPage = false;
+            if (quickWas && quickPage && (evIx != evWas || calMode != calWas || calQuick != qWas || decalPage != dWas || impPage != iWas || showAll != aWas || showChanged != chWas)) quickPage = false;
         }
 
         static void DrawMiddle(Rect r)
@@ -1083,6 +1191,7 @@ namespace Atsuko.BloodFlow
             GUILayout.BeginArea(r);
             var ev = events[evIx];
             if (powerPage && search.Length == 0) { DrawPower(r); GUILayout.EndArea(); return; }
+            if (quickPage && search.Length == 0) { DrawQuick(r); GUILayout.EndArea(); return; }
             if (calMode) DrawCalHead();
             if (calMode && calQuick && search.Length == 0) { DrawQuickScale(); GUILayout.EndArea(); return; }
             if (decalPage && search.Length == 0) { DrawDecals(r); GUILayout.EndArea(); return; }

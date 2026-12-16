@@ -12,17 +12,18 @@ namespace Atsuko.Gore
     {
         // P where it goes in, D the way it flies, Bone how far plates break, Hole the bullet hole, R / Depth / Sag the dent, Crater how
         // deep the brain is dug out, Blood 0..1, Exit > 0: plates broken where it comes out
-        public struct Hit { public Vector3 P, D; public float Bone, Hole, R, Depth, Sag, Crater, Blood, Exit; public bool Out; public Vector3 Down; }   // Down: not packed (1.2.60 blowout marker only)
-        public const int Floats = 14;
+        public struct Hit { public Vector3 P, D; public float Bone, Hole, R, Depth, Sag, Crater, Blood, Exit; public bool Out; public Vector3 Down;
+            public float Tunnel; public Vector3 To; }   // Down: not packed (1.2.60 blowout marker only). 1.2.69: Tunnel > 0 = a clean channel through the head (entry hole radius); To (not packed) = the other end, set by Expand
+        public const int Floats = 15;
         public static void Pack(Hit h, List<float> f)
         {
             f.Add(h.P.x); f.Add(h.P.y); f.Add(h.P.z); f.Add(h.D.x); f.Add(h.D.y); f.Add(h.D.z);
-            f.Add(h.Bone); f.Add(h.Hole); f.Add(h.R); f.Add(h.Depth); f.Add(h.Sag); f.Add(h.Crater); f.Add(h.Blood); f.Add(h.Exit);
+            f.Add(h.Bone); f.Add(h.Hole); f.Add(h.R); f.Add(h.Depth); f.Add(h.Sag); f.Add(h.Crater); f.Add(h.Blood); f.Add(h.Exit); f.Add(h.Tunnel);
         }
         public static Hit Unpack(float[] f, int o) => new Hit
         {
             P = new Vector3(f[o], f[o + 1], f[o + 2]), D = new Vector3(f[o + 3], f[o + 4], f[o + 5]), Bone = f[o + 6], Hole = f[o + 7],
-            R = f[o + 8], Depth = f[o + 9], Sag = f[o + 10], Crater = f[o + 11], Blood = f[o + 12], Exit = f[o + 13]
+            R = f[o + 8], Depth = f[o + 9], Sag = f[o + 10], Crater = f[o + 11], Blood = f[o + 12], Exit = f[o + 13], Tunnel = f[o + 14]
         };
 
         public sealed class Look { public float Plate = 0.021f, SkinExtra = 0.0045f, Loose = 0.3f, Blood = 1f, Most = 0.6f, MaxDig = 0f; }   // 1.2.60: MaxDig > 0 = the most all craters together move a point (blowouts: many craters would push it out through the head)
@@ -457,7 +458,8 @@ namespace Atsuko.Gore
 
         // ---------------- the damage of one head so far ----------------
         public sealed class Damage { public Vector3[] Seeds; public bool[] Gone; public Hit[] Hits; public Look L; public int GoneCount; internal Vector3[] NS; internal bool[] NG;
-            public bool Blow; public Vector3 BC, BA, Down; public float BCut, Share; public List<Piece> Flaps, Torn; internal Vector3[] TD, KD; }   // 1.2.60: a blowout's gone volume (see Blowout)
+            public bool Blow; public Vector3 BC, BA, Down; public float BCut, Share; public List<Piece> Flaps, Torn; internal Vector3[] TD, KD;
+            public List<(Vector3 A, Vector3 B, float RA, float RB)> Tun = new List<(Vector3, Vector3, float, float)>(); }   // 1.2.69: the clean channels (entry, exit, their radii)   // 1.2.60: a blowout's gone volume (see Blowout)
 
         // 1.2.60: > 0 = inside the volume a blowout took (beyond a curved, ragged cut across the head on the way out); the neck stays
         // 1.2.62: > 0 = behind a torn off piece (seen from the head's middle): its brain / flesh goes with it, not left in the air
@@ -519,6 +521,19 @@ namespace Atsuko.Gore
                     for (int i = 0; i < f.P.Length; i++) { float d = (f.P[i] - h.P).sqrMagnitude; if (d < b) { b = d; bi = i; } }
                     if (bi < 0 || b > 0.08f * 0.08f) continue;
                     h.P = f.P[bi];
+                }
+                if (h.Tunnel > 0f && on)
+                {   // 1.2.69 (user: a clean tunnel with the new system): a small clean hole in, a bit bigger one out, a channel between (Tube)
+                    var tf = h.P + h.D * 0.4f; float tt = Ray(f, tf, -h.D);
+                    var tx = tf - h.D * tt;
+                    if (tt > 0f && (tx - h.P).sqrMagnitude > 0.06f * 0.06f && tx.y > 0.0f)
+                    {
+                        float ri = Mathf.Clamp(h.Tunnel, 0.003f, 0.016f), ro = Mathf.Min(0.024f, ri * 1.55f);
+                        o.Add(new Hit { P = h.P, D = h.D, Hole = ri, R = ri * 4f, Depth = 0.0015f, Blood = h.Blood, Tunnel = ri, To = tx });
+                        o.Add(new Hit { P = tx, D = -h.D, Hole = ro, R = ro * 4.5f, Depth = -0.0018f, Blood = 0.85f, Out = true, Tunnel = ro, To = h.P });
+                        continue;
+                    }
+                    h.Tunnel = 0f;   // grazing: an ordinary hit
                 }
                 o.Add(h);
                 if (h.Exit <= 0f || !on) continue;
@@ -609,6 +624,7 @@ namespace Atsuko.Gore
                 if (td.Count > 0) { var kd = new List<Vector3>(); for (int i = 0; i < ns; i++) if (!g[i]) kd.Add((seeds[i] - c0).normalized); d.TD = td.ToArray(); d.KD = kd.ToArray(); }
             }
             d.GoneCount = n;
+            foreach (var h in hits) if (h.Tunnel > 0f && !h.Out && h.To != Vector3.zero) { float ro = h.Tunnel * 1.55f; foreach (var x in hits) if (x.Out && x.Tunnel > 0f && (x.P - h.To).sqrMagnitude < 1e-8f) ro = x.Tunnel; d.Tun.Add((h.P, h.To, h.Tunnel, ro)); }
             // only the plates near a hit can be the nearest one where it matters
             var ns2 = new List<Vector3>(); var ng = new List<bool>();
             for (int i = 0; i < ns; i++) if (d.Blow) { ns2.Add(seeds[i]); ng.Add(g[i]); } else foreach (var h in hits) { float q = h.Bone * 1.2f + h.Hole * 2f + 0.035f + 0.05f; if ((seeds[i] - h.P).sqrMagnitude < q * q) { ns2.Add(seeds[i]); ng.Add(g[i]); break; } }
@@ -891,7 +907,74 @@ namespace Atsuko.Gore
                 Hang(d, o.V, sub, used, null, o.N);
                 for (int q = 1; q < Inner.Subs; q++) o.T[q] = sub[q - 1];
             }
+            if (d.Tun.Count > 0 && !TubeOff) Tube(fit, d, o);   // 1.2.69
             skin = so; inner = o;
+        }
+
+        // 1.2.69: > 0 = inside a clean channel (k: its radius times this, plus 'more')
+        static float TunF(Damage d, Vector3 p, float k, float more)
+        {
+            float f = -1f;
+            foreach (var u in d.Tun)
+            {
+                var ab = u.B - u.A; float l2 = ab.sqrMagnitude; if (l2 < 1e-8f) continue;
+                float t = Mathf.Clamp01(Vector3.Dot(p - u.A, ab) / l2); float r = Mathf.Lerp(u.RA, u.RB, t * t) * k + more;
+                f = Mathf.Max(f, r - Vector3.Distance(p, u.A + ab * t));
+            }
+            return f;
+        }
+        static bool Opened(Damage d, Vector3 c)
+        {
+            if (d.Blow && (BlowF(d, c) > -0.01f || TornF(d, c) > -0.01f)) return true;
+            if (d.GoneCount > 0)   // near broken plates the skin and bone are open round it
+                for (int i = 0; i < d.Seeds.Length; i++) if (d.Gone[i] && (d.Seeds[i] - c).sqrMagnitude < 0.03f * 0.03f) return true;
+            foreach (var h in d.Hits) { if (h.Tunnel > 0f || h.Exit < 0f) continue; float r = Mathf.Max(h.Crater * 1.4f, h.Bone * 0.9f); if ((c - h.P).sqrMagnitude < r * r) return true; }
+            return false;
+        }
+        // 1.2.69: the channel's wall, facing in: torn bone at both ends, brain (inside the brain) or flesh between
+        static void Tube(Fit fit, Damage d, Inner o)
+        {
+            Vector3 bmin = Vector3.one * 9, bmax = -Vector3.one * 9; foreach (var v in fit.Brain.v) { bmin = Vector3.Min(bmin, v); bmax = Vector3.Max(bmax, v); }
+            Vector3 bc = (bmin + bmax) * 0.5f, be = (bmax - bmin) * 0.5f * 0.92f;
+            bool InBrain(Vector3 p) { var q = p - bc; return be.x > 0 && (q.x * q.x / (be.x * be.x) + q.y * q.y / (be.y * be.y) + q.z * q.z / (be.z * be.z)) < 1f; }
+            const int sides = 14;
+            foreach (var u in d.Tun)
+            {
+                var ab = u.B - u.A; float len = ab.magnitude; if (len < 0.02f) continue; var ax = ab / len;
+                var s0 = Vector3.Cross(ax, Mathf.Abs(ax.y) < 0.9f ? Vector3.up : Vector3.right).normalized; var s1 = Vector3.Cross(ax, s0);
+                float from = 0.0022f, to = len - 0.0022f; int rings = Mathf.Max(4, Mathf.CeilToInt((to - from) / 0.0035f));
+                int[] subOf = new int[rings + 1]; int b0 = o.V.Count;
+                for (int k = 0; k <= rings; k++)
+                {
+                    float t = Mathf.Lerp(from, to, k / (float)rings), tn = t / len; var c = u.A + ax * t;
+                    float bone = Mathf.Min(t, len - t);
+                    subOf[k] = bone < 0.009f ? 3 : InBrain(c) ? 4 : 5;
+                    if (Opened(d, c)) subOf[k] = -1;   // other damage opened the head here: no pipe standing in the open
+                    var wob = (s0 * Fb(c * 60 + Vector3.one * 3) + s1 * Fb(c * 60 + Vector3.one * 11)) * 0.0008f;   // a channel is never ruler straight
+                    float r0 = Mathf.Lerp(u.RA, u.RB, tn * tn) * 0.9f;
+                    for (int j = 0; j <= sides; j++)
+                    {
+                        float a = j / (float)sides * Mathf.PI * 2f; var rd = s0 * Mathf.Cos(a) + s1 * Mathf.Sin(a);
+                        var pn = c + rd * r0; float r = r0 * (1 + 0.22f * Fb(pn * 160) + 0.12f * Fb(pn * 55));
+                        var p = c + wob + rd * r;
+                        float bl = subOf[k] == 3 ? 1f : 0.85f;
+                        o.Add(p, -rd, new Vector2(j / (float)sides, t * 12f), new Vector4(ax.x, ax.y, ax.z, 1), p, new Color(bl, 1, 0, 1));
+                    }
+                }
+                for (int k = 0; k < rings; k++)
+                {
+                    if (subOf[k] < 0 || subOf[k + 1] < 0) continue;
+                    var tl = o.T[Mathf.Max(subOf[k], subOf[k + 1]) == 3 ? 3 : subOf[k]];
+                    for (int j = 0; j < sides; j++)
+                    {
+                        int a = b0 + k * (sides + 1) + j, b = a + 1, c = a + sides + 1, e = c + 1;
+                        // the side seen from inside the channel is the front
+                        bool flip = Vector3.Dot(Vector3.Cross(o.V[b] - o.V[a], o.V[c] - o.V[a]), o.N[a]) < 0f;
+                        if (!flip) { tl.Add(a); tl.Add(b); tl.Add(c); tl.Add(b); tl.Add(e); tl.Add(c); }
+                        else { tl.Add(a); tl.Add(c); tl.Add(b); tl.Add(b); tl.Add(c); tl.Add(e); }
+                    }
+                }
+            }
         }
         // 1.2.60: the points on a flap swung down round its strip; triangles torn wide by it go
         static bool Hang(Damage d, List<Vector3> V, List<int>[] T, bool[] used, bool[] mv, List<Vector3> N = null)
@@ -915,6 +998,7 @@ namespace Atsuko.Gore
             return true;
         }
 
+        public static bool TubeOff;   // PREVIEW: the channel without its lining
         public static string Prof = "";   // the last head's times, for the log
 
         static void Bones(Fit fit, Damage d, Inner o)
@@ -959,6 +1043,7 @@ namespace Atsuko.Gore
         static void Soft(Part a, Damage d, float push, float crater, bool core, Inner o, int sub)
         {
             var b = d.Blow ? CutPart(a, p => Mathf.Max(BlowF(d, p) - (core ? 0.008f : 0.03f), TornF(d, p)) + (core ? 0.008f : 0.016f) * Fb(p * 38), 0.005f, 0.004f, out _) : a.Copy(); var from = new List<(int a, int b, float t)>();
+            if (d.Tun.Count > 0) b = CutPart(b, p => TunF(d, p, 1.12f, 0.0015f), 0.0035f, 0f, out _);   // 1.2.69: the channel's room (the Tube lines it)
             GoreMesh.RefineCore(b.v, b.t, from, p => { float m = 9; foreach (var h in d.Hits) m = Mathf.Min(m, Vector3.Distance(p, h.P) - Mathf.Max(h.Crater * 1.2f, h.Bone * 0.9f)); return Mathf.Max(0f, m); }, 0.0065f, 3, 6000);
             b.Blend(from);
             for (int i = 0; i < b.v.Count; i++)

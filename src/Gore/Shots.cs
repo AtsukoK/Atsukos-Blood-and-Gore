@@ -357,7 +357,7 @@ namespace Atsuko.Gore
         }
 
         // ---------------- 1.2.49: a round (or a shell of buckshot) on a dead man's head ----------------
-        const int FExplode = 1, FThrough = 2, FKill = 4, FExit = 8, FSmall = 16;
+        const int FExplode = 1, FThrough = 2, FKill = 4, FExit = 8, FSmall = 16, FTunnel = 32;
 
         // the machine that fired: the rolls and the damage; the same result goes to everyone
         static void HeadShot(Pending d, GoreBody b, Transform head, Vector3 at, Vector3 dir, bool exits, Vector3 ep)
@@ -390,24 +390,29 @@ namespace Atsuko.Gore
             bool bigFull = Plugin.HeadFull.Value && !small && !tight && burst > 0f && d.Energy > 1f && punch >= Plugin.HeadFullFrom.Value;
             bool chanceFull = Plugin.HeadFull.Value && kill && UnityEngine.Random.value < Mathf.Clamp01(tight ? Plugin.PelletExplode.Value * burst : Plugin.HeadFullChance.Value * burst * punch * punch * punch);
             // 1.0.76 (user): or a clean hole through the head (rifle-class killing shots; the whole head went first)
-            bool through = !bigFull && !chanceFull && Plugin.HeadThrough.Value && d.WasAlive && !small && !tight && !b.Through && HeadMorph.Of(b) == null && punch >= 0.8f
+            // 1.2.69 (user: a clean tunnel with the new system): the dynamic head gets a channel through instead of the old swapped head
+            bool tunnel = HeadMorph.On && !bigFull && !chanceFull && !small && !tight && punch >= 0.8f
+                && UnityEngine.Random.value < Plugin.HeadTunnel.Value * Atsuko.BloodFlow.CalMods.X("headhole");
+            if (tunnel) kill = false;   // through and out: no burst of brains on top
+            bool through = !tunnel && !HeadMorph.On && !bigFull && !chanceFull && Plugin.HeadThrough.Value && d.WasAlive && !small && !tight && !b.Through && HeadMorph.Of(b) == null && punch >= 0.8f
                 && UnityEngine.Random.value < Plugin.HeadThroughChance.Value * Atsuko.BloodFlow.CalMods.X("headhole");
-            int flags = (bigFull || chanceFull ? FExplode : 0) | (through ? FThrough : 0) | (kill ? FKill : 0) | (exits ? FExit : 0) | (small ? FSmall : 0);
+            int flags = (bigFull || chanceFull ? FExplode : 0) | (through ? FThrough : 0) | (kill ? FKill : 0) | (exits ? FExit : 0) | (small ? FSmall : 0) | (tunnel ? FTunnel : 0);
 
             // what it does to the head itself
             var f = new List<float> { punch, d.Strength };
             float dmg = Plugin.HeadDmg.Value * Atsuko.BloodFlow.CalMods.X("headdmg"), least = Plugin.HeadWeakest.Value;
-            void One(Vector3 lp, Vector3 ld, float x, bool exit)
+            void One(Vector3 lp, Vector3 ld, float x, bool exit, bool tun = false)
             {
                 var h = HeadShape.Round(HeadMorph.PointIn(head, lp), HeadMorph.DirIn(head, ld), x, dmg * UnityEngine.Random.Range(0.8f, 1.25f));
                 float ex = Plugin.HeadExitAmt.Value; if (exit && ex > 0f) h.Exit = Mathf.Min(0.08f, Mathf.Max(0.012f, h.Bone * 1.15f) * ex);
-                h.Hole *= Plugin.HeadHoleSize.Value; h.Depth *= Plugin.HeadCave.Value; h.Sag *= Plugin.HeadCave.Value; h.Crater = Mathf.Min(0.06f, h.Crater * Plugin.HeadBrain.Value);
+                h.Hole *= Plugin.HeadHoleSize.Value;
+                if (tun) h.Tunnel = Mathf.Clamp(h.Hole, 0.004f, 0.014f);   // 1.2.69: Expand makes the channel (an ordinary hit if it only grazes) h.Depth *= Plugin.HeadCave.Value; h.Sag *= Plugin.HeadCave.Value; h.Crater = Mathf.Min(0.06f, h.Crater * Plugin.HeadBrain.Value);
                 HeadShape.Pack(h, f);
             }
             if (small) for (int i = 0; i < n && i < Mathf.Min(Plugin.PelletHoles.Value, 14); i++) One(head.TransformPoint(d.Pel[i].At), head.TransformDirection(d.Pel[i].Dir), raw * Power, false);
-            else { float x = Mathf.Max(least, raw) * Power; One(at, dir, x, !tight && (x >= 0.85f || UnityEngine.Random.value < 0.35f)); }
+            else { float x = Mathf.Max(least, raw) * Power; One(at, dir, x, tunnel || !tight && (x >= 0.85f || UnityEngine.Random.value < 0.35f), tunnel); }
 
-            if (headLogs++ < 40) Plugin.Detail($"[Gore] head shot on {d.P.Profile?.Nickname}{(d.WasAlive ? " (killing)" : "")}: {Atsuko.BloodFlow.CalMods.CurrentCal}, {d.Energy:0} J{(d.Round > 1 ? $", {n} of {d.Round} pellets within {wide * 100f:0} cm at {d.Dist:0} m: {(tight ? "TIGHT GROUP" : small ? "small holes" : "added together")}" : "")}, power {punch:0.00}, burst chance {chance * 100f:0}% -> {((flags & FExplode) != 0 ? "WHOLE HEAD" : through ? "clean hole through" : kill ? "BURST" : "no burst")}");
+            if (headLogs++ < 40) Plugin.Detail($"[Gore] head shot on {d.P.Profile?.Nickname}{(d.WasAlive ? " (killing)" : "")}: {Atsuko.BloodFlow.CalMods.CurrentCal}, {d.Energy:0} J{(d.Round > 1 ? $", {n} of {d.Round} pellets within {wide * 100f:0} cm at {d.Dist:0} m: {(tight ? "TIGHT GROUP" : small ? "small holes" : "added together")}" : "")}, power {punch:0.00}, burst chance {chance * 100f:0}% -> {((flags & FExplode) != 0 ? "WHOLE HEAD" : tunnel ? "clean tunnel (dynamic)" : through ? "clean hole through" : kill ? "BURST" : "no burst")}");
             Vector3 la = head.InverseTransformPoint(at), lb = head.InverseTransformDirection(dir), lc = head.InverseTransformPoint(ep); var fa = f.ToArray(); int seed = UnityEngine.Random.Range(1, int.MaxValue);
             if (d.Auth == 1) GoreOps.SendHead(d.P, seed, flags, n, la, lb, lc, fa);
             GoreOps.Seeded(seed, () => HeadDo(d.P, b, head, flags, at, dir, ep, fa));
@@ -443,8 +448,16 @@ namespace Atsuko.Gore
             Head.BlowShare = explode && blowouts ? Head.MaxShare : Head.ShareOf(punch);
             try
             {
-                Head.Chunks(p, b, head, at, dir, (flags & FSmall) != 0 ? 0.35f : strength * 0.7f, false, false);
-                if (exits || kill) Head.Chunks(p, b, head, exits ? ep : at, dir, strength, true, kill);
+                if ((flags & FTunnel) != 0)
+                {   // 1.2.69: clean through: a little out of the hole in, a spray out of the back, nothing that adds up to a head pop
+                    Head.Chunks(p, b, head, at, dir, 0.3f, false, false);
+                    Blood.Burst(ep, dir, 0.7f, 1.1f, ((Component)p).transform, true);
+                }
+                else
+                {
+                    Head.Chunks(p, b, head, at, dir, (flags & FSmall) != 0 ? 0.35f : strength * 0.7f, false, false);
+                    if (exits || kill) Head.Chunks(p, b, head, exits ? ep : at, dir, strength, true, kill);
+                }
             }
             finally { Head.BlowShare = -1f; }
             // 1.2.62 (user: helmets stayed on after medium hits): a strong enough hit on a dynamic head knocks the gear off without a burst

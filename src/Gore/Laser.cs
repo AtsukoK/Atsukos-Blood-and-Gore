@@ -56,6 +56,12 @@ namespace Atsuko.Gore
                     if (Plugin.LaserDoes.Value == LaserShot.Cut) Cutter.Sever(p, h.collider.transform, h.point, dir);
                     else if (Plugin.LaserDoes.Value == LaserShot.Open) OpenTest(p, h, dir);
                     else if (Plugin.LaserDoes.Value == LaserShot.BlowHead) Head.Chunks(p, Cutter.Get(p), p.PlayerBones?.Head?.Original ?? h.collider.transform, h.point, dir, 1.3f, true, true);
+                    else if (Plugin.LaserDoes.Value == LaserShot.HeadThrough && HeadMorph.On && p.PlayerBones?.Head?.Original != null)
+                    {   // 1.2.69: the dynamic head's clean tunnel (a 5.45-class round)
+                        var hd = p.PlayerBones.Head.Original; var th = HeadShape.Round(HeadMorph.PointIn(hd, h.point), HeadMorph.DirIn(hd, dir), 1f, Plugin.HeadDmg.Value);
+                        th.Hole *= Plugin.HeadHoleSize.Value; th.Tunnel = Mathf.Clamp(th.Hole, 0.004f, 0.014f); th.Depth = 0f; th.Crater = 0f;
+                        HeadMorph.Add(p, Cutter.Get(p), hd, new System.Collections.Generic.List<HeadShape.Hit> { th });
+                    }
                     else if (Plugin.LaserDoes.Value == LaserShot.HeadThrough) Head.Through(p, Cutter.Get(p), p.PlayerBones?.Head?.Original ?? h.collider.transform, h.point, dir, 1.2f);
                     else Cutter.Hole(p, h.point, h.normal, h.collider.transform, Plugin.HoleSize.Value);
                 }
