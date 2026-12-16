@@ -351,7 +351,9 @@ namespace Atsuko.BloodFlow
                 var by = new Dictionary<string, Round>();
                 foreach (var kv in Singleton<ItemFactory>.Instance.ItemTemplates)
                 {
-                    if (!(kv.Value is AmmoTemplate a) || string.IsNullOrEmpty(a.Caliber) || a.HasGrenaderComponent || a.Damage <= 0f) continue;
+                    if (!(kv.Value is AmmoTemplate a) || string.IsNullOrEmpty(a.Caliber) || a.Damage <= 0f) continue;
+                    // 1.2.79 (user: .338 missing): the game flags .338 Lapua, .50 BMG and 12.7x108 as "grenader" too; only real grenades stay out
+                    if (a.ammoType == "grenade" || (a.HasGrenaderComponent && a.ExplosionStrength > 0f)) continue;
                     string ck = CalMods.KeyOf(a);   // 1.2.49: slugs apart from buckshot
                     if (!by.TryGetValue(ck, out var r)) by[ck] = r = new Round { Cal = ck, Name = Pretty(ck) };
                     r.Loads.Add(a);
