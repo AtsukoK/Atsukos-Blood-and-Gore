@@ -45,7 +45,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<bool> KillDirOnly;   // 1.1.23
         internal static ConfigEntry<KeyboardShortcut> HitDesignerKey;   // 1.1.25
         internal static ConfigEntry<KeyboardShortcut> RangeWeaponKey, RangeCleanKey, RangeDummyKey, RangeKillKey;   // 1.2.0 test range
-        internal static ConfigEntry<bool> RangeMenuButton, RangeWeaponOnArrive, RangeStripDummy, RangeWorldMarks, RangePictureBody, RangeClickFire;
+        internal static ConfigEntry<bool> RangeMenuButton, RangeWeaponOnArrive, RangeStripDummy, RangeWorldMarks, RangePictureBody, RangeClickFire, RangeEvenLight;
         internal static ConfigEntry<float> RangeAutoClean;
         internal static ConfigEntry<bool> RangeAutoCleanOn;
         internal static ConfigEntry<bool> RangeLinesDummy;   // 1.2.1
@@ -286,6 +286,8 @@ FlightPathsCfg = Config.Bind(Layout.S(W, "Flight paths (made in the flight path 
             ShiftKeys();
 RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"), "Test range left dummy dies from hits", false, "1.2.7: on = the left (plain) dummy takes the real damage of every hit and dies like a scav would (head shot, enough body hits). Off = it does not die unless 'next hit kills' or a killing blow test. A dead one is replaced on clean up. Live.".Replace("'", ""));
             RangeRightMortal = Config.Bind(Layout.S(W, "Test range right dummy dies from hits"), "Test range right dummy dies from hits", false, "1.2.7: the same for the right (lines) dummy. Live.");
+            RangeEvenLight = Config.Bind(Layout.S(W, "Test range: light every corner"), "Test range: light every corner", false, "1.2.78 (user: some sides of the test range are darker, the body is not always lit in the corners): a second set of lights in every corner and along the walls, plus low lights round the dummies from both sides and behind, so the whole range and the body are evenly lit. Off = the usual 5 lights. Live.");
+            RangeEvenLight.SettingChanged += (_, __) => { try { TestRoom.EvenLight(); } catch { } };
             RangePictureBody = Config.Bind(Layout.S(W, "Test range picture shows your whole body"), "Test range picture shows your whole body", true, "1.2.10: the hit designer's picture draws you as the full third-person model (head, body, gear) instead of the first-person arms and legs. Your own view is unchanged. Live.");
             PictureBody.Hook();
             RangeClickFire = Config.Bind(Layout.S(W, "Test range left click fires a test"), "Test range left click fires a test", true, "1.2.30: in the test range with no weapon in hand, a left click does the hit designer's Fire test (cleans up first), so the window need not be opened. Live.");

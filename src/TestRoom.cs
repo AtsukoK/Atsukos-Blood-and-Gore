@@ -192,6 +192,16 @@ namespace Atsuko.BloodFlow
             Light("light low", new Vector3(1.8f, 0.8f, 1.2f), 0.8f);
             Light("light shooter", new Vector3(0f, 3.3f, -4.6f), 1.4f);
             Light("light far", new Vector3(0f, 3.3f, 7.5f), 1.0f);
+            // 1.2.78: "Test range: light every corner": the corners, the middle of each side wall, and low round the dummies (on / off live)
+            evenRoot = new GameObject("even lights"); evenRoot.transform.SetParent(root.transform, false);
+            foreach (var x in new[] { -3.0f, 3.0f })
+            {
+                foreach (var z in new[] { -6.9f, -2.5f, 1.5f, 5.5f, 9.0f }) Light("even wall", new Vector3(x, 3.2f, z), 0.9f, evenRoot.transform, 7f);
+                foreach (var z in new[] { 1.6f, 4.4f }) Light("even body", new Vector3(x * 0.8f, 1.0f, z), 0.7f, evenRoot.transform, 5f);
+            }
+            Light("even body behind", new Vector3(0f, 1.2f, 5.8f), 0.7f, evenRoot.transform, 5f);
+            Light("even front", new Vector3(0f, 1.4f, -1.0f), 0.6f, evenRoot.transform, 6f);
+            EvenLight();
             // 1.2.15: THE floor fix: EFT uses the multi-box-prune broadphase with world bounds per level (LevelPhysicsSettings); the
             // room 1500 m under the hideout was outside them, and moving bodies outside the bounds get no contacts at all (raycasts,
             // the player's walk and decals still worked). The bounds are grown to take the room in, and put back when it goes.
@@ -362,13 +372,16 @@ namespace Atsuko.BloodFlow
             if (!first && Range.Active) { ClearBlood(); Range.Tell(xs.Count == 0 ? "No hallway walls" : (hall > 0.05f ? $"Hallway {hall:0.0} m wide" : "") + (div && n > 1 ? (hall > 0.05f ? ", " : "") + "wall between the dummies" : "")); }
         }
 
-        static void Light(string name, Vector3 at, float intensity)
+        static GameObject evenRoot;
+        internal static void EvenLight() { if (evenRoot != null) evenRoot.SetActive(Plugin.RangeEvenLight.Value); }
+
+        static void Light(string name, Vector3 at, float intensity, Transform parent = null, float range = 12f)
         {
             var go = new GameObject(name);
-            go.transform.SetParent(root.transform, false);
+            go.transform.SetParent(parent != null ? parent : root.transform, false);
             go.transform.localPosition = at;
             var l = go.AddComponent<Light>();
-            l.type = LightType.Point; l.range = 12f; l.intensity = intensity; l.color = new Color(1f, 0.97f, 0.92f);
+            l.type = LightType.Point; l.range = range; l.intensity = intensity; l.color = new Color(1f, 0.97f, 0.92f);
             l.shadows = LightShadows.None;
         }
 

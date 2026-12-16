@@ -1463,6 +1463,7 @@ namespace Atsuko.BloodFlow
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
             freshDummy = GUILayout.Toggle(freshDummy, "Fresh dummy for every test");
+            { bool el = GUILayout.Toggle(Plugin.RangeEvenLight.Value, "Light every corner"); if (el != Plugin.RangeEvenLight.Value) Set(Plugin.RangeEvenLight, el); }   // 1.2.78
             GUILayout.EndHorizontal();
             // 1.2.56: a corpse as another mod lays one down (no Player, frozen), wounded through GoreApi.WoundCorpseRandom
             GUILayout.BeginHorizontal();
