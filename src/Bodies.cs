@@ -24,6 +24,28 @@ namespace Atsuko.BloodFlow
         public Vector3 Pos => Two ? Vector3.Lerp(Bone.TransformPoint(LP), Bone2.TransformPoint(LP2), W) : Bone.TransformPoint(LP);
         public Vector3 Nrm => (Two ? Vector3.Lerp(Bone.TransformDirection(LN), Bone2.TransformDirection(LN2), W) : Bone.TransformDirection(LN)).normalized;
         public Vector3 DownW => Two ? Vector3.Lerp(Bone.TransformDirection(LDown), Bone2.TransformDirection(LDown2), W) : Bone.TransformDirection(LDown);
+        // 1.2.70 (user: after a body falls the wound's streak kept the old way down and ran up against gravity): while it bleeds the
+        // streak turns toward the way down as the body lies now (90 degrees a second); once it stops bleeding the dried streak stays
+        public float SteerAt;
+        public bool NeedsSteer(float now, out Vector3 cur, out Vector3 g)
+        {
+            cur = g = Vector3.zero;
+            if (Bone == null || now > BleedUntil) return false;
+            var n = Nrm; g = Vector3.ProjectOnPlane(Vector3.down, n);
+            if (g.sqrMagnitude < 0.2f * 0.2f) return false;   // a face looking straight up or down: no clear way down, keep it
+            g.Normalize(); cur = Vector3.ProjectOnPlane(DownW, n);
+            if (cur.sqrMagnitude < 1e-6f) cur = g; else cur.Normalize();
+            return Vector3.Angle(cur, g) > 3f;
+        }
+        public bool Steer(float now)
+        {
+            float dt = Mathf.Clamp(now - SteerAt, 0f, 0.5f); SteerAt = now;
+            if (!NeedsSteer(now, out var cur, out var g)) return false;
+            var nd = Vector3.RotateTowards(cur, g, 90f * Mathf.Deg2Rad * Mathf.Max(dt, 0.02f), 0f);
+            LDown = Bone.InverseTransformDirection(nd);
+            if (Bone2 != null) LDown2 = Bone2.InverseTransformDirection(nd);
+            return true;
+        }
     }
 
     // 1.1.4: a hit too far away for blood, written down only (bone space); becomes a real wound when you come near
@@ -482,6 +504,7 @@ namespace Atsuko.BloodFlow
             // against where it was last seen still (a slow slide adds up), not the last frame
             if ((p - b.IdleP).sqrMagnitude > 0.01f * 0.01f) { b.IdleP = p; b.Idle = false; return false; }
             for (int i = 0; i < b.W.Count; i++) if (b.W[i].T != null) { b.Idle = false; return false; }
+            for (int i = 0; i < b.W.Count; i++) if (b.W[i].Slot >= 0 && b.W[i].NeedsSteer(now, out _, out _)) { b.Idle = false; return false; }   // 1.2.70
             b.Idle = true;
             return true;
         }
@@ -495,8 +518,9 @@ namespace Atsuko.BloodFlow
                 if (w.Bone == null) { FreeWound(w); continue; }
                 if (far && now < w.NextMove) continue;
                 w.NextMove = now + 0.25f;
+                bool steered = w.Steer(now);   // 1.2.70
                 Vector3 p = w.Bone.TransformPoint(w.LP);
-                if ((p - w.LastP).sqrMagnitude < 0.0005f * 0.0005f && w.Written == w.BleedUntil
+                if (!steered && (p - w.LastP).sqrMagnitude < 0.0005f * 0.0005f && w.Written == w.BleedUntil
                     && Vector3.Dot(w.Bone.TransformDirection(w.LN), w.LastN) > 0.9998f) continue;
                 PutWound(w, now);
             }
