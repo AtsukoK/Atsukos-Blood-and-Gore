@@ -233,7 +233,7 @@ namespace Atsuko.Gore
         internal static int HolesOf(Renderer r) => r != null && states.TryGetValue(r, out var st) ? st.Holes.Count : 0;
 
         // instead of a mesh cut: a capsule from just outside the surface (at + n * outside) to a little under it
-        internal static bool TryHole(SkinnedMeshRenderer s, Vector3 at, Vector3 n, float r, float outside)
+        internal static bool TryHole(SkinnedMeshRenderer s, Vector3 at, Vector3 n, float r, float outside, bool opening = false)
         {
             if (!HolesOn || s == null) return false;
             // 1.1.13: swapped right now if it is not yet (or the game gave it a material of its own again)
@@ -256,19 +256,19 @@ namespace Atsuko.Gore
                 // full: the nearest hole grows a little instead
                 int k = 0; float kd = float.MaxValue;
                 for (int i = 0; i < list.Count; i++) { if (list[i].Bone == null) continue; float d = (list[i].PB - at).sqrMagnitude; if (d < kd) { kd = d; k = i; } }
-                var h = list[k]; h.R = Mathf.Min(h.R * 1.15f, 0.12f); list[k] = h;
+                var h = list[k]; h.R = Mathf.Min(h.R * 1.15f, Cap(opening)); list[k] = h;
                 return true;
             }
             // 1.1.15 (user: shots on the same place stack holes over each other): a shot inside an opening already there makes no new hole,
             // that one grows just enough to cover what this bullet tore (one hole, one outline)
-            if (Absorb(list, at, n, r)) return true;
+            if (Absorb(list, at, n, r, opening)) return true;
             // 1.1.12: a random oval turn and length, and its own edge pattern
             Vector3 side = Vector3.Cross(n, Random.onUnitSphere);
             if (side.sqrMagnitude < 1e-4f) side = Vector3.Cross(n, Vector3.up);
             float R = r, stretch = Random.Range(1f, 1.8f);
             // 1.1.15 (user: a hit between two holes should join them into one outline): a hit near holes already there stretches its
             // oval toward them (and grows if it must) until it reaches well into each; the shader clips the union, so the outlines merge
-            Vector3 shift = Merge(list, at, n, r, ref R, ref stretch, ref side);
+            Vector3 shift = Merge(list, at, n, r, ref R, ref stretch, ref side, opening);
             a += shift; b += shift;
             var nh = Hole.At(bone, bone2, w2, a, b, side.normalized);
             nh.R = R; nh.Stretch = stretch; nh.Seed = Random.Range(0f, 100f);
@@ -284,7 +284,11 @@ namespace Atsuko.Gore
             return R / Mathf.Sqrt(c * c / s + sn * sn * s);
         }
 
-        static bool Absorb(List<Hole> list, Vector3 at, Vector3 n, float r)
+        // 1.2.66 (user: the coat covered a band round a big chest opening): plain bullet holes stay at most 12 cm across the middle; the
+        // opening of a chest / belly wound (its skin cut widens to 20 cm as it is carved) may reach 22 cm, and grows in one step
+        static float Cap(bool opening) => opening ? 0.22f : 0.12f;
+
+        static bool Absorb(List<Hole> list, Vector3 at, Vector3 n, float r, bool opening = false)
         {
             // 1.1.17: its own switch (1.1.16 turned it off together with the joining)
             if (Plugin.GrowShaderHoles != null && !Plugin.GrowShaderHoles.Value) return false;
@@ -308,14 +312,14 @@ namespace Atsuko.Gore
             var hk = list[k];
             // cover the new bullet's own tear (its far side from the middle), with room for the torn edge noise
             float need = (kDist + r * 0.9f) / 0.85f;
-            if (kReach < need) hk.R = Mathf.Min(hk.R * Mathf.Min(need / kReach, 1.4f), 0.12f);
+            if (kReach < need) hk.R = Mathf.Min(hk.R * Mathf.Min(need / kReach, opening ? 9f : 1.4f), Cap(opening));
             list[k] = hk;
             AbsorbedHoles++;
             return true;
         }
 
         static readonly List<(Vector3 dir, float need)> mergeNb = new List<(Vector3, float)>();
-        static Vector3 Merge(List<Hole> list, Vector3 at, Vector3 n, float r, ref float R, ref float stretch, ref Vector3 side)
+        static Vector3 Merge(List<Hole> list, Vector3 at, Vector3 n, float r, ref float R, ref float stretch, ref Vector3 side, bool opening = false)
         {
             if (Plugin.MergeShaderHoles != null && !Plugin.MergeShaderHoles.Value) return Vector3.zero;
             mergeNb.Clear();
@@ -354,7 +358,7 @@ namespace Atsuko.Gore
                 float reach = Reach(Rn, s, u, v, nb.dir);
                 if (reach < need) Rn *= need / reach;
             }
-            R = Mathf.Min(Rn, 0.12f);
+            R = Mathf.Min(Rn, Mathf.Max(Cap(opening), r));   // 1.2.66: never smaller than its own cut (a big opening was cut back to 12 cm)
             stretch = s;
             MergedHoles++;
             Plugin.Detail($"[Gore] shader hole joined to {mergeNb.Count} near hole(s): radius {r:0.000} -> {R:0.000}, stretch {stretch:0.0}{(oneSide ? ", moved toward them" : "")}");
