@@ -732,6 +732,7 @@ namespace Atsuko.BloodFlow
                     Q(Atsuko.Gore.Plugin.BlastOpens, "explosions open the chest"),
                     Q(Atsuko.Gore.Plugin.FullInsides, "ribcage and guts can be shot apart"),
                     Q(Atsuko.Gore.Plugin.InsidesWhole, "ribs and guts never break"),
+                    Q(Atsuko.Gore.Plugin.SolidInsides, "EXPERIMENTAL: solid meat in chest / limb wounds (new bodies)"),
                     Q(Atsuko.Gore.Plugin.FromShots, "shots on dead bodies still do gore"),
                     Q(Atsuko.Gore.Plugin.LimbPhysics, "cut off limbs fall with physics"),
                     Q(Atsuko.Gore.Plugin.RagdollsOn, "Blood & Gore's own ragdolls"),

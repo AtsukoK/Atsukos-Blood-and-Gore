@@ -47,6 +47,17 @@ namespace Atsuko.Gore
             }
         }
 
+        // 1.2.77 Solid insides (experimental): the meat material draws its closed mesh as solid meat minus the tunnels (GoreFlesh
+        // GORE_FILL). shape 1: an egg of radii r at the object's middle; 2: a tube a -> b of radius r.x (object space)
+        internal static void Fill(Material m, float shape, Vector3 r, Vector3 a, Vector3 b)
+        {
+            m.EnableKeyword("GORE_FILL");
+            m.SetFloat("_InnerOnly", 0f);
+            m.SetFloat("_FillShape", shape);
+            m.SetVector("_FillR", r); m.SetVector("_FillA", a); m.SetVector("_FillB", b);
+            m.SetFloat("_FillRing", 1.6f);
+        }
+
         // an egg (ellipsoid) of radii x, y (up), z (forward), drawn both sides; uv.x deep (dark flesh, blood)
         // 1.0.29: a thick egg shell: the outer egg (faces out) + the inner egg (faces in). Drawn with inside faces only, it shows only where an
         // opening cuts it, and there it looks solid: the hole's walls are the inner egg seen from inside the shell (meat round the ribcage)

@@ -136,11 +136,27 @@ namespace Atsuko.Gore
             }
             Vector3 lax = T.InverseTransformDirection(ax).normalized, le1 = T.InverseTransformDirection(e1).normalized, le2 = T.InverseTransformDirection(e2).normalized;
             var outer = Tube(co, ros, lax, le1, le2, false);
-            var inner = Tube(ci, rin, lax, le1, le2, true);
-            var mesh = Join(outer, inner, "Gore limb muscle");
-            mus.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var mr = mus.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = MeatMat();
+            // 1.2.77 Solid insides (experimental): only the outer tube, drawn as solid meat minus the gash tunnels (the bone shows where
+            // a gash reaches it); its limit for the shader: the bone line out past the tube's ends, as thick as its thickest point
+            bool solid = Plugin.SolidInsides.Value;
+            Mesh mesh;
+            if (solid)
+            {
+                mesh = outer; mesh.name = "Gore limb muscle (solid)";
+                float rmax = 0f; foreach (var x in ros) rmax = Mathf.Max(rmax, x);
+                var fm = MeatMat();
+                Clip.Fill(fm, 2f, new Vector3(rmax * 1.05f, 0f, 0f), T.InverseTransformPoint(P0 - ax * rmax), T.InverseTransformPoint(P1 + ax * rmax));
+                mus.AddComponent<MeshFilter>().sharedMesh = mesh;
+                mus.AddComponent<MeshRenderer>().sharedMaterial = fm;
+            }
+            else
+            {
+                var inner = Tube(ci, rin, lax, le1, le2, true);
+                mesh = Join(outer, inner, "Gore limb muscle");
+                mus.AddComponent<MeshFilter>().sharedMesh = mesh;
+                mus.AddComponent<MeshRenderer>().sharedMaterial = MeatMat();
+            }
+            var mr = mus.GetComponent<MeshRenderer>();
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             ins.Muscle = mus; ins.MuscleR = mr;
 

@@ -16,6 +16,7 @@ namespace Atsuko.Gore
             public readonly List<Pit> Pits = new List<Pit>();
             public readonly List<Renderer> Cuttable = new List<Renderer>();   // ribs, organs, lining: they take the pits' clip
             public Renderer Lining, Muscle;
+            public bool Solid;   // 1.2.77: the muscle is the solid egg (Solid insides, experimental)
             public int Start, Gone; public float LastBlastOut = -9f;   // 1.0.37b: rib / organ pieces placed, and shot out
         }
 
@@ -117,7 +118,8 @@ namespace Atsuko.Gore
             // 1.0.29 (user: meat round the ribcage): a thick muscle shell from just under the skin (the lining's size, a little
             // smaller) in to the ribs (95 % of the ribcage's half width / depth, so the ribs sit half buried in it). Inside faces only:
             // seen only through an opening, where its walls look solid
-            if (Plugin.RibMeat.Value)
+            bool solid = Plugin.SolidInsides.Value;   // 1.2.77 experimental
+            if (Plugin.RibMeat.Value || solid)
             {
                 var mus = new GameObject("Gore torso muscle");
                 mus.transform.SetParent(spine2, false);
@@ -125,13 +127,16 @@ namespace Atsuko.Gore
                 mus.transform.localScale = Vector3.one / Mathf.Max(1e-4f, spine2.lossyScale.x);
                 Vector3 outer = new Vector3(ex - 0.003f, 0.25f * s, ez - 0.003f);
                 Vector3 innr = new Vector3(Mathf.Min(ribHalfW * 0.95f, outer.x - 0.012f), 0.22f * s, Mathf.Min(ribHalfD * 0.95f, outer.z - 0.012f));
-                mus.AddComponent<MeshFilter>().sharedMesh = Clip.Shell(outer, innr);
+                // solid: one closed egg; the shader treats all of it as meat minus the wound tunnels (GoreFlesh GORE_FILL)
+                mus.AddComponent<MeshFilter>().sharedMesh = solid ? Clip.Egg(outer.x, outer.y, outer.z) : Clip.Shell(outer, innr);
                 var musR = mus.AddComponent<MeshRenderer>();
                 var mm = Cutter.FleshMat(0, 0.05f);
                 // the shader darkens inside faces to 0.55 (the old dark lining look): brighter colours so the meat reads as fresh muscle
                 mm.SetColor("_Muscle", new Color(0.62f, 0.085f, 0.065f, 1f));
                 mm.SetColor("_MuscleDark", new Color(0.30f, 0.025f, 0.02f, 1f));
-                mm.SetFloat("_InnerOnly", 1f);
+                if (solid) Clip.Fill(mm, 1f, outer, Vector3.zero, Vector3.zero);
+                else mm.SetFloat("_InnerOnly", 1f);
+                o.Solid = solid;
                 musR.sharedMaterial = mm;
                 musR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 o.Cuttable.Add(musR);
@@ -526,7 +531,8 @@ namespace Atsuko.Gore
 
         static readonly List<(Vector3 a, Vector3 b, float r)> tunnels = new List<(Vector3, Vector3, float)>();
         static readonly List<(Vector3 a, Vector3 b, float r)> none = new List<(Vector3, Vector3, float)>();
-        static readonly List<Renderer> inner = new List<Renderer>(), lin1 = new List<Renderer>();
+        static readonly List<Renderer> inner = new List<Renderer>(), lin1 = new List<Renderer>(), one1 = new List<Renderer>(1);
+        static readonly List<(Vector3 a, Vector3 b, float r)> fillTun = new List<(Vector3, Vector3, float)>();
 
         // every rib piece, organ piece and the lining near a pit gets the pits in its own space
         static void ApplyCuts(Open o)
@@ -543,9 +549,25 @@ namespace Atsuko.Gore
             {
                 // 1.0.17/1.0.19: the wound grows and tunnels as usual, but only through the lining (so the ribs and organs show); the ribs and organs are never clipped
                 inner.Clear(); lin1.Clear();
-                foreach (var r in o.Cuttable) { if (r == null) continue; if (r == o.Lining || r == o.Muscle) lin1.Add(r); else inner.Add(r); }
+                foreach (var r in o.Cuttable) { if (r == null) continue; if (r == o.Lining || (r == o.Muscle && !o.Solid)) lin1.Add(r); else if (r != o.Muscle) inner.Add(r); }
                 Clip.Apply(inner, none);
                 Clip.Apply(lin1, tunnels);
+                if (o.Solid && o.Muscle != null)
+                {
+                    // 1.2.77: the solid meat: each wound is a pit at least 4 cm + its radius deep from the first hit (else a fresh opening
+                    // would show only a shallow dimple of meat), never past 60 % of the body there
+                    fillTun.Clear();
+                    foreach (var t in o.Pits)
+                    {
+                        if (t.Bone == null) continue;
+                        Vector3 inw = InW(t).normalized, c0 = t.CentreW;
+                        float lim = t.Thick > 0.02f ? t.Thick * 0.6f : 0.12f;
+                        fillTun.Add((c0, c0 + inw * Mathf.Max(t.Depth, Mathf.Min(0.04f + t.R, lim)), t.R));
+                        foreach (var l in t.Lobes) { Vector3 lc = t.Bone.TransformPoint(l.Centre); fillTun.Add((lc, lc + inw * Mathf.Max(l.Depth, Mathf.Min(0.03f + l.R, lim)), l.R)); }
+                    }
+                    one1.Clear(); one1.Add(o.Muscle);
+                    Clip.Apply(one1, fillTun);
+                }
             }
             else Clip.Apply(o.Cuttable, tunnels);
             // the lining is drawn round each opening (the pit plus a margin) and nowhere else
