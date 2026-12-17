@@ -147,7 +147,8 @@ namespace Atsuko.Gore
                 var fm = MeatMat();
                 Clip.Fill(fm, 2f, new Vector3(rmax * 1.05f, 0f, 0f), T.InverseTransformPoint(P0 - ax * rmax), T.InverseTransformPoint(P1 + ax * rmax));
                 mus.AddComponent<MeshFilter>().sharedMesh = mesh;
-                mus.AddComponent<MeshRenderer>().sharedMaterial = fm;
+                var fmr = mus.AddComponent<MeshRenderer>(); fmr.sharedMaterial = fm;
+                Clip.ApplyFill(fmr, new List<(Vector3, Vector3, float)>());   // 1.2.91: shows under the skin's holes before any gash
             }
             else
             {
@@ -203,6 +204,7 @@ namespace Atsuko.Gore
             if (IsArm(hitBone))
             {
                 if (gate != 2 || full) return true;
+                try { Ensure(p, b, hitBone); } catch { }   // 1.2.91: the arm's meat, seen through its small holes
                 float ra = Mathf.Min(Plugin.ShotHole.Value * strength, 0.012f);
                 Cutter.PlainHole(p, b, at, n, hitBone, ra, true);
                 if (exits) Cutter.PlainHole(p, b, ep, en, hitBone, Mathf.Min(ra * 1.4f, 0.015f), true);
@@ -339,8 +341,8 @@ namespace Atsuko.Gore
                 tun.Add((c - la * g.R * g.Long, c + la * g.R * g.Long, g.R * 0.65f));
                 tun.Add((c - inw * 0.01f, c + inw * g.Depth, g.R * 0.75f));
             }
-            one.Clear(); one.Add(ins.MuscleR);
-            Clip.Apply(one, tun);
+            if (Plugin.SolidInsides.Value) Clip.ApplyFill(ins.MuscleR, tun);   // 1.2.91: + the skin's shader holes
+            else { one.Clear(); one.Add(ins.MuscleR); Clip.Apply(one, tun); }
             // 1.0.36 (user: a slight outline of the meat through the limb's skin, and big black rings round the legs seen from the feet:
             // the tube's open ends / where it pokes out at a narrow ankle or bent knee): the muscle is drawn only in balls round the
             // gashes (as the torso lining), nowhere else; the bone only once there is a gash

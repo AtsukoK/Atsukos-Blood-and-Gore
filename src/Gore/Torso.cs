@@ -567,8 +567,7 @@ namespace Atsuko.Gore
                         fillTun.Add((c0, c0 + inw * Mathf.Max(t.Depth, Mathf.Min(0.04f + t.R, lim)), t.R));
                         foreach (var l in t.Lobes) { Vector3 lc = t.Bone.TransformPoint(l.Centre); fillTun.Add((lc, lc + inw * Mathf.Max(l.Depth, Mathf.Min(0.03f + l.R, lim)), l.R)); }
                     }
-                    one1.Clear(); one1.Add(o.Muscle);
-                    Clip.Apply(one1, fillTun);
+                    Clip.ApplyFill(o.Muscle, fillTun);   // 1.2.91: + the skin's shader holes
                 }
             }
             else Clip.Apply(o.Cuttable, tunnels);

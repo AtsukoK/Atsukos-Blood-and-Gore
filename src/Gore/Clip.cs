@@ -47,6 +47,37 @@ namespace Atsuko.Gore
             }
         }
 
+        // 1.2.91: the solid meat renderers and their own wound tunnels; the body's skin holes (BodyCopy) are added to them each time
+        static readonly Dictionary<Renderer, (Transform root, List<(Vector3 a, Vector3 b, float r)> own)> fills = new Dictionary<Renderer, (Transform, List<(Vector3, Vector3, float)>)>();
+        static readonly List<(Vector3 a, Vector3 b, float r)> fillAll = new List<(Vector3, Vector3, float)>();
+        static readonly List<Renderer> fillOne = new List<Renderer>();
+        internal static void ApplyFill(Renderer rr, List<(Vector3 a, Vector3 b, float r)> own)
+        {
+            if (rr == null) return;
+            var pl = rr.GetComponentInParent<EFT.Player>();
+            Transform root = pl != null ? ((Component)pl).transform : null;
+            fills[rr] = (root, new List<(Vector3, Vector3, float)>(own));
+            Push(rr, root, own);
+        }
+        static void Push(Renderer rr, Transform root, List<(Vector3 a, Vector3 b, float r)> own)
+        {
+            fillAll.Clear(); fillAll.AddRange(own);
+            BodyCopy.HoleTunnels(root, fillAll);
+            fillOne.Clear(); fillOne.Add(rr);
+            Apply(fillOne, fillAll);
+        }
+        internal static void RefreshFills(Transform root)
+        {
+            if (root == null || fills.Count == 0) return;
+            List<Renderer> dead = null;
+            foreach (var kv in fills)
+            {
+                if (kv.Key == null) { (dead ??= new List<Renderer>()).Add(kv.Key); continue; }
+                if (kv.Value.root == root) Push(kv.Key, root, kv.Value.own);
+            }
+            if (dead != null) foreach (var d in dead) fills.Remove(d);
+        }
+
         // 1.2.77 Solid insides (experimental): the meat material draws its closed mesh as solid meat minus the tunnels (GoreFlesh
         // GORE_FILL). shape 1: an egg of radii r at the object's middle; 2: a tube a -> b of radius r.x (object space)
         internal static void Fill(Material m, float shape, Vector3 r, Vector3 a, Vector3 b)

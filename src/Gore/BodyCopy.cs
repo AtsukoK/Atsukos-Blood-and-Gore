@@ -283,11 +283,12 @@ namespace Atsuko.Gore
                 int k = 0; float kd = float.MaxValue;
                 for (int i = 0; i < list.Count; i++) { if (list[i].Bone == null) continue; float d = (list[i].PB - at).sqrMagnitude; if (d < kd) { kd = d; k = i; } }
                 var h = list[k]; h.R = Mathf.Min(h.R * 1.15f, Cap(opening)); list[k] = h;
+                Touched(s);
                 return true;
             }
             // 1.1.15 (user: shots on the same place stack holes over each other): a shot inside an opening already there makes no new hole,
             // that one grows just enough to cover what this bullet tore (one hole, one outline)
-            if (Absorb(list, at, n, r, opening)) return true;
+            if (Absorb(list, at, n, r, opening)) { Touched(s); return true; }
             // 1.1.12: a random oval turn and length, and its own edge pattern
             Vector3 side = Vector3.Cross(n, Random.onUnitSphere);
             if (side.sqrMagnitude < 1e-4f) side = Vector3.Cross(n, Vector3.up);
@@ -300,7 +301,24 @@ namespace Atsuko.Gore
             nh.R = R; nh.Stretch = stretch; nh.Seed = Random.Range(0f, 100f);
             list.Add(nh);
             HoleCount++;
+            Touched(s);
             return true;
+        }
+
+        // 1.2.91 (user clip: the solid meat showed only with debug colours on): the meat is drawn only round its own wound tunnels; the
+        // skin's shader holes were not among them, so a hole showed the meat thrown away (hollow). The body's holes are tunnels too now.
+        static void Touched(Renderer s)
+        {
+            try { var pl = s != null ? s.GetComponentInParent<EFT.Player>() : null; if (pl != null) Clip.RefreshFills(((Component)pl).transform); } catch { }
+        }
+        internal static void HoleTunnels(Transform root, List<(Vector3 a, Vector3 b, float r)> into)
+        {
+            if (root == null) return;
+            foreach (var kv in states)
+            {
+                if (kv.Key == null || kv.Value.Mode == 2 || !kv.Key.transform.IsChildOf(root)) continue;
+                foreach (var h in kv.Value.Holes) if (h.Bone != null) into.Add((h.PA, h.PB, h.R * 0.8f));
+            }
         }
 
         // how far the oval (R, stretch along u, as the shader draws it) reaches in direction dir (in the plane across n)
