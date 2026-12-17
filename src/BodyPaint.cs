@@ -71,7 +71,7 @@ namespace Atsuko.BloodFlow
             targets.Clear();
             foreach (var m in interPool) if (m != null) UnityEngine.Object.Destroy(m);
             foreach (var m in mergePool) if (m != null) UnityEngine.Object.Destroy(m);
-            interPool.Clear(); mergePool.Clear(); decalShader.Clear();
+            interPool.Clear(); mergePool.Clear(); decalShader.Clear(); inst.Clear();
             buf?.Release(); buf = null;
             P = null; inter = null; merge = null; layers = null; pool = null;
         }
@@ -108,9 +108,34 @@ namespace Atsuko.BloodFlow
             return ok;
         }
 
+        // 1.2.84 (user's PC: 35 GB used after a long session): the game's painter keeps every body part's blood layer (a render
+        // texture) until the raid ends, even after the body is gone. Every 5 s the layers of body parts that no longer exist are
+        // freed, with the material instance this mod gave them.
+        static readonly Dictionary<Renderer, Material> inst = new Dictionary<Renderer, Material>();
+        static readonly List<Renderer> deadTmp = new List<Renderer>();
+        static float nextSweep;
+        internal static int LayersFreed;
+        static void Sweep()
+        {
+            if (Time.time < nextSweep) return;
+            nextSweep = Time.time + 5f;
+            deadTmp.Clear();
+            foreach (var kv in layers) if (kv.Key == null) deadTmp.Add(kv.Key);
+            foreach (var r in deadTmp)
+            {
+                if (layers.TryGetValue(r, out var rt) && rt != null) { try { P.DestroyDecalTexture(rt); } catch { } }
+                layers.Remove(r);
+                LayersFreed++;
+            }
+            deadTmp.Clear();
+            foreach (var kv in inst) if (kv.Key == null) deadTmp.Add(kv.Key);
+            foreach (var r in deadTmp) { if (inst[r] != null) UnityEngine.Object.Destroy(inst[r]); inst.Remove(r); }
+        }
+
         internal static void Pump()
         {
             if (!Ready) return;
+            try { Sweep(); } catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] body layer sweep: " + e.Message); nextSweep = Time.time + 60f; }
             int n = Plugin.StampsPerFrame.Value;
             double budget = Plugin.PaintFrameMs.Value;
             paintWatch.Restart();
@@ -153,6 +178,7 @@ namespace Atsuko.BloodFlow
                 layer = pool.Withdraw();
                 if (layer == null) return false;
                 var mat = r.material;   // (the game does the same: the renderer gets its own material instance with the layer)
+                inst[r] = mat;   // 1.2.84: freed when the body part is gone (Sweep)
                 mat.SetTexture(_DecalsTex, layer);
                 mat.SetFloat(_DecalPower, 1f);
                 layers[r] = layer;
@@ -186,6 +212,6 @@ namespace Atsuko.BloodFlow
             return true;
         }
 
-        internal static string Summary() => Ready ? $"body paints {Painted} ({Draws} draws, {Dropped} skipped, {Deferred} frames left for later), waiting {high.Count + low.Count}" : "bodies off";
+        internal static string Summary() => Ready ? $"body paints {Painted} ({Draws} draws, {Dropped} skipped, {Deferred} frames left for later), waiting {high.Count + low.Count}, body blood layers {layers?.Count ?? 0} (freed {LayersFreed} of gone body parts)" : "bodies off";
     }
 }

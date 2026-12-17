@@ -481,6 +481,7 @@ namespace Atsuko.Gore
                 lin.transform.localScale = Vector3.one / Mathf.Max(1e-4f, rs);
                 lin.AddComponent<MeshFilter>().sharedMesh = Clip.Egg(bb.extents.x * 1.1f * rs, bb.extents.y * 1.1f * rs, bb.extents.z * 1.1f * rs);
                 var linR = lin.AddComponent<MeshRenderer>(); linR.sharedMaterial = Cutter.FleshMat(0, 0.05f);
+                OwnedMesh.OwnRenderer(lin);   // 1.2.84
                 o.Lining.Add(linR);
                 b.Made.Add(root.gameObject);
             }

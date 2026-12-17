@@ -111,7 +111,7 @@ namespace Atsuko.Gore
             {
                 nextKeepLog = Time.time + 30f;
                 int vis = 0, sw = 0, en = 0; foreach (var r in keepTmp) { if (r.isVisible) vis++; if (IsSwapped(r)) sw++; if (r.enabled && r.gameObject.activeInHierarchy) en++; }
-                Plugin.Log.LogInfo($"[Gore] shader holes check: {keepTmp.Count} renderers with holes, {sw} still on our shader, {en} enabled, {vis} visible; swapped back {ReSwapped} in all; own materials {OwnMade}, property blocks found replaced {MpbLost}");
+                Plugin.Log.LogInfo($"[Gore] shader holes check: {keepTmp.Count} renderers with holes, {sw} still on our shader, {en} enabled, {vis} visible; swapped back {ReSwapped} in all; own materials {OwnMade} (freed {OwnFreed}), insides freed with their objects {OwnedMesh.Freed}, property blocks found replaced {MpbLost}");
             }
             foreach (var r in keepTmp)
             {
@@ -587,8 +587,34 @@ namespace Atsuko.Gore
             }
             if (!any) { st.Own = null; return; }
             r.sharedMaterials = own;
+            FreeOwn(st, own);   // 1.2.84: the set it had before (copied into the new one) goes
+            // 1.2.84: and the per-renderer instance Unity made of it when something painted blood on it (renderer.material,
+            // "... (Instance)"): copied into the new own set above, used by nothing else
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i];
+                if (m == null || ReferenceEquals(m, own[i]) || ours.Contains(m) || !m.name.EndsWith(" (Instance)") || m.shader != Plugin.BodyShader) continue;
+                UnityEngine.Object.Destroy(m); OwnFreed++;
+            }
             st.Own = own;
             OwnMade++;
+        }
+
+        // 1.2.84 (user's PC: 10,267 own materials made in one session, none ever freed): a renderer's old own materials are
+        // destroyed when it gets a new set, and all of them when the renderer is gone
+        internal static int OwnFreed;
+        static void FreeOwn(State st, Material[] keep)
+        {
+            if (st?.Own == null) return;
+            foreach (var m in st.Own)
+            {
+                if (m == null || !ours.Contains(m)) continue;
+                if (keep != null && System.Array.IndexOf(keep, m) >= 0) continue;
+                ours.Remove(m);
+                UnityEngine.Object.Destroy(m);
+                OwnFreed++;
+            }
+            if (keep == null) st.Own = null;
         }
 
         internal static void Late()
@@ -656,7 +682,7 @@ namespace Atsuko.Gore
                         m.SetFloat(_CutCount, nc); m.SetFloat(_SegCount, ns); m.SetFloat(_CutMode, st.Mode);
                     }
             }
-            if (gone != null) foreach (var r in gone) { states.Remove(r); original.Remove(r); }
+            if (gone != null) foreach (var r in gone) { if (states.TryGetValue(r, out var gst)) FreeOwn(gst, null); states.Remove(r); original.Remove(r); }
             if (bodySegs.Count > 64)
             {
                 var dead = new List<Transform>();

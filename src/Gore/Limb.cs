@@ -157,6 +157,7 @@ namespace Atsuko.Gore
                 mus.AddComponent<MeshRenderer>().sharedMaterial = MeatMat();
             }
             var mr = mus.GetComponent<MeshRenderer>();
+            OwnedMesh.OwnRenderer(mus);   // 1.2.84
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             ins.Muscle = mus; ins.MuscleR = mr;
 
@@ -177,6 +178,7 @@ namespace Atsuko.Gore
             var bR = bone.AddComponent<MeshRenderer>();
             bR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             Gibs.Paint(bone, Gibs.Kind.Bone);
+            OwnedMesh.OwnRenderer(bone);   // 1.2.84 (its mesh; the bone material is shared)
             ins.BoneGo = bone;
             ins.A = cut.InverseTransformPoint(P0); ins.B = cut.InverseTransformPoint(P1);
             b.Limbs[cut] = ins;

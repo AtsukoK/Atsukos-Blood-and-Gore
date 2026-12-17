@@ -145,6 +145,7 @@ namespace Atsuko.Gore
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterial = Gibs.HeadBloodyMat();
+            OwnedMesh.OwnRenderer(go);   // 1.2.84 (the mesh copy)
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             go.transform.position = at; go.transform.rotation = Random.rotation;
             go.transform.localScale = Vector3.Scale(t.localScale, Vector3.one * Plugin.SkullScale.Value * R(0.6f, 0.85f));
@@ -198,6 +199,7 @@ namespace Atsuko.Gore
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterial = Gibs.HeadMat(true);
+            OwnedMesh.OwnRenderer(go);   // 1.2.84
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             go.transform.position = at; go.transform.rotation = Random.rotation;
             go.transform.localScale = Vector3.one * Plugin.SkullScale.Value * size;

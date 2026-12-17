@@ -86,6 +86,7 @@ namespace Atsuko.Gore
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = Gibs.HeadReady ? Gibs.HeadMat(true) : Cutter.FleshMat(0, rOut);
+            OwnedMesh.OwnRenderer(go);   // 1.2.84
             b.Made.Add(go);
         }
     }

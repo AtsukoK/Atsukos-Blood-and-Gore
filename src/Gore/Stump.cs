@@ -191,6 +191,7 @@ namespace Atsuko.Gore
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = m;
             go.AddComponent<MeshRenderer>().sharedMaterial = Cutter.FleshMat(1, rm);
+            OwnedMesh.OwnRenderer(go);   // 1.2.84
             if (model) { try { BoneIn(go.transform, Bc, z, rb, hb, boneLen, seed); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] stump bone: " + e.Message); } }
             Plugin.Detail($"[Gore] {name}: torn edge found in {found}/{S} sectors ({edge.Count} points), radius {rm:0.000}, bone {rb:0.000} out {boneLen:0.000}");
             return go;

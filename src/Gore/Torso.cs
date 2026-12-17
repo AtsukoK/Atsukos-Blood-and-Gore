@@ -114,6 +114,7 @@ namespace Atsuko.Gore
             var linR = lin.AddComponent<MeshRenderer>(); linR.sharedMaterial = Cutter.FleshMat(0, 0.08f);
             o.Cuttable.Add(linR);
             o.Lining = linR;
+            OwnedMesh.OwnRenderer(lin);   // 1.2.84
             b.Made.Add(lin);
             // 1.0.29 (user: meat round the ribcage): a thick muscle shell from just under the skin (the lining's size, a little
             // smaller) in to the ribs (95 % of the ribcage's half width / depth, so the ribs sit half buried in it). Inside faces only:
@@ -138,6 +139,7 @@ namespace Atsuko.Gore
                 else mm.SetFloat("_InnerOnly", 1f);
                 o.Solid = solid;
                 musR.sharedMaterial = mm;
+                OwnedMesh.OwnRenderer(mus);   // 1.2.84
                 musR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 o.Cuttable.Add(musR);
                 o.Muscle = musR;

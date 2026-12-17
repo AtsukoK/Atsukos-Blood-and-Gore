@@ -258,7 +258,7 @@ namespace Atsuko.Gore
                 r.quality = s.quality;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 r.receiveShadows = true;
-                if (insideMat == null) { insideMat = FleshMat(2, 0.05f); }
+                if (insideMat == null) { insideMat = FleshMat(2, 0.05f); OwnedMesh.FleshMade.Remove(insideMat); }   // 1.2.84: shared, never freed with one object
                 int n = Mathf.Max(1, s.sharedMesh.subMeshCount);
                 var mats = new Material[n];
                 for (int i = 0; i < n; i++) mats[i] = insideMat;
@@ -390,6 +390,7 @@ namespace Atsuko.Gore
         {
             var m = new Material(Plugin.Flesh);
             m.SetFloat("_Kind", kind); m.SetFloat("_Scale", scale); m.SetFloat("_Seed", UnityEngine.Random.Range(1f, 90f));
+            OwnedMesh.FleshMade.Add(m);   // 1.2.84: freed with the object it goes on (OwnedMesh.OwnRenderer)
             return m;
         }
 
@@ -662,6 +663,7 @@ namespace Atsuko.Gore
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             OwnedMesh.Own(go, mesh);   // 1.0.79: freed with the hole
             var bowlR = go.AddComponent<MeshRenderer>(); bowlR.sharedMaterial = FleshMat(0, r);
+            OwnedMesh.OwnRenderer(go);   // 1.2.84: its flesh material too
             hw.Show(bowlR);   // 1.0.93: hidden until this hole's background skin cuts are written (at most 1.5 s)
             b.Made.Add(go);
             b.Holes.Add((bone, bone.InverseTransformPoint(at), r));

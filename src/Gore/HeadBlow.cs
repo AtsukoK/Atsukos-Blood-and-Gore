@@ -385,6 +385,7 @@ namespace Atsuko.Gore
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
+            OwnedMesh.OwnRenderer(go);   // 1.2.84
             b.Made.Add(go);
         }
 
@@ -470,6 +471,7 @@ namespace Atsuko.Gore
                 go.AddComponent<MeshFilter>().sharedMesh = fm;
                 var mr = go.AddComponent<MeshRenderer>();
                 mr.sharedMaterials = new[] { mats.Length > 0 ? mats[Mathf.Min(seedT.sub, mats.Length - 1)] : FleshMat(0, 0.03f), FleshMat(0, 0.03f) };
+                OwnedMesh.OwnRenderer(go);   // 1.2.84
                 if (!mpb.isEmpty) mr.SetPropertyBlock(mpb, 0);
                 Vector3 com = Vector3.zero; for (int i = 0; i < nf; i++) com += lv[i]; com /= Mathf.Max(1, nf);
                 var sw = go.AddComponent<FlapSwing>();
