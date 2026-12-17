@@ -20,7 +20,9 @@ namespace Atsuko.Gore
             {
                 if (Time.time < next) return;
                 next = Time.time + 2f;
-                if (J == null || Body == null || !Body.gameObject.activeInHierarchy) Destroy(gameObject);
+                // 1.2.87: only when the joint or the body is gone. A body only switched off for a while kept its joint but lost
+                // the anchor, so the joint held to the world point instead: the torso was back at the legs when it showed again
+                if (J == null || Body == null) Destroy(gameObject);
             }
         }
 
@@ -55,23 +57,15 @@ namespace Atsuko.Gore
             return false;
         }
 
-        internal static bool SplitHalf(Player p, Transform s1, Transform s2, Vector3 away, float push)
+        // the ragdoll joints across the waist (one side in 'upper', the other not) handed to loose anchors; joints already on an
+        // anchor are left as they are. Returns how many were handed over now.
+        static int FreeWaist(Player p, HashSet<Transform> upper, Transform body)
         {
-            var b = Get(p);
-            var root = UpperRoot(p, s1);
-            if (root == null) { Plugin.Detail("[Gore] cut in half: no ragdoll part above the pelvis"); return false; }
-            var pelvis = root.parent;   // what the stump hangs on (moves with the pelvis part)
-            Plugin.Detail($"[Gore] cut in half: split above {pelvis.name} at {root.name}");
-            s1 = root;
-            var upper = new HashSet<Transform>(root.GetComponentsInChildren<Transform>(true));
-            var body = ((Component)p).transform;
-
-            EspLink.Take(p);   // 1.0.59: its muscles would pull the halves back together
-            // 1. the joints across the waist go to loose anchors
             int freed = 0;
             foreach (var j in ((Component)p).GetComponentsInChildren<Joint>(true))
             {
                 if (j == null || j.connectedBody == null) continue;
+                if (j.connectedBody.GetComponent<JointAnchor>() != null) continue;
                 bool a = upper.Contains(j.transform), c = upper.Contains(j.connectedBody.transform);
                 if (a == c) continue;
                 var go = new GameObject("Gore joint anchor");
@@ -85,7 +79,57 @@ namespace Atsuko.Gore
                 j.connectedBody = rb;
                 freed++;
             }
+            return freed;
+        }
+
+        internal static int Refreed;   // 1.2.87: waist joints that came back with a rebuilt ragdoll and were freed again
+
+        // 1.2.87 (tester: torsos of halved bodies teleported back to the legs, or stretched while still joined): after the game or
+        // Euphoria Style Physics rebuilt a ragdoll (CorpseRagdoll.Start), every halved body on it gets its waist joints freed
+        // again, before the next physics step.
+        internal static void RagdollRebuilt(object ragdoll)
+        {
+            if (ragdoll == null) return;
+            foreach (var kv in bodies)
+            {
+                var b = kv.Value; var p = kv.Key;
+                if (b == null || !b.Halved || b.HalfRoot == null || p == null) continue;
+                try
+                {
+                    var cp = ((Component)p).GetComponentInChildren<EFT.Interactive.Corpse>(true) ?? ((Component)p).GetComponentInParent<EFT.Interactive.Corpse>();
+                    if (cp == null || !ReferenceEquals(cp.Ragdoll, ragdoll)) continue;
+                    cp.Ragdoll._keepRigidbody = true;
+                    var upper = new HashSet<Transform>(b.HalfRoot.GetComponentsInChildren<Transform>(true));
+                    int n = FreeWaist(p, upper, ((Component)p).transform);
+                    if (n > 0)
+                    {
+                        Refreed += n;
+                        Plugin.Log.LogInfo($"[Gore] cut in half: the ragdoll of {p.Profile?.Nickname} was rebuilt with {n} waist joint(s) again, freed (no snap back to the legs; {Refreed} so far)");
+                    }
+                }
+                catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] cut in half, rebuilt ragdoll: " + e.Message); }
+            }
+        }
+
+        internal static bool SplitHalf(Player p, Transform s1, Transform s2, Vector3 away, float push)
+        {
+            var b = Get(p);
+            var root = UpperRoot(p, s1);
+            if (root == null) { Plugin.Detail("[Gore] cut in half: no ragdoll part above the pelvis"); return false; }
+            var pelvis = root.parent;   // what the stump hangs on (moves with the pelvis part)
+            Plugin.Detail($"[Gore] cut in half: split above {pelvis.name} at {root.name}");
+            s1 = root;
+            var upper = new HashSet<Transform>(root.GetComponentsInChildren<Transform>(true));
+            var body = ((Component)p).transform;
+
+            EspLink.Take(p);   // 1.0.59: its muscles would pull the halves back together
+            // 1. the joints across the waist go to loose anchors
+            int freed = FreeWaist(p, upper, body);
             if (freed == 0) { Plugin.Detail("[Gore] cut in half: no ragdoll joint across the waist"); return false; }
+            b.HalfRoot = root;
+            // 1.2.87: the game strips a still body's rigidbodies and rebuilds the ragdoll later (and so does Euphoria Style Physics
+            // near you): a rebuilt ragdoll has a fresh waist joint that pulled the torso back to the legs. Kept, and freed again on a rebuild
+            try { var cp = ((Component)p).GetComponentInChildren<EFT.Interactive.Corpse>(true) ?? ((Component)p).GetComponentInParent<EFT.Interactive.Corpse>(); if (cp != null && cp.Ragdoll != null) cp.Ragdoll._keepRigidbody = true; } catch { }
 
             // 2. the skins split at the waist
             float seed = Random.Range(1f, 90f);

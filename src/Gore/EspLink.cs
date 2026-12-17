@@ -44,6 +44,14 @@ namespace Atsuko.Gore
             }
         }
 
+        // 1.2.87: ESP says no while it has not taken the corpse in yet (it does a moment after the ragdoll is made); the answer was
+        // never read, so such a body stayed ESP's: it rebuilt it and put the parts "back on their bones" (torso back at the legs).
+        // Now asked again every 0.25 s for 6 s; a body it still will not give is logged.
+        sealed class Ask { public Corpse C; public string Who; public float Until, Next; }
+        static readonly System.Collections.Generic.List<Ask> asks = new System.Collections.Generic.List<Ask>();
+
+        static bool TryLease(Corpse c) => (bool)acquire.Invoke(null, new object[] { c, Owner });
+
         // stop its motion on this body for good (cut in half). True when it let go or never had it.
         internal static bool Take(Player p)
         {
@@ -52,11 +60,33 @@ namespace Atsuko.Gore
             {
                 var c = ((Component)p).GetComponentInChildren<Corpse>(true) ?? ((Component)p).GetComponentInParent<Corpse>();
                 if (c == null) return true;
-                bool ok = (bool)acquire.Invoke(null, new object[] { c, Owner });
-                if (ok) { Ragdolls.Track(c); Plugin.Detail("[Gore] cut in half: body taken over from Euphoria Style Physics"); }
+                if (TryLease(c)) { Ragdolls.Track(c); Plugin.Detail("[Gore] cut in half: body taken over from Euphoria Style Physics"); return true; }
+                foreach (var a in asks) if (a.C == c) return true;
+                asks.Add(new Ask { C = c, Who = p.Profile?.Nickname, Until = Time.time + 6f, Next = Time.time + 0.25f });
                 return true;
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] Euphoria Style Physics lease: " + e.Message); return true; }
+        }
+
+        internal static void Tick()
+        {
+            if (asks.Count == 0) return;
+            float now = Time.time;
+            for (int i = asks.Count - 1; i >= 0; i--)
+            {
+                var a = asks[i];
+                if (a.C == null) { asks.RemoveAt(i); continue; }
+                if (now < a.Next) continue;
+                a.Next = now + 0.25f;
+                bool ok = false;
+                try { ok = TryLease(a.C); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] Euphoria Style Physics lease: " + e.Message); asks.RemoveAt(i); continue; }
+                if (ok) { Ragdolls.Track(a.C); Plugin.Log.LogInfo($"[Gore] cut in half: {a.Who} taken over from Euphoria Style Physics (on a later try)"); asks.RemoveAt(i); }
+                else if (now >= a.Until)
+                {
+                    Plugin.Log.LogWarning($"[Gore] cut in half: Euphoria Style Physics would not give up the body of {a.Who} (another mod holds it?): it may pull the halves together");
+                    asks.RemoveAt(i);
+                }
+            }
         }
     }
 }

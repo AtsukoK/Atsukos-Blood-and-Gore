@@ -18,6 +18,7 @@ namespace Atsuko.Gore
         public readonly List<GameObject> Made = new List<GameObject>();
         public readonly HashSet<Transform> Cut = new HashSet<Transform>();
         public bool Halved;   // 1.0.40: cut in half as two ragdolls
+        public Transform HalfRoot;   // 1.2.87: the upper half's first ragdoll bone (a rebuilt ragdoll gets its waist joint freed again)
         public bool Through;   // 1.0.76: head shot clean through
         public Head.Open Head;
         public Torso.Open Torso;

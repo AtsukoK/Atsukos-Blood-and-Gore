@@ -96,6 +96,11 @@ namespace Atsuko.Gore
                 if (mv != null) h.Patch(mv, prefix: new HarmonyMethod(typeof(Ragdolls), nameof(MoveToPre)));
                 var mk = AccessTools.Method(typeof(Corpse), nameof(Corpse.TryToCreateRagdoll));
                 if (mk != null) h.Patch(mk, postfix: new HarmonyMethod(typeof(Ragdolls), nameof(CreatedPost)));
+                // 1.2.87: a rebuilt ragdoll (the game, or Euphoria Style Physics near you) gets halved bodies' waist joints freed again
+                var rt = AccessTools.Field(typeof(Corpse), "Ragdoll")?.FieldType ?? AccessTools.Property(typeof(Corpse), "Ragdoll")?.PropertyType;
+                var rs = rt != null ? AccessTools.DeclaredMethod(rt, "Start") : null;
+                if (rs != null) h.Patch(rs, postfix: new HarmonyMethod(typeof(Ragdolls), nameof(RagdollStartPost)));
+                else Plugin.Log.LogWarning("[Gore] ragdoll Start not found: a rebuilt ragdoll of a halved body may pull the halves together");
                 var ex = System.Linq.Enumerable.FirstOrDefault(typeof(Grenade).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public), m => m.Name == nameof(Grenade.Explosion) && m.GetParameters().Length >= 3);   // 1.0.7: the static one (the instance overload has no parameters: patch failed)
                 if (ex != null) h.Patch(ex, postfix: new HarmonyMethod(typeof(Ragdolls), nameof(BlastPost)));
                 else Plugin.Log.LogWarning("[Gore] Grenade.Explosion not found: no blast pushes on bodies");
@@ -103,6 +108,11 @@ namespace Atsuko.Gore
                 Plugin.Log.LogInfo($"[Gore] own ragdoll physics patched ({(Plugin.RagdollsOn.Value ? "on" : "off in the settings")}; they step aside for Euphoria Style Physics only with its support on)");
             }
             catch (Exception e) { Plugin.Log.LogError("[Gore] ragdoll patches: " + e.Message); }
+        }
+
+        static void RagdollStartPost(object __instance)
+        {
+            try { Cutter.RagdollRebuilt(__instance); } catch { }
         }
 
         // keep the rigidbodies when the body is out of sight (vanilla removes them: the body could never move again)
@@ -329,6 +339,7 @@ namespace Atsuko.Gore
         internal static void Tick()
         {
             if (!patched) return;
+            try { EspLink.Tick(); } catch { }   // 1.2.87: lease asked again
             float now = Time.time;
             if (owed.Count > 0) { try { PayOwed(now); } catch (Exception e) { owed.Clear(); Fail("owed push", e); } }
             // lower settle energy (parts keep moving until they really lie still)
