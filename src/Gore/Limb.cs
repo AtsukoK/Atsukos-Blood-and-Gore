@@ -198,6 +198,16 @@ namespace Atsuko.Gore
                 var cb = Cutter.CutBone(hitBone);
                 if (cb == null || !b.Limbs.TryGetValue(cb, out var have) || have.Muscle == null || have.Gashes.Count == 0) return true;
             }
+            // 1.2.89 (user: big arm blowouts with see-through insides do not fit): arms get no gashes. A hit stays painted (paint then
+            // cut) or makes a small shallow hole; the arm can still come off whole (Shots.LimbOpened lets arms through).
+            if (IsArm(hitBone))
+            {
+                if (gate != 2 || full) return true;
+                float ra = Mathf.Min(Plugin.ShotHole.Value * strength, 0.012f);
+                Cutter.PlainHole(p, b, at, n, hitBone, ra, true);
+                if (exits) Cutter.PlainHole(p, b, ep, en, hitBone, Mathf.Min(ra * 1.4f, 0.015f), true);
+                return true;
+            }
             var ins = Ensure(p, b, hitBone);
             if (ins == null) return false;
             var L = ins.Bone;
@@ -232,6 +242,12 @@ namespace Atsuko.Gore
             if (!NearGash(ins, at, 0.03f)) Cutter.PlainHole(p, b, at, n, hitBone, r, true);
             if (exits && !NearGash(ins, ep, 0.03f)) Cutter.PlainHole(p, b, ep, en, hitBone, r * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, strength)), true);
             return true;
+        }
+
+        internal static bool IsArm(Transform t)
+        {
+            for (int i = 0; i < 3 && t != null; i++, t = t.parent) { string n = t.name; if (n.Contains("Upperarm") || n.Contains("Forearm")) return true; if (n.Contains("Spine") || n.Contains("Pelvis")) return false; }
+            return false;
         }
 
         internal static bool NearGash(Ins ins, Vector3 at, float margin)

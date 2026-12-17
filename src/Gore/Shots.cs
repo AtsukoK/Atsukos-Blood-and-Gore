@@ -209,6 +209,7 @@ namespace Atsuko.Gore
         static bool LimbOpened(GoreBody b, Transform bone)
         {
             if (Plugin.LimbAfterCut == null || !Plugin.LimbAfterCut.Value || !Plugin.Cutting || !Plugin.LimbInsides.Value || !Plugin.LimbGashes.Value) return true;
+            if (Limb.IsArm(bone)) return true;   // 1.2.89: arms have no gashes to wait for
             if (b == null || bone == null) return true;
             var cb = Cutter.CutBone(bone);
             return cb != null && b.Limbs.TryGetValue(cb, out var have) && have.Gashes.Count > 0;
