@@ -1049,7 +1049,7 @@ namespace Atsuko.BloodFlow
                 {
                     float ssz = Rand(0.035f, 0.065f);
                     World.Stamp(p, n, wa, ssz, World.Impacts ? (Vector3.Dot(-l.Dir, n) > Plugin.RoundAt.Value ? World.ImpactRound : World.ImpactAngled) : World.StampDrops);
-                    if (Plugin.Runs.Value && Mathf.Abs(n.y) < 0.4f && RunsFrom(ssz)) StartRun(p, n, 0.07f, 0f, default, 1f);
+                    if (Plugin.Runs.Value && Mathf.Abs(n.y) < 0.4f) { if (RunsFrom(ssz)) StartRun(p, n, 0.07f, 0f, default, 1f); else SmallStreak(p, n, ssz); }
                 }
                 WallBlobs++;
                 Raycasts++;
@@ -1985,13 +1985,23 @@ namespace Atsuko.BloodFlow
         // 1.2.91.1 (JJ): only stains at least Wall runs: smallest stain that runs (cm) across start runs down a wall
         internal static bool RunsFrom(float sizeM) => sizeM * 100f >= Plugin.RunMinSize.Value;
 
+        // 1.2.91.1 (JJ photo): a drop too small to run may still leave a thin short streak under it
+        static void SmallStreak(Vector3 p, Vector3 n, float size)
+        {
+            if (Plugin.StreakChance.Value <= 0f || Random.value >= Plugin.StreakChance.Value) return;
+            float w = Rand(0.0035f, 0.008f) * Mathf.Clamp(size / 0.05f, 0.7f, 1.5f) * Plugin.StreakWidth.Value;
+            float len = Plugin.StreakLen.Value * 0.01f * Rand(0.5f, 1.5f);
+            StartRun(p, n, size, w, default, 1f, Mathf.Min(0.01f, len), len);
+        }
+
         internal static void OnStain(Vector3 p, Vector3 n, float size, float chance, Vector3 momentum = default)
         {
             if (!Plugin.Runs.Value || !World.Ready || chance <= 0f) return;
             if (Mathf.Abs(n.y) < 0.4f)
             {
                 if (noRunFrame == Time.frameCount && (p - noRunAt).sqrMagnitude < 0.05f * 0.05f) return;   // 1.2.32: it slashed up, its run starts at the slash end
-                if (RunsFrom(size) && Random.value < chance * Plugin.RunChance.Value) StartRun(p, n, size, 0f, momentum);   // 1.2.19 run chance; 1.2.91.1 smallest size
+                if (!RunsFrom(size)) SmallStreak(p, n, size);   // 1.2.91.1: below the smallest size: maybe a thin streak
+                else if (Random.value < chance * Plugin.RunChance.Value) StartRun(p, n, size, 0f, momentum);   // 1.2.19 run chance
             }
             else if (n.y < -0.6f && Plugin.CeilDrips.Value > 0f && Random.value < chance + 0.3f)
             {

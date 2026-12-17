@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91.1")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91.2")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -57,7 +57,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> RangeDummyTurn, ShotSide, ShotAbove, ShotDist;   // 1.2.4
         internal static ConfigEntry<KeyboardShortcut> RangeTurnLeftKey, RangeTurnRightKey;
         internal static ConfigEntry<string> FlightPathsCfg;   // 1.2.5 flight path editor
-        internal static ConfigEntry<float> PoolArms, PoolArmLen, PoolArmWidth, PoolVary, SplashArms, RunWidth, RunsPerSplat, RunChance, RunVary, RunMinSize, ExitChance, CeilDrips, CeilDripSize, CeilDripTime, CeilSize;   // 1.2.19 pools, runs, ceiling
+        internal static ConfigEntry<float> PoolArms, PoolArmLen, PoolArmWidth, PoolVary, SplashArms, RunWidth, RunsPerSplat, RunChance, RunVary, RunMinSize, ExitChance, StreakChance, StreakLen, StreakWidth, CeilDrips, CeilDripSize, CeilDripTime, CeilSize;   // 1.2.19 pools, runs, ceiling
         internal static ConfigEntry<string> CalibreCfg;       // 1.2.18 per-calibre multipliers
         internal static ConfigEntry<string> CalibreOwnCfg;
         internal static ConfigEntry<string> DecalPicks;
@@ -185,6 +185,9 @@ namespace Atsuko.BloodFlow
             RunsPerSplat = Config.Bind(Layout.S(W, "Wall runs: how many per big splat"), "Wall runs: how many per big splat", 1f, new ConfigDescription("1.2.19: big wall splats get 4-8 runs over them; this many times that. 0 = none from big splats. Live.", new AcceptableValueRange<float>(0f, 3f)));
             RunChance = Config.Bind(Layout.S(W, "Wall runs: how often drops start one"), "Wall runs: how often drops start one", 1f, new ConfigDescription("1.2.19: the chance that a drop or stain on a wall starts a run (x; 3 = three times as often, at most always). Live.", new AcceptableValueRange<float>(0f, 3f)));
             RunMinSize = Config.Bind(Layout.S(W, "Wall runs: smallest stain that runs (cm)"), "Wall runs: smallest stain that runs (cm)", 0f, new ConfigDescription("1.2.91.1 (JJ): only blood on a wall at least this big (cm across) runs down; smaller drops and spatter stay as dots. 0 = as before (any stain may run). About 5 = only bigger drops, 10-15 = only the big splats. Live.", new AcceptableValueRange<float>(0f, 40f)));
+            StreakChance = Config.Bind(Layout.S(W, "Wall runs: small drops: thin streak chance"), "Wall runs: small drops: thin streak chance", 0.3f, new ConfigDescription("1.2.91.1 (JJ): a drop smaller than Wall runs: smallest stain that runs leaves a thin short streak under it this often instead of a run (0.3 = about one in three). 0 = small drops stay plain dots. Only matters when the smallest size is above 0. Live.", new AcceptableValueRange<float>(0f, 1f)));
+            StreakLen = Config.Bind(Layout.S(W, "Wall runs: small drops: streak length (cm)"), "Wall runs: small drops: streak length (cm)", 4f, new ConfigDescription("1.2.91.1: about how long the thin streaks of small drops are (each one 0.5x to 1.5x this). Live.", new AcceptableValueRange<float>(0.5f, 30f)));
+            StreakWidth = Config.Bind(Layout.S(W, "Wall runs: small drops: streak thickness (x)"), "Wall runs: small drops: streak thickness (x)", 0.4f, new ConfigDescription("1.2.91.1: how thick the thin streaks are against a normal run (0.4 = less than half; Wall runs: thickness still applies on top). Live.", new AcceptableValueRange<float>(0.1f, 1.5f)));
             RunVary = Config.Bind(Layout.S(W, "Wall runs: length variation"), "Wall runs: length variation", 1f, new ConfigDescription("1.2.19: how different the run lengths are. 1 = as before (mostly short, a few long); 0 = all about the same length (about 10 cm x Run length); 2 = more very short and more very long. Live.", new AcceptableValueRange<float>(0f, 2f)));
             CeilDrips = Config.Bind(Layout.S(W, "Ceiling drips: how many"), "Ceiling drips: how many", 1f, new ConfigDescription("1.2.19: blood on a ceiling drips onto the floor below: 1-3 drops per stain (x). 0 = none. Live.", new AcceptableValueRange<float>(0f, 4f)));
             CeilDripSize = Config.Bind(Layout.S(W, "Ceiling drips: drop size"), "Ceiling drips: drop size", 1f, new ConfigDescription("1.2.19: size of the drops falling from the ceiling (x). Live.", new AcceptableValueRange<float>(0.3f, 3f)));
