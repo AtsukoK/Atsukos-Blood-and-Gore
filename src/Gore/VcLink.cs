@@ -212,10 +212,13 @@ namespace Atsuko.Gore
             Plugin.Detail($"[Gore] blast opening on {p.Profile?.Nickname}: blast {d:0.0} m{(known ? "" : " (side guessed)")}");
             // 1.0.87: the insides first, as their own step (the first opening of a body built them in the same step as its cut)
             if (b.Torso == null) { var fb = first.transform; Later("blast opening: insides", () => { if (p != null) Torso.Prepare(p, b, fb); }); }
+            // 1.2.90 (user: wants to see the whole ribcage a lot of the time, like the old blasts): by chance the chest opening is a big one
+            bool bigRib = up != null && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BlastRibChance.Value);
             foreach (var bpc0 in new[] { up, low })
             {
                 var bpc = bpc0;
                 if (bpc == null) continue;
+                bool big = bigRib && bpc == up;
                 // 1.0.51: each opening its own job (a later frame); read where the body is then
                 Later("blast opening", () =>
                 {
@@ -231,7 +234,11 @@ namespace Atsuko.Gore
                     // 1.2.88 (user: blasts cut away too much, bodies see-through): a blast opening is a normal wound now, sized like a big
                     // round's first opening (about 5-8 cm radius at the default sizes), not the old 17-21 cm ones; the size setting still scales it
                     float bp = Mathf.Lerp(1.8f, 2.6f, near) * Mathf.Pow(Plugin.BlastOpenSize.Value, 0.77f);
-                    if (Torso.OpenAt(p, b, bpc.transform, at, toward, -toward, bp, 1f)) { BlastGibs(bpc.transform, at, toward, near); int bo = Torso.BlastOut(b, toward, near); if (bo > 0) Plugin.Detail($"[Gore] blast threw {bo} real rib / organ pieces out"); }
+                    // the big one: the old blast size path (size != 1), ~0.11-0.126 m radius at the default sizes, held under the arms
+                    float bs = big ? Mathf.Lerp(0.88f, 0.98f, near) * Plugin.BlastOpenSize.Value : 1f;
+                    if (big && Mathf.Abs(bs - 1f) < 0.001f) bs = 0.999f;
+                    if (big) Plugin.Detail($"[Gore] blast opening on {p.Profile?.Nickname}: the big ribcage one");
+                    if (Torso.OpenAt(p, b, bpc.transform, at, toward, -toward, big ? 1.5f : bp, bs)) { BlastGibs(bpc.transform, at, toward, near); int bo = Torso.BlastOut(b, toward, near); if (bo > 0) Plugin.Detail($"[Gore] blast threw {bo} real rib / organ pieces out"); }
                 });
             }
         }
