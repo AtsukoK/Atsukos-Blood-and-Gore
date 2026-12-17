@@ -225,8 +225,10 @@ namespace Atsuko.Gore
                     toward.Normalize();
                     Vector3 at = col.ClosestPoint(cc + toward * 1f);
                     if ((at - cc).sqrMagnitude < 1e-4f) at = cc + toward * 0.12f;
-                    float size = Mathf.Lerp(1.4f, 1.7f, near) * Plugin.BlastOpenSize.Value;   // ~0.17-0.21 m radius (1.0.26: the base size grew)
-                    if (Torso.OpenAt(p, b, bpc.transform, at, toward, -toward, 1.5f, size)) { BlastGibs(bpc.transform, at, toward, near); int bo = Torso.BlastOut(b, toward, near); if (bo > 0) Plugin.Detail($"[Gore] blast threw {bo} real rib / organ pieces out"); }
+                    // 1.2.88 (user: blasts cut away too much, bodies see-through): a blast opening is a normal wound now, sized like a big
+                    // round's first opening (about 5-8 cm radius at the default sizes), not the old 17-21 cm ones; the size setting still scales it
+                    float bp = Mathf.Lerp(1.8f, 2.6f, near) * Mathf.Pow(Plugin.BlastOpenSize.Value, 0.77f);
+                    if (Torso.OpenAt(p, b, bpc.transform, at, toward, -toward, bp, 1f)) { BlastGibs(bpc.transform, at, toward, near); int bo = Torso.BlastOut(b, toward, near); if (bo > 0) Plugin.Detail($"[Gore] blast threw {bo} real rib / organ pieces out"); }
                 });
             }
         }

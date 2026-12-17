@@ -61,7 +61,11 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
             float3 w = ab * rsqrt(L2);
             float3 u = _HoleC[i].xyz; u = normalize(u - w * dot(u, w) + 1e-5);
             float3 v = cross(w, u);
-            float t = saturate(dot(wp - a, ab) / L2);
+            // 1.2.88 (user: bodies see-through, heads empty after blasts): flat bottom. The capsule's round inner end reached r past the
+            // hole's end, so big holes went through the body (back, sides, the neck and head). Past the inner end nothing is left out.
+            float t0 = dot(wp - a, ab) / L2;
+            if (t0 > 1.0) continue;
+            float t = saturate(t0);
             float3 o = wp - (a + ab * t);
             float s = max(_HoleB[i].w, 1);
             float r = _HoleA[i].w * rsqrt(s);

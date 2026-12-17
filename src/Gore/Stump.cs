@@ -79,7 +79,7 @@ namespace Atsuko.Gore
             foreach (var w in edge)
             {
                 Vector3 d = w - O; float h = Vector3.Dot(d, z); Vector3 rv = d - z * h; float r = rv.magnitude;
-                if (r < 0.004f || r > r0 * 2.6f || Mathf.Abs(h) > r0 * 1.6f) continue;
+                if (r < 0.004f || r > r0 * 1.5f || Mathf.Abs(h) > r0 * 1.6f) continue;   // 1.2.88: 2.6 -> 1.5 (loose cloth made caps wider than the body)
                 float az = Mathf.Atan2(Vector3.Dot(rv, e2), Vector3.Dot(rv, e1));
                 int s = ((int)Mathf.Floor((az / (2f * Mathf.PI) + 1f) * S)) % S;
                 if (!has[s]) { has[s] = true; R[s] = r; lo[s] = h; hi[s] = h; }

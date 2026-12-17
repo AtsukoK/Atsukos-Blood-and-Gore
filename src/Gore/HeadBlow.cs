@@ -493,9 +493,12 @@ namespace Atsuko.Gore
             var groups = new Dictionary<Transform, List<Renderer>>();
             var names = new List<string>();
             Vector3 hc = head.position + n * 0.06f;
-            foreach (var r in ((Component)p).GetComponentsInChildren<Renderer>(false))
+            // 1.2.88 (user: a blown-off helmet is back on the head up close, gone far away): the game shows one level of detail of a
+            // gear piece at a time (the others inactive); only the one shown at the hit was hidden. Now every level is taken (and hidden),
+            // only the shown one is copied into the flying piece.
+            foreach (var r in ((Component)p).GetComponentsInChildren<Renderer>(true))
             {
-                if (r == null || !r.enabled || r.forceRenderingOff || skins.Contains(r)) continue;
+                if (r == null || r.forceRenderingOff || skins.Contains(r)) continue;
                 if (!(r is MeshRenderer) && !(r is SkinnedMeshRenderer)) continue;
                 if (Ours(r.transform)) continue;
                 string ln = r.name.ToLowerInvariant();
@@ -528,7 +531,7 @@ namespace Atsuko.Gore
                 bool any = false; Bounds bb = new Bounds();
                 foreach (var r in kv.Value)
                 {
-                    if (skip.Contains(r)) continue;
+                    if (skip.Contains(r) || !r.enabled || !r.gameObject.activeInHierarchy) { HiddenGear.Hide(r, ((Component)p).transform); continue; }   // 1.2.88: other levels: hidden, not copied
                     Mesh mesh; Matrix4x4 world;
                     bool baked = false;
                     if (r is SkinnedMeshRenderer s) { mesh = new Mesh(); s.BakeMesh(mesh, true); baked = true; world = Matrix4x4.TRS(s.transform.position, s.transform.rotation, Vector3.one); }

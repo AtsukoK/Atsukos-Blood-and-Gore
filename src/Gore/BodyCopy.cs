@@ -260,7 +260,7 @@ namespace Atsuko.Gore
             // 1.1.13: swapped right now if it is not yet (or the game gave it a material of its own again)
             if (!EnsureSwapped(s)) return false;   // not the copied shader: the mesh cut as before
             // 1.1.12: a mesh the hole does not reach (the head on a chest hit came in by its box) gets nothing (and no mesh cut either)
-            float reachR = r * 1.25f + 0.02f;
+            float reachR = Mathf.Min(r * 1.25f + 0.02f, 0.1f);   // 1.2.88: a big opening on the chest no longer reaches the head / trousers
             if (s.bounds.SqrDistance(at) > reachR * reachR && s.bounds.SqrDistance(at - n * 0.03f) > reachR * reachR) return true;
             Transform bone = null; float best = float.MaxValue;
             var bones = s.bones;
@@ -271,7 +271,8 @@ namespace Atsuko.Gore
             Transform bone2 = null; float w2 = 0f;
             if (pl != null && Anchor(((Component)pl).transform, at, out var ab1, out bone2, out w2)) bone = ab1;
             var list = StateOf(s).Holes;
-            Vector3 a = at + n * outside, b = at - n * Mathf.Max(0.03f, r * 0.8f);
+            // 1.2.88: at most 5 cm into the body (the shader's hole has a flat bottom there): only the near side opens, never the back
+            Vector3 a = at + n * outside, b = at - n * Mathf.Clamp(r * 0.8f, 0.03f, 0.05f);
             if (list.Count >= MaxHoles)
             {
                 // full: the nearest hole grows a little instead
