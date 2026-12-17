@@ -11,7 +11,7 @@ using UnityEngine.Rendering;
 public static class BloodFlowBuild
 {
     const string Out = "Build";
-    static readonly string[] Shaders = { "Assets/Shaders/BloodRun.shader", "Assets/Shaders/BloodPool.shader", "Assets/Shaders/BloodSplat.shader", "Assets/Shaders/BloodWound.shader", "Assets/Shaders/BloodFlesh.shader", "Assets/Shaders/BloodDrop.shader", "Assets/Shaders/BloodStream.shader", "Assets/Shaders/BloodSquib.shader", "Assets/Shaders/BloodMist.shader", "Assets/Shaders/BloodStamp.shader", "Assets/Shaders/BloodCrown.shader", "Assets/Shaders/BloodCutEdge.shader", "Assets/Gore/GoreBodyCopy.shader" };
+    static readonly string[] Shaders = { "Assets/Shaders/BloodRun.shader", "Assets/Shaders/BloodPool.shader", "Assets/Shaders/BloodSplat.shader", "Assets/Shaders/BloodWound.shader", "Assets/Shaders/BloodFlesh.shader", "Assets/Shaders/BloodDrop.shader", "Assets/Shaders/BloodStream.shader", "Assets/Shaders/BloodSquib.shader", "Assets/Shaders/BloodMist.shader", "Assets/Shaders/BloodStamp.shader", "Assets/Shaders/BloodCrown.shader", "Assets/Shaders/BloodCutEdge.shader", "Assets/Gore/GoreBodyCopy.shader", "Assets/Shaders/BloodDrag.shader" };
     // the flesh shader's pictures (colour sRGB + height in alpha, tiling): those whose file is there go into the bundle, made the shader's
     // default textures; the plugin switches each on (_MuscleOn ...) when it finds it in the bundle
     static readonly (string path, string prop, string on)[] Pics = {
@@ -242,6 +242,58 @@ public static class BloodFlowBuild
     }
 
     // 0.14.2: the blood mist cloud at 6 ages (2 rows, different seeds) in front of a grey wall -> Build/preview_mist.png
+    // 1.2.42: the mist before (top: old shader copy, 3 s life, rounding out) and after (bottom: 0.9 s, stays stretched, ragged), the
+    // same moments in seconds left to right; the plume goes up the picture
+    public static void PreviewMistCompare()
+    {
+        Directory.CreateDirectory(Out);
+        var wm = new Material(Shader.Find("Standard")); wm.color = new Color(0.45f, 0.43f, 0.4f);
+        var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        wall.transform.position = new Vector3(0, 1, 1.2f); wall.transform.localScale = new Vector3(8, 4, 0.2f);
+        wall.GetComponent<Renderer>().sharedMaterial = wm;
+        var sun = new GameObject("sun").AddComponent<Light>(); sun.type = LightType.Directional; sun.intensity = 1f; sun.transform.rotation = Quaternion.Euler(35, 20, 0);
+        RenderSettings.ambientMode = AmbientMode.Flat; RenderSettings.ambientLight = new Color(0.3f, 0.3f, 0.33f);
+        var cam = new GameObject("cam").AddComponent<Camera>();
+        cam.renderingPath = RenderingPath.DeferredShading; cam.allowHDR = true; cam.fieldOfView = 50; cam.backgroundColor = Color.black;
+        cam.depthTextureMode = DepthTextureMode.Depth;
+        cam.transform.position = new Vector3(0, 1, -2.4f); cam.transform.LookAt(new Vector3(0, 1, 0));
+        var rt = new RenderTexture(1600, 760, 24, RenderTextureFormat.ARGBHalf); cam.targetTexture = rt;
+        float[] secs = { 0.05f, 0.12f, 0.25f, 0.4f, 0.6f, 0.85f, 1.3f, 2.0f };
+        for (int row = 0; row < 2; row++)
+        {
+            bool old = row == 0;
+            float life = old ? 3.0f : 0.9f;
+            var v = new List<Vector3>(); var uv = new List<Vector2>(); var inf = new List<Vector4>(); var tr = new List<int>();
+            for (int col = 0; col < secs.Length; col++)
+            {
+                float t = secs[col] / life; if (t >= 1f) continue;
+                var c = new Vector3(-1.93f + col * 0.55f, old ? 1.5f : 0.55f, 0);
+                float half = Mathf.Lerp(0.065f, 0.36f, 1f - Mathf.Pow(1f - Mathf.Min(1f, t * (old ? 1.6f : 2.4f)), 2.2f));
+                float w = old ? Mathf.Lerp(0.52f, 0.9f, Mathf.Clamp01(t * 1.5f)) : Mathf.Lerp(0.42f, 0.68f, Mathf.Clamp01(t));
+                Vector3 r = Vector3.right * half * w, u = Vector3.up * half;
+                int b = v.Count;
+                v.Add(c - r - u); v.Add(c + r - u); v.Add(c + r + u); v.Add(c - r + u);
+                uv.Add(new Vector2(0, 0)); uv.Add(new Vector2(1, 0)); uv.Add(new Vector2(1, 1)); uv.Add(new Vector2(0, 1));
+                for (int j = 0; j < 4; j++) inf.Add(new Vector4(t, 13.7f + col * 5.3f, 1.1f, 0));
+                tr.Add(b); tr.Add(b + 2); tr.Add(b + 1); tr.Add(b); tr.Add(b + 3); tr.Add(b + 2);
+            }
+            var mesh = new Mesh(); mesh.SetVertices(v); mesh.SetUVs(0, uv); mesh.SetUVs(1, inf); mesh.SetTriangles(tr, 0);
+            var go = new GameObject(old ? "mist old" : "mist new"); go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var sh = old ? AssetDatabase.LoadAssetAtPath<Shader>("Assets/Editor/MistOldPreview.shader") : AssetDatabase.LoadAssetAtPath<Shader>(Shaders[8]);
+            var mat = new Material(sh); mat.SetVector("_MistLight", new Vector4(0.9f, 0.9f, 0.9f, 0));
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+        }
+        cam.Render();
+        RenderTexture.active = rt;
+        var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+        tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+        var px = tex.GetPixels();
+        for (int i = 0; i < px.Length; i++) { var q = px[i]; px[i] = new Color(Tone(q.r), Tone(q.g), Tone(q.b)); }
+        tex.SetPixels(px); tex.Apply();
+        File.WriteAllBytes(Path.Combine(Out, "preview_mist_compare.png"), tex.EncodeToPNG());
+        Debug.Log("[BloodFlowBuild] mist compare written");
+    }
+
     public static void PreviewMist()
     {
         Directory.CreateDirectory(Out);
@@ -336,6 +388,7 @@ public static class BloodFlowBuild
             case "splat": cam.transform.position = new Vector3(0.05f, 0.42f, -0.3f); cam.transform.LookAt(new Vector3(0.05f, 0f, 0.03f)); break;
             case "wallsplat": cam.transform.position = new Vector3(-0.45f, 1.3f, -0.15f); cam.transform.LookAt(new Vector3(-0.4f, 1.25f, 0.4f)); break;
             case "runs": cam.transform.position = new Vector3(0, 1.76f, -0.75f); cam.transform.LookAt(new Vector3(0, 1.76f, 0.4f)); break;
+            case "drag": cam.transform.position = new Vector3(-0.1f, 1.2f, -2.1f); cam.transform.LookAt(new Vector3(-0.35f, 0f, -0.75f)); break;   // 1.2.91.6
             case "pool": cam.transform.position = new Vector3(0.2f, 0.7f, -0.9f); cam.transform.LookAt(new Vector3(0, 0, -0.35f)); break;
             default: cam.transform.position = new Vector3(0, 1.2f, -1.4f); cam.transform.LookAt(new Vector3(0, 1.0f, 0.4f)); break;
         }
@@ -438,8 +491,29 @@ public static class BloodFlowBuild
                 new Vector4(cs[0].x, cs[0].y, cs[1].x, cs[1].y), new Vector4(cs[2].x, cs[2].y, cs[3].x, cs[3].y), new Vector4(st[0], st[1], st[2], st[3]));
         }
 
+        // 1.2.91.6 drag marks (as World.PutDrag): a curving trail out of a pool, 0.3 m pieces, wetness running out over the way
+        var drags = new Batch();
+        if (view == "drag")
+        {
+            float wetD = 1f, dist = 0f, dw = 0.34f, ovD = 0.05f, decay = 2.5f * 1.5f;
+            Vector3 prev = new Vector3(-0.9f, 0f, -1.0f);
+            for (int k = 1; k <= 18 && wetD > 0.05f; k++)
+            {
+                float a = k * 0.3f;
+                Vector3 nxt = new Vector3(-0.9f + a * 0.55f, 0f, -1.0f + Mathf.Sin(a * 0.9f) * 0.35f + a * 0.45f);
+                Vector3 alongD = nxt - prev; float l = alongD.magnitude; alongD /= l;
+                Vector3 rightD = Vector3.Cross(Vector3.up, alongD).normalized;
+                float wetB = wetD * Mathf.Exp(-l / decay);
+                drags.Add((prev + nxt) * 0.5f, new Vector3(dw * 0.5f * 1.3f, 0.1f, l * 0.5f + ovD), rightD, Vector3.up, alongD,
+                    new Vector4(0f, 5.3f, wetD, wetB), new Vector4(dist + l * 0.5f, 1f, dw, ovD));
+                dist += l; wetD = wetB; prev = nxt;
+            }
+            AddPool(pools, new Vector3(-0.95f, 0, -1.05f), 0.22f, 3f, 5.5f, new[] { 0.3f, 1.9f, 3.4f, 4.9f }, new[] { 0.3f, 0.2f, 0.35f, 0.2f }, 0.85f);
+        }
+
         var mats = new List<(Mesh, Material)>
         {
+            (drags.Mesh(), new Material(AssetDatabase.LoadAssetAtPath<Shader>("Assets/Shaders/BloodDrag.shader"))),
             (flesh.Mesh(), FleshMat()),
             (runs.Mesh(), new Material(AssetDatabase.LoadAssetAtPath<Shader>(Shaders[0]))),
             (pools.Mesh(), new Material(AssetDatabase.LoadAssetAtPath<Shader>(Shaders[1]))),
@@ -456,6 +530,7 @@ public static class BloodFlowBuild
         cam.AddCommandBuffer(CameraEvent.BeforeLighting, buf);
 
         Shader.SetGlobalFloat("_BloodFlowDebug", dbgMode);
+        Shader.SetGlobalFloat("_FleshHeadBrain", System.Environment.GetEnvironmentVariable("BF_HEADBRAIN") == "1" ? 1f : 0f);   // 1.2.41
         foreach (float time in times)
         {
             Shader.SetGlobalFloat("_BloodFlowTime", time);
@@ -469,7 +544,7 @@ public static class BloodFlowBuild
             tex.SetPixels(px);
             tex.Apply();
             RenderTexture.active = prev;
-            File.WriteAllBytes(Path.Combine(Out, $"preview_{view}{(dbgMode > 0 ? "_d" + dbgMode : "")}_{time:0.0}s.png"), tex.EncodeToPNG());
+            File.WriteAllBytes(Path.Combine(Out, $"preview_{view}{System.Environment.GetEnvironmentVariable("BF_TAG") ?? ""}{(dbgMode > 0 ? "_d" + dbgMode : "")}_{time:0.0}s.png"), tex.EncodeToPNG());
         }
         Debug.Log("[BloodFlowBuild] previews written");
     }

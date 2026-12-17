@@ -647,9 +647,17 @@ namespace Atsuko.BloodFlow
         // lines), each long and thin so the smear picture's stretched rows are used. More and darker streaks while soaked.
         static readonly System.Random dragRnd = new System.Random();
         static float DR(float a, float b) => a + (float)dragRnd.NextDouble() * (b - a);
-        internal static void DragMark(Vector3 a, Vector3 b, Vector3 n, float width, float wet)
+        internal static void DragMark(Vector3 a, Vector3 b, Vector3 n, float width, float wet, float wetB = -1f, float trailAt = 0f, float seed = 1f)
         {
             if (!World.Ready) return;
+            // 1.2.91.6 (user: drag trails were still pools): long faint streaks along the drag, own shader; the old strips below without it
+            if (World.Drags != null)
+            {
+                float w = Mathf.Clamp(width * 1.2f, 0.2f, 0.45f) * Plugin.DragWidth.Value;
+                World.PutDrag(a, b, n, w, wet, wetB < 0f ? wet : wetB, trailAt, seed, Plugin.DragStrength.Value);
+                Smears++;
+                return;
+            }
             Vector3 along = Vector3.ProjectOnPlane(b - a, n);
             float l = along.magnitude;
             if (l < 0.05f) return;

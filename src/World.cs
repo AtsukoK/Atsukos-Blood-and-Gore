@@ -41,7 +41,7 @@ namespace Atsuko.BloodFlow
     internal static class World
     {
         internal static Kind Stains, Drops, Pools, Runs, Spatter, Smears, Flows, Needles, Streaks, Puddles, Splats, Wounds, Flesh, Leftovers;
-        internal static Kind CutEdges;
+        internal static Kind CutEdges, Drags;   // 1.2.91.6 Drags: drag marks (BloodDrag.shader)
         // 1.0.29: the torn edge's band width (Gore setting "Torn edge width", live)
         // 1.0.31 (Gore wound mode Paint then cut): painted flesh wounds stop at torn muscle (no painted ribs / gut / bone: the real cut
         // shows those); a global the flesh shader reads (0 = no cap)
@@ -60,7 +60,7 @@ namespace Atsuko.BloodFlow
         internal static Kind Stamped;     // 0.14.6: the splat sheets drawn by our own decal shader (Shaders/BloodStamp.shader): they spread and dry
         // shaders from Atsuko.BloodFlow.bundle (built with Unity 2022.3.43f1, unity/BloodFlowAssets): one decal per run / pool / drop,
         // shape and growth worked out on the GPU
-        internal static Shader RunShader, PoolShader, SplatShader, WoundShader, FleshShader, StampShader, CutEdgeShader;
+        internal static Shader RunShader, PoolShader, SplatShader, WoundShader, FleshShader, StampShader, CutEdgeShader, DragShader;
         internal static Texture2D GutTex, MuscleTex, RibTex, LungTex;   // the flesh shader's pictures (Textures/Flesh*.png in the bundle)
         internal static Texture2D StampAtlas;     // 0.14.0: the splat sheets (Textures/StampAtlas.png): 4 groups of 16 cells, see World.Stamp
         internal static Texture2D DripAtlas;      // 0.14.23: wall splats with painted drips (Textures/DripAtlas.png, 4 x 4), see World.Stamp
@@ -177,6 +177,7 @@ namespace Atsuko.BloodFlow
             Smears = MakeKind("smears", bleed, Tex.Blob, Tex.BlobRows, 2, 1024, 0.15f);   // 1.0.68: 256 -> 1024 (drag marks are several streaks)
             Needles = MakeKind("needles", bleed, Tex.Needle, Tex.NeedleRows, 2, 1024, 0.03f);
             if (streaks) Streaks = MakeOwn("streaks", RunShader, 2048, 0.05f);
+            if (own && DragShader != null && Plugin.DragStreaks.Value) Drags = MakeOwn("drags", DragShader, 1024, 0.1f);   // 1.2.91.6
             if (own && PoolShader != null) Puddles = MakeOwn("puddles", PoolShader, 256, 0.1f);
             if (own && SplatShader != null && SplatAtlas != null) { Splats = MakeOwn("splats", SplatShader, 10240, 0.03f); foreach (var m in Splats.Mats) m.SetTexture("_SplatAtlas", SplatAtlas); }
             // wounds move with their bodies every frame: small chunks so a moving body sends little to the GPU
@@ -226,7 +227,7 @@ namespace Atsuko.BloodFlow
                 }
             all.Clear(); crowd.Clear();
             try { Rain.Clear(); Footprints.Clear(); } catch { }   // 1.2.91.4
-            Stains = Drops = Pools = Runs = Spatter = Smears = Flows = Needles = Streaks = Puddles = Splats = Wounds = Flesh = Stamped = CutEdges = null;
+            Stains = Drops = Pools = Runs = Spatter = Smears = Flows = Needles = Streaks = Puddles = Splats = Wounds = Flesh = Stamped = CutEdges = Drags = null;
             R = null; meshes = null; cams = null;
         }
 
@@ -467,6 +468,25 @@ namespace Atsuko.BloodFlow
             PutOwn(Puddles, slot, c, new Vector3(reach, depth, reach), right, n, fwd, new Vector4(start, tau, seed, maxR), arms01, arms23, new Vector4(stopAt, aspect, armSpeed, 0f));
         }
 
+        // 1.2.91.6: one piece of a drag mark from a to b on a floor (normal n): long faint streaks along a -> b (BloodDrag.shader).
+        // width = the trail's full width; wetA / wetB = how wet at each end (1 = soaked, leaving the pool); mid = trail distance at the
+        // piece's middle (the streaks run on from piece to piece); seed: one per trail
+        internal static void PutDrag(Vector3 a, Vector3 b, Vector3 n, float width, float wetA, float wetB, float mid, float seed, float strength)
+        {
+            var k = Drags;
+            if (k == null) return;
+            Vector3 along = Vector3.ProjectOnPlane(b - a, n);
+            float l = along.magnitude;
+            if (l < 0.05f) return;
+            along /= l;
+            Vector3 right = Vector3.Cross(n, along).normalized;
+            const float ov = 0.05f;
+            float depth = Slim(width, Mathf.Clamp(Plugin.BoxDepth.Value * 0.5f, 0.05f, 0.15f));
+            int slot = Alloc(k, NewId());
+            PutOwn(k, slot, (a + b) * 0.5f, new Vector3(width * 0.5f * 1.3f, depth, l * 0.5f + ov), right, n, along,
+                new Vector4(Time.time, seed, Mathf.Clamp01(wetA), Mathf.Clamp01(wetB)), new Vector4(mid, strength, width, ov), Vector4.zero, Vector4.zero);
+        }
+
         // one drop that hit: touched at p, flying 'along' (on the surface), body radius r, stretch 1 (square on) .. 8 (glancing)
         internal static void PutSplat(Vector3 p, Vector3 n, Vector3 along, float r, float stretch, int kind = 0)
         {
@@ -635,6 +655,10 @@ namespace Atsuko.BloodFlow
                 {
                     Vector4 a = k.Uv3[ci][b + i]; a.y *= ratio; a.w *= ratio; k.Uv3[ci][b + i] = a;
                     Vector4 a2 = k.Uv4[ci][b + i]; a2.y *= ratio; a2.w *= ratio; k.Uv4[ci][b + i] = a2;
+                }
+                else if (k == Drags)
+                {
+                    Vector4 a = k.Uv3[ci][b + i]; a.z *= ratio; k.Uv3[ci][b + i] = a;   // its width
                 }
                 else if (k == Streaks)
                 {

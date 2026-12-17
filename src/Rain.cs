@@ -51,6 +51,7 @@ namespace Atsuko.BloodFlow
             Sweep(World.Splats, perSec, ref rays);
             Sweep(World.Streaks, perSec, ref rays);
             Sweep(World.Stamped, perSec, ref rays);
+            Sweep(World.Drags, perSec, ref rays);
             try { BodyPaint.Wash(perSec / (1f - Gone), Plugin.RainBodyFloor.Value, Open); } catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] rain on bodies: " + e.Message); }
         }
 

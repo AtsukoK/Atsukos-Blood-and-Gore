@@ -110,7 +110,7 @@ namespace Atsuko.BloodFlow
         public float PoolR, NextFollow, MoveAt;
         public Vector3 MovePos;
         public int PoolsHere, Sliding;
-        public Vector3 DragLast; public float DragDist, Wet; public bool DragOn;
+        public Vector3 DragLast; public float DragDist, Wet, DragTrail, DragSeed; public bool DragOn;   // 1.2.91.6 DragTrail / DragSeed: the drag mark streaks
         public readonly List<Vector3> HitPools = new List<Vector3>();   // pools from hits on the dead (where)
         public float NextHitPool;
         public readonly List<FleshPatch> F = new List<FleshPatch>();   // layered flesh wounds (Flesh.cs)
@@ -836,7 +836,7 @@ namespace Atsuko.BloodFlow
             foreach (var w in b.W) if (now < w.BleedUntil) { bleeding = true; break; }
             if (step.sqrMagnitude < 0.03f * 0.03f)
             {
-                b.Sliding = 0; b.DragDist = 0f; b.DragOn = false;
+                b.Sliding = 0; b.DragDist = 0f; b.DragOn = false; b.DragTrail = 0f;
                 b.LastSmear = new Vector3(c.x, b.LastSmear.y, c.z);
             }
             else if (step.sqrMagnitude < 2f * 2f)
@@ -862,10 +862,14 @@ namespace Atsuko.BloodFlow
                     {
                         float width = Mathf.Clamp(0.05f + 0.02f * PoolStrength(b), 0.06f, 0.16f) * (0.55f + 0.75f * wet) * Rand(0.85f, 1.15f);
                         Vector3 a = new Vector3(b.LastSmear.x, h.point.y, b.LastSmear.z);
-                        Spray.DragMark(a, h.point, h.normal, width * 2.2f, wet);
+                        // the pool's blood runs out over the distance dragged ("Drag marks: trail length (x)"); bleeding keeps it going
+                        float wetB = wet * Mathf.Exp(-seg.magnitude / (2.5f * Plugin.DragLength.Value));
+                        if (b.DragTrail <= 0f) b.DragSeed = UnityEngine.Random.Range(1f, 90f);
+                        Spray.DragMark(a, h.point, h.normal, width * 2.2f, wet, wetB, b.DragTrail + seg.magnitude * 0.5f, b.DragSeed);
+                        b.DragTrail += seg.magnitude;
                         if (bleeding && UnityEngine.Random.value < 0.5f) DripDown(b, c, 0.8f);
                         // the pool's blood runs out over the distance dragged; bleeding keeps it going
-                        b.Wet *= Mathf.Exp(-seg.magnitude / 2.5f);
+                        b.Wet *= Mathf.Exp(-seg.magnitude / (2.5f * Plugin.DragLength.Value));
                         b.LastSmear = h.point;
                     }
                     else if (seg.magnitude >= 2.5f || wet <= 0.08f) b.LastSmear = h.point;

@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91.5")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91.6")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -38,7 +38,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<bool> OffScreenSlow, CurvedRuns, ShaderRuns, TestRuns, TestPool, WetWounds, DebugBoxes, KeepWoundsRoundOpenings;
         internal static ConfigEntry<bool> HeadNoSkull;   // 1.2.41
         static float headBrainSet = -1f;
-        internal static ConfigEntry<bool> RainWash, RainTest, Footprints;   // 1.2.91.4
+        internal static ConfigEntry<bool> RainWash, RainTest, Footprints, DragStreaks;   // 1.2.91.4
         internal static ConfigEntry<bool> SmoothStreams, WoundsByEnergy, Gushes, Ooze, HeadWounds, BlastWounds, VisibleDrops, Mist, EdgeDrips, FleshWounds, HitPools, Enabled, Wounds, Trickles, Pools, Spray, Runs, Drips, DripsSelf, FloorImpacts, OwnShapes, Report, ExitAlways, Behind, PoolsFollow, Arterial, TestNow, TestShapes, GameWall, StreakTurn, HfxPictures, HfxDecalsOff, Squibs, OwnStamps, MediumSplats, FlipStamps, MistClouds, SpreadingSplats, Splashes, EdgeRuns, DarkenGameBlood, ReplaceGameBlood, LightMode, SizeByPower, HeadPourNeck, BloodDries, OpenPlumeMist, OpenBigSplat, FeetRose, HeadWallSplat, HeadKeepSize, CollarSoak, HeadSideSplats;
         internal static ConfigEntry<float> DryTime, OldLighter, ExitSpread, DripRate, DripSize, DripSpread;   // 1.2.57
         internal static ConfigEntry<bool> BatchFlights;   // perf branch
@@ -58,7 +58,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> RangeDummyTurn, ShotSide, ShotAbove, ShotDist;   // 1.2.4
         internal static ConfigEntry<KeyboardShortcut> RangeTurnLeftKey, RangeTurnRightKey;
         internal static ConfigEntry<string> FlightPathsCfg;   // 1.2.5 flight path editor
-        internal static ConfigEntry<float> PoolArms, PoolArmLen, PoolArmWidth, PoolVary, SplashArms, RunWidth, RunsPerSplat, RunChance, RunVary, RunMinSize, ExitChance, StreakChance, StreakLen, StreakWidth, RainWashMin, RainBodyFloor, RainMin, FootSteps, FootRange, FootSize, CeilDrips, CeilDripSize, CeilDripTime, CeilSize;   // 1.2.19 pools, runs, ceiling
+        internal static ConfigEntry<float> PoolArms, PoolArmLen, PoolArmWidth, PoolVary, SplashArms, RunWidth, RunsPerSplat, RunChance, RunVary, RunMinSize, ExitChance, StreakChance, StreakLen, StreakWidth, DragStrength, DragWidth, DragLength, RainWashMin, RainBodyFloor, RainMin, FootSteps, FootRange, FootSize, CeilDrips, CeilDripSize, CeilDripTime, CeilSize;   // 1.2.19 pools, runs, ceiling
         internal static ConfigEntry<string> CalibreCfg;       // 1.2.18 per-calibre multipliers
         internal static ConfigEntry<string> CalibreOwnCfg;
         internal static ConfigEntry<string> DecalPicks;
@@ -205,6 +205,10 @@ namespace Atsuko.BloodFlow
             CeilSize = Config.Bind(Layout.S(W, "Ceiling splat size"), "Ceiling splat size", 1f, new ConfigDescription("1.2.19: size of the splats and drops that land on ceilings (x; walls and floors keep theirs). Live.", new AcceptableValueRange<float>(0.3f, 3f)));
             PoolTime = Config.Bind(Layout.S(W, "Pool growth seconds"), "Pool growth seconds", 20f, new ConfigDescription("How long a pool takes to reach its full size.", new AcceptableValueRange<float>(5f, 300f)));
             PoolsFollow = Config.Bind(Layout.S(W, "Pools follow dragged bodies"), "Pools follow dragged bodies", true, "A dead body that is moved (also slowly: dragged, pushed) leaves drag marks on the ground, wide and dark out of its pool and thinning over a few metres, kept going while it still bleeds; its pool stops growing and a new one grows where it comes to rest.");
+            DragStreaks = Config.Bind(Layout.S(W, "Drag marks: long streaks"), "Drag marks: long streaks", true, "1.2.91.6 (user: drag trails were still pools): a dragged body leaves long faint streaks the way it was dragged, dense where it left its pool, thinning into a few broken lines as the blood runs out (own shader). Off = the old drag marks. Needs a new raid.");
+            DragStrength = Config.Bind(Layout.S(W, "Drag marks: strength"), "Drag marks: strength", 1f, new ConfigDescription("1.2.91.6: how dark / solid the drag streaks are (0.5 = fainter, 2 = much darker). Live for new marks.", new AcceptableValueRange<float>(0.1f, 2f)));
+            DragWidth = Config.Bind(Layout.S(W, "Drag marks: width (x)"), "Drag marks: width (x)", 1f, new ConfigDescription("1.2.91.6: how wide the drag trail is (1 = about a body, 20-45 cm). Live for new marks.", new AcceptableValueRange<float>(0.4f, 2f)));
+            DragLength = Config.Bind(Layout.S(W, "Drag marks: trail length (x)"), "Drag marks: trail length (x)", 1.5f, new ConfigDescription("1.2.91.6: how far a body drags blood before it runs out (1 = as before, about 6 m from a soaked body; 1.5 = longer, fading slower). Bleeding wounds keep it going. Live.", new AcceptableValueRange<float>(0.5f, 4f)));
             Behind = Config.Bind(Layout.S(W, "Blood behind hits"), "Blood behind hits", true, "A dense spatter where the blood behind a hit lands: wall, floor or ceiling, also behind ragdolls. Spatters on walls run down.");
             SpatterSize = Config.Bind(Layout.S(W, "Spatter size"), "Spatter size", 1f, new ConfigDescription("", new AcceptableValueRange<float>(0.3f, 2.5f)));
             SpatterShrink = Config.Bind(Layout.S(W, "Spatter shrinks with distance"), "Spatter shrinks with distance", 1f, new ConfigDescription("0.14.30: splats behind hits get smaller the farther the blood flew (full size at 0.3 m, 0.4x by 2.8 m). 0 = as before 0.14.30 (they grew up to 1.5 m, so walls 1.5-2 m behind got the biggest).", new AcceptableValueRange<float>(0f, 1f)));
@@ -474,6 +478,7 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
                 World.ImpactAtlas = bundle.LoadAsset<Texture2D>("Assets/Textures/ImpactAtlas.png");
                 World.DripAtlas = bundle.LoadAsset<Texture2D>("Assets/Textures/DripAtlas.png");
                 World.StampShader = Load(bundle, "BloodStamp");
+                World.DragShader = Load(bundle, "BloodDrag");   // 1.2.91.6
                 Crown.Shader = Load(bundle, "BloodCrown");
                 World.GutTex = bundle.LoadAsset<Texture2D>("Assets/Textures/FleshGut.png");
                 World.MuscleTex = bundle.LoadAsset<Texture2D>("Assets/Textures/FleshMuscle.png");

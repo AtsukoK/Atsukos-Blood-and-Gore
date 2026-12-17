@@ -727,6 +727,8 @@ namespace Atsuko.BloodFlow
                     Q(Plugin.StreakChance, "smaller drops: chance of a thin short streak instead"),
                     Q(Plugin.StreakLen, "smaller drops: streak length (cm)"),
                     Q(Plugin.StreakWidth, "smaller drops: streak thickness (x)"),
+                    Q(Plugin.DragStreaks, "drag marks: long streaks the way a body was dragged"),
+                    Q(Plugin.DragStrength, "drag marks: strength"),
                     Q(Plugin.RainWash, "rain washes blood away (outdoors)"),
                     Q(Plugin.RainTest, "rain test: wash as if it rains"),
                     Q(Plugin.Footprints, "bloody footprints after walking through pools"),
