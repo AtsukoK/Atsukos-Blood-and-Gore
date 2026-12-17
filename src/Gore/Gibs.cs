@@ -304,6 +304,7 @@ namespace Atsuko.Gore
     // first hard landings and smears while it slides. No collider: it never touches a living player. At rest on a body it rides along.
     internal sealed class SimpleGib : MonoBehaviour
     {
+        internal static bool Alive(EFT.Player pl) { try { return pl.HealthController != null && pl.HealthController.IsAlive; } catch { return false; } }
         public Vector3 V, W; public float R = 0.01f, Size = 0.03f, Span; public Renderer Soft;
         static int bodyMask = -1;
         float born, slow, nextWobble, nextSmear; int marks; Vector3 lastP; bool sliding;
@@ -338,7 +339,10 @@ namespace Atsuko.Gore
                 if (n.y > 0.5f && V.sqrMagnitude < 0.35f * 0.35f) slow += dt * 4f;
                 if (n.y > 0.5f && (V.sqrMagnitude < 0.12f * 0.12f || slow > 1f))
                 {   // at rest: on a body it moves with it; then a plain mesh
-                    if (((1 << h.collider.gameObject.layer) & bodyMask) != 0 || h.collider.GetComponentInParent<EFT.Player>() != null) transform.SetParent(h.collider.transform, true);
+                    // 1.2.88 (user: a torn-off boot stuck in front of the face): never onto a living player (you): it would ride on your head
+                    var onP = h.collider.GetComponentInParent<EFT.Player>();
+                    if (onP != null && Alive(onP)) { Destroy(gameObject); return; }
+                    if (((1 << h.collider.gameObject.layer) & bodyMask) != 0 || onP != null) transform.SetParent(h.collider.transform, true);
                     Destroy(this); return;
                 }
             }
@@ -366,7 +370,8 @@ namespace Atsuko.Gore
                 if (h.collider == null || h.collider == col) continue;
                 if (((1 << h.collider.gameObject.layer) & bodyMask) != 0 || h.collider.attachedRigidbody != null)
                 {
-                    if (h.collider.GetComponent<GibSettle>() == null && h.collider.GetComponentInParent<EFT.Player>() != null) onBody = h.collider.transform;
+                    var onP = h.collider.GetComponentInParent<EFT.Player>();
+                    if (h.collider.GetComponent<GibSettle>() == null && onP != null && !SimpleGib.Alive(onP)) onBody = h.collider.transform;   // 1.2.88: not a living player
                     continue;
                 }
                 return true;   // the world
