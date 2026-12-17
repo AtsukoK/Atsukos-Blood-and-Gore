@@ -743,6 +743,8 @@ namespace Atsuko.BloodFlow
                     Q(Atsuko.Gore.Plugin.KillLimbChance, "chance the killing shot takes the limb"),
                     Q(Atsuko.Gore.Plugin.BlastLimbs, "explosions tear limbs off"),
                     Q(Atsuko.Gore.Plugin.BlastOpens, "explosions open the chest"),
+                    Q(Atsuko.Gore.Plugin.BlastRibChance, "explosion: chance the whole front of the ribcage opens"),
+                    Q(Atsuko.Gore.Plugin.BlastHeadChance, "explosion: chance the head is blown open"),
                     Q(Atsuko.Gore.Plugin.FullInsides, "ribcage and guts can be shot apart"),
                     Q(Atsuko.Gore.Plugin.InsidesWhole, "ribs and guts never break"),
                     Q(Atsuko.Gore.Plugin.SolidInsides, "EXPERIMENTAL: solid meat in chest / limb wounds (new bodies)"),

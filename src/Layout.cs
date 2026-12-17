@@ -79,7 +79,7 @@ namespace Atsuko.BloodFlow
                 "Limb wound hits in one place", "Limb wound size", "Gashes per limb", "Dismemberment ease", "Arms: ease", "Legs: ease",
                 "Killing shot takes the limb (chance)", "Limbs come off only once cut open", "Limb off: flung back first", "Limb off: fling time (s)", "Cut limbs use physics",
                 "Cut limbs keep physics (seconds)");
-            Put("16. Gore: explosions", "Explosions tear limbs off", "Explosion: limb torn off (chance)", "Explosion: limbs torn off at most",
+            Put("16. Gore: explosions", "Explosions tear limbs off", "Explosion: limb torn off (chance)", "Explosion: big ribcage opening chance", "Explosion: head blown open chance", "Explosion: limbs torn off at most",
                 "Explosion: pieces out at most (share of the body)", "Explosion: cut in half (experimental)",
                 "Explosion: cut in half keeps both halves ragdolls", "Explosion: upper body blast", "Explosion: upper body blast within (m)",
                 "Explosion: upper body blast chance", "Explosion: cut in half chance", "Explosion: cut in half chance on a direct hit",
@@ -95,7 +95,7 @@ namespace Atsuko.BloodFlow
                 "Off-screen bodies update slowly", "Corpse shadows up to (m)", "Hide small gear on corpses beyond (m)", "Small gear size (m)",
                 "Hide dead bodies behind walls", "Hide behind walls: not closer than (m)", "Hide behind walls: look ahead (s)",
                 "Hide behind walls: hide after (s)", "Hide behind walls: peek reach (m)", "Bodies behind walls count as out of view",
-                "Dead bodies out of view keep trickling", "Off-screen angle (degrees)", "Stains kept", "Blood layers on one spot", "Leftover stains kept", "Leftover stains: share of small drops", "Body blood resolution",
+                "Dead bodies out of view keep trickling", "Off-screen angle (degrees)", "Stains kept", "Blood layers on one spot", "Soaked spots: new blood replaces covered layers", "Slim decal boxes", "Slim decal boxes: least depth (m)", "Tight splat boxes", "Performance check: run now", "Leftover stains kept", "Leftover stains: share of small drops", "Body blood resolution",
                 "Explosion gore: work per frame (ms)", "Cut gear in the next frames", "Cut gear on a background thread",
                 "Cut skin on a background thread", "Prepare bodies nearer than (m)", "Read body meshes ahead", "Keep cut mesh data",
                 "Spray: trace drops on worker threads");
