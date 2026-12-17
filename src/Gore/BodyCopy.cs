@@ -271,8 +271,9 @@ namespace Atsuko.Gore
             Transform bone2 = null; float w2 = 0f;
             if (pl != null && Anchor(((Component)pl).transform, at, out var ab1, out bone2, out w2)) bone = ab1;
             var list = StateOf(s).Holes;
-            // 1.2.88: at most 5 cm into the body (the shader's hole has a flat bottom there): only the near side opens, never the back
-            Vector3 a = at + n * outside, b = at - n * Mathf.Clamp(r * 0.8f, 0.03f, 0.05f);
+            // 1.2.88: flat bottom (the shader's hole stops there): as deep as a shot hole's round end used to reach (r * 1.8, so an inner
+            // shirt layer under a jacket is opened too), but at most 8 cm: only the near side opens, never the back of the body
+            Vector3 a = at + n * outside, b = at - n * Mathf.Clamp(r * 1.8f, 0.03f, 0.08f);
             if (list.Count >= MaxHoles)
             {
                 // full: the nearest hole grows a little instead

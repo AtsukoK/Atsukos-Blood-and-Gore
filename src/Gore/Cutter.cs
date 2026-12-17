@@ -812,7 +812,7 @@ namespace Atsuko.Gore
             // pass 1: every skin (hidden lods too, so they match when they switch): what hangs on the limb, where it is drawn now; the
             // limb's radius at the cut
             var work = new List<(SkinnedMeshRenderer s, Mesh m, Vector3[] wv, bool[] sub, bool shown)>();
-            float rs = 0f; int rn = 0;
+            float rs = 0f; int rn = 0; var rList = new List<float>();   // 1.2.88: samples kept for the median
             // 1.0.32 (user: hands / forearms left dangling on a cut arm): the hands mesh is not in the body's renderer list, so it was
             // never cut. Every other skinned mesh on the body counts too (gloves, wrist gear; only what is weighted to the limb goes)
             var skinsAll = Skins(p); var extra = new List<string>();
@@ -866,7 +866,7 @@ namespace Atsuko.Gore
                         swv[i] = tp + tr * lvv[i];
                         if (!sSub[i]) continue;
                         Vector3 d = swv[i] - C; float al = Vector3.Dot(d, ax);
-                        if (al > -0.025f && al < 0.025f) { rs += (d - ax * al).magnitude; rn++; }
+                        if (al > -0.025f && al < 0.025f) { float rr = (d - ax * al).magnitude; rs += rr; rn++; rList.Add(rr); }
                     }
                     shaderWork.Add((s, bk, swv, sSub, sFar, sOn));
                     continue;
@@ -912,11 +912,11 @@ namespace Atsuko.Gore
                     {
                         if (!sub[i]) continue;
                         Vector3 d = wv[i] - C; float al = Vector3.Dot(d, ax);
-                        if (al > -0.025f && al < 0.025f) { rs += (d - ax * al).magnitude; rn++; }
+                        if (al > -0.025f && al < 0.025f) { float rr = (d - ax * al).magnitude; rs += rr; rn++; rList.Add(rr); }
                     }
                 work.Add((s, m, wv, sub, shown));
             }
-            float r0 = rn > 0 ? Mathf.Clamp(rs / rn, 0.02f, forceCut != null ? 0.24f : 0.12f) : (forceCut != null ? 0.14f : 0.045f);
+            float r0 = rn > 0 ? Mathf.Clamp(LimbR(rList, rs / rn, cut, forceCut != null), 0.02f, forceCut != null ? 0.24f : 0.12f) : (forceCut != null ? 0.14f : 0.045f);
             // the ragged line: up to +-0.45 r0 along the bone, round the limb by noise (a head: at its joint, by weights only)
             float Rag(Vector3 d) => head ? -9f : RagAt(d, e1, e2, r0, seed);
             msSkins = swSever.Elapsed.TotalMilliseconds;
@@ -1122,6 +1122,19 @@ namespace Atsuko.Gore
             double msAll = swSever.Elapsed.TotalMilliseconds;
             Plugin.Detail($"[Gore] cut {p.Profile?.Nickname} at {cut.name} {tpos * 100f:0}% along (hit {hit.name}), limb radius {rad:0.000}, edges {stumpEdge.Count}/{pieceEdge.Count}, colliders off {off}, moved to the piece {moved}, triangles out per skin [{string.Join(", ", report)}], {hiddenLater.Count} hidden lod(s) later, took {msAll:0.0} ms (skins {msSkins:0.0}, piece {msPiece:0.0}, rest {msAll - msSkins - msPiece:0.0}{(GC.CollectionCount(0) != gcSever ? ", memory cleanup ran" : "")})");
             return true;
+        }
+
+        // 1.2.88 (user: stump caps far wider than the leg; log: thigh 0.102, upper arm 0.080, calf 0.073 m): the mean distance of the
+        // skin round the cut was pulled out by loose cloth and gear weighted to the limb. The median now, held to a limb's real size.
+        static float LimbR(List<float> rl, float mean, Transform cut, bool forced)
+        {
+            if (rl.Count < 5) return mean;
+            rl.Sort();
+            float med = rl[rl.Count / 2];
+            if (forced) return med;
+            string n = cut != null ? cut.name : "";
+            float max = n.Contains("Thigh") ? 0.08f : n.Contains("Calf") ? 0.058f : n.Contains("Upperarm") ? 0.055f : n.Contains("Forearm") ? 0.045f : 0.12f;
+            return Mathf.Min(med, max);
         }
 
         static float RagAt(Vector3 d, Vector3 e1, Vector3 e2, float r0, float seed)
