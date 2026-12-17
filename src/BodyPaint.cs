@@ -212,6 +212,36 @@ namespace Atsuko.BloodFlow
             return true;
         }
 
+        // 1.2.91.4 (rain): the blood layer of body parts out in the rain fades (their material's _DecalPower) down to 'floor'
+        static readonly Dictionary<Renderer, (float until, bool open)> rained = new Dictionary<Renderer, (float, bool)>();
+        static float lastWash;
+        internal static void Wash(float perSec, float floor, Func<Vector3, bool> open)
+        {
+            float t = Time.time;
+            if (t - lastWash < 0.25f) return;
+            float dt = Mathf.Min(t - lastWash, 1f);
+            lastWash = t;
+            if (!Ready) return;
+            int rays = 8;
+            foreach (var kv in inst)
+            {
+                var r = kv.Key; var mat = kv.Value;
+                if (r == null || mat == null) continue;
+                if (!rained.TryGetValue(r, out var o) || t > o.until)
+                {
+                    if (rays <= 0) continue;
+                    rays--;
+                    o = (t + 8f, open(r.bounds.center + Vector3.up * (r.bounds.extents.y + 0.05f)));
+                    rained[r] = o;
+                }
+                if (!o.open) continue;
+                float pw = mat.GetFloat(_DecalPower);
+                if (pw <= floor) continue;
+                mat.SetFloat(_DecalPower, Mathf.Max(floor, pw - perSec * dt));
+            }
+            if (rained.Count > 512) { deadTmp.Clear(); foreach (var kv in rained) if (kv.Key == null || !inst.ContainsKey(kv.Key)) deadTmp.Add(kv.Key); foreach (var r in deadTmp) rained.Remove(r); deadTmp.Clear(); }
+        }
+
         internal static string Summary() => Ready ? $"body paints {Painted} ({Draws} draws, {Dropped} skipped, {Deferred} frames left for later), waiting {high.Count + low.Count}, body blood layers {layers?.Count ?? 0} (freed {LayersFreed} of gone body parts)" : "bodies off";
     }
 }

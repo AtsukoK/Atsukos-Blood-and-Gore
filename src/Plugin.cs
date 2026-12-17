@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91.3")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91.4")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -38,6 +38,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<bool> OffScreenSlow, CurvedRuns, ShaderRuns, TestRuns, TestPool, WetWounds, DebugBoxes, KeepWoundsRoundOpenings;
         internal static ConfigEntry<bool> HeadNoSkull;   // 1.2.41
         static float headBrainSet = -1f;
+        internal static ConfigEntry<bool> RainWash, RainTest, Footprints;   // 1.2.91.4
         internal static ConfigEntry<bool> SmoothStreams, WoundsByEnergy, Gushes, Ooze, HeadWounds, BlastWounds, VisibleDrops, Mist, EdgeDrips, FleshWounds, HitPools, Enabled, Wounds, Trickles, Pools, Spray, Runs, Drips, DripsSelf, FloorImpacts, OwnShapes, Report, ExitAlways, Behind, PoolsFollow, Arterial, TestNow, TestShapes, GameWall, StreakTurn, HfxPictures, HfxDecalsOff, Squibs, OwnStamps, MediumSplats, FlipStamps, MistClouds, SpreadingSplats, Splashes, EdgeRuns, DarkenGameBlood, ReplaceGameBlood, LightMode, SizeByPower, HeadPourNeck, BloodDries, OpenPlumeMist, OpenBigSplat, FeetRose, HeadWallSplat, HeadKeepSize, CollarSoak, HeadSideSplats;
         internal static ConfigEntry<float> DryTime, OldLighter, ExitSpread, DripRate, DripSize, DripSpread;   // 1.2.57
         internal static ConfigEntry<bool> BatchFlights;   // perf branch
@@ -57,7 +58,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> RangeDummyTurn, ShotSide, ShotAbove, ShotDist;   // 1.2.4
         internal static ConfigEntry<KeyboardShortcut> RangeTurnLeftKey, RangeTurnRightKey;
         internal static ConfigEntry<string> FlightPathsCfg;   // 1.2.5 flight path editor
-        internal static ConfigEntry<float> PoolArms, PoolArmLen, PoolArmWidth, PoolVary, SplashArms, RunWidth, RunsPerSplat, RunChance, RunVary, RunMinSize, ExitChance, StreakChance, StreakLen, StreakWidth, CeilDrips, CeilDripSize, CeilDripTime, CeilSize;   // 1.2.19 pools, runs, ceiling
+        internal static ConfigEntry<float> PoolArms, PoolArmLen, PoolArmWidth, PoolVary, SplashArms, RunWidth, RunsPerSplat, RunChance, RunVary, RunMinSize, ExitChance, StreakChance, StreakLen, StreakWidth, RainWashMin, RainBodyFloor, RainMin, FootSteps, FootRange, FootSize, CeilDrips, CeilDripSize, CeilDripTime, CeilSize;   // 1.2.19 pools, runs, ceiling
         internal static ConfigEntry<string> CalibreCfg;       // 1.2.18 per-calibre multipliers
         internal static ConfigEntry<string> CalibreOwnCfg;
         internal static ConfigEntry<string> DecalPicks;
@@ -188,6 +189,15 @@ namespace Atsuko.BloodFlow
             StreakChance = Config.Bind(Layout.S(W, "Wall runs: small drops: thin streak chance"), "Wall runs: small drops: thin streak chance", 0f, new ConfigDescription("1.2.91.2: a drop smaller than Wall runs: smallest stain that runs leaves a thin short streak under it this often (0.3 = about one in three). 0 (default, JJ: small drops should not run) = small drops stay plain dots. Only matters when the smallest size is above 0. Live.", new AcceptableValueRange<float>(0f, 1f)));
             StreakLen = Config.Bind(Layout.S(W, "Wall runs: small drops: streak length (cm)"), "Wall runs: small drops: streak length (cm)", 4f, new ConfigDescription("1.2.91.1: about how long the thin streaks of small drops are (each one 0.5x to 1.5x this). Live.", new AcceptableValueRange<float>(0.5f, 30f)));
             StreakWidth = Config.Bind(Layout.S(W, "Wall runs: small drops: streak thickness (x)"), "Wall runs: small drops: streak thickness (x)", 0.4f, new ConfigDescription("1.2.91.1: how thick the thin streaks are against a normal run (0.4 = less than half; Wall runs: thickness still applies on top). Live.", new AcceptableValueRange<float>(0.1f, 1.5f)));
+            RainWash = Config.Bind(Layout.S(W, "Rain washes blood away"), "Rain washes blood away", false, "1.2.91.4 (JJ): in rain, blood out in the open (open sky above it; not under a roof or on ceilings) slowly shrinks and is washed away: pools, splats, wall runs and stains. The blood on bodies out in the rain fades too. Heavier rain = faster. Off = blood stays as before. Live.");
+            RainWashMin = Config.Bind(Layout.S(W, "Rain: minutes to wash away"), "Rain: minutes to wash away", 6f, new ConfigDescription("1.2.91.4: in full rain, blood out in the open is gone after about this many minutes (light rain takes longer: rain 0.3 = about 3x as long). Live.", new AcceptableValueRange<float>(0.5f, 60f)));
+            RainBodyFloor = Config.Bind(Layout.S(W, "Rain: body blood washes down to"), "Rain: body blood washes down to", 0.35f, new ConfigDescription("1.2.91.4: how much of the blood soaked into bodies and clothes stays in the rain (0.35 = a third; 0 = all of it washes off, wounds too; 1 = none washes off). Live.", new AcceptableValueRange<float>(0f, 1f)));
+            RainMin = Config.Bind(Layout.S(W, "Rain: weakest rain that washes"), "Rain: weakest rain that washes", 0.1f, new ConfigDescription("1.2.91.4: rain weaker than this (0 = dry, 1 = the heaviest) washes nothing. Live.", new AcceptableValueRange<float>(0f, 1f)));
+            RainTest = Config.Bind(Layout.S(W, "Rain: test as if it rains"), "Rain: test as if it rains", false, "1.2.91.4: for trying it out: washes as in the heaviest rain, whatever the weather (still only blood out in the open). Switch off after.");
+            Footprints = Config.Bind(Layout.S(W, "Bloody footprints"), "Bloody footprints", false, "1.2.91.4 (JJ): someone who walks through a wet blood pool (you, bots, other players near you) leaves a short trail of bloody prints, each one fainter. Live.");
+            FootSteps = Config.Bind(Layout.S(W, "Footprints: steps after a pool"), "Footprints: steps after a pool", 6f, new ConfigDescription("1.2.91.4: how many prints after stepping out of a pool. Live.", new AcceptableValueRange<float>(1f, 20f)));
+            FootRange = Config.Bind(Layout.S(W, "Footprints: range (m)"), "Footprints: range (m)", 30f, new ConfigDescription("1.2.91.4: only people within this distance of you leave prints (less work). Live.", new AcceptableValueRange<float>(5f, 150f)));
+            FootSize = Config.Bind(Layout.S(W, "Footprints: size (x)"), "Footprints: size (x)", 1f, new ConfigDescription("1.2.91.4: size of the prints (1 = about a boot, 25 cm). Live.", new AcceptableValueRange<float>(0.4f, 2f)));
             RunVary = Config.Bind(Layout.S(W, "Wall runs: length variation"), "Wall runs: length variation", 1f, new ConfigDescription("1.2.19: how different the run lengths are. 1 = as before (mostly short, a few long); 0 = all about the same length (about 10 cm x Run length); 2 = more very short and more very long. Live.", new AcceptableValueRange<float>(0f, 2f)));
             CeilDrips = Config.Bind(Layout.S(W, "Ceiling drips: how many"), "Ceiling drips: how many", 1f, new ConfigDescription("1.2.19: blood on a ceiling drips onto the floor below: 1-3 drops per stain (x). 0 = none. Live.", new AcceptableValueRange<float>(0f, 4f)));
             CeilDripSize = Config.Bind(Layout.S(W, "Ceiling drips: drop size"), "Ceiling drips: drop size", 1f, new ConfigDescription("1.2.19: size of the drops falling from the ceiling (x). Live.", new AcceptableValueRange<float>(0.3f, 3f)));

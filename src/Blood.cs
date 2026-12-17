@@ -145,6 +145,8 @@ namespace Atsuko.BloodFlow
             Part(6); try { Squib.Draw(cam); } catch (Exception ex) { Fault("wound bursts", ex); }
             Part(7); try { Atsuko.BloodFlow.Mist.Draw(cam); } catch (Exception ex) { Fault("mist clouds", ex); }
             Part(8); try { Crown.Draw(cam); } catch (Exception ex) { Fault("landing splashes", ex); }
+            try { Rain.Tick(); } catch (Exception ex) { Fault("rain wash", ex); }   // 1.2.91.4
+            try { Footprints.Tick(cam); } catch (Exception ex) { Fault("footprints", ex); }   // 1.2.91.4
             Part(9); try { BodyPaint.Pump(); } catch (Exception ex) { Fault("body paint", ex); }
             Part(10); try { World.Flush(); } catch (Exception ex) { Fault("world upload", ex); }
             try { Range.Tick(); } catch (Exception ex) { Fault("test range", ex); }   // 1.2.0
@@ -176,7 +178,7 @@ namespace Atsuko.BloodFlow
                 fSum = 0; fMax = 0; fN = 0; f25 = 0; f50 = 0;
                 if (Plugin.Report.Value && hits > 0 && frames > 0)
                     Plugin.Log.LogInfo($"[BloodFlow] last 30 s: {hits} hits; wounds {Bodies.WoundsMade} (exits {Bodies.ExitsMade}), trickle steps {Bodies.TrickleSteps}, drips {Bodies.DripsMade}, pools {Bodies.PoolsMade}, bodies {Bodies.Count} ({Bodies.StillCount} still, {Bodies.StillSkipped} still updates skipped, off screen most at once {Bodies.OffScreenMost}); " +
-                        $"{BodyPaint.Summary()}; {Spray.Summary()}; {World.Summary()}; own exit sprays {Spray.OwnSprays}; distant hits kept {Bodies.FarHitsKept} made real {Bodies.FarHitsMade}; scoped far {ScopeReach.Used}; game wall blood {World.GameWall} (replaced by own splats {Hooks.GameReplaced}); {Artery.Summary()}; {Gush.Summary()}; {Airborne.Summary()}; {Squib.Summary()}; {Atsuko.BloodFlow.Mist.Summary()}; {Crown.Summary()}; time {msSum / frames:F3} ms avg, {msMax:F2} ms most{(Plugin.LightMode.Value ? " (light mode)" : "")}; {PartsLine(frames)}");
+                        $"{BodyPaint.Summary()}; {Rain.Summary()}; footprints {(Plugin.Footprints.Value ? Atsuko.BloodFlow.Footprints.Prints.ToString() : "off")}; {Spray.Summary()}; {World.Summary()}; own exit sprays {Spray.OwnSprays}; distant hits kept {Bodies.FarHitsKept} made real {Bodies.FarHitsMade}; scoped far {ScopeReach.Used}; game wall blood {World.GameWall} (replaced by own splats {Hooks.GameReplaced}); {Artery.Summary()}; {Gush.Summary()}; {Airborne.Summary()}; {Squib.Summary()}; {Atsuko.BloodFlow.Mist.Summary()}; {Crown.Summary()}; time {msSum / frames:F3} ms avg, {msMax:F2} ms most{(Plugin.LightMode.Value ? " (light mode)" : "")}; {PartsLine(frames)}");
                 nextReport = Time.time + 30f;
                 if (!(Plugin.Report.Value && hits > 0 && frames > 0)) for (int i = 0; i < partSum.Length; i++) { partSum[i] = 0; partMax[i] = 0; }
                 msSum = 0; msMax = 0; frames = 0; hits = 0; Bodies.OffScreenMost = 0;

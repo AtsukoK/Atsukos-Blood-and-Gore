@@ -225,6 +225,7 @@ namespace Atsuko.BloodFlow
                     UnityEngine.Object.Destroy(mat);
                 }
             all.Clear(); crowd.Clear();
+            try { Rain.Clear(); Footprints.Clear(); } catch { }   // 1.2.91.4
             Stains = Drops = Pools = Runs = Spatter = Smears = Flows = Needles = Streaks = Puddles = Splats = Wounds = Flesh = Stamped = CutEdges = null;
             R = null; meshes = null; cams = null;
         }
@@ -584,6 +585,65 @@ namespace Atsuko.BloodFlow
             else if (k.MH != null) Leave(k, s);
             k.Owner[s] = id;
             return s;
+        }
+
+        // 1.2.91.4 (rain, footprints): the middle and surface normal of an own-shader decal in a slot; false = hidden / empty
+        internal static bool Where(Kind k, int slot, out Vector3 c, out Vector3 n)
+        {
+            c = n = Vector3.zero;
+            if (k == null || slot < 0 || slot >= k.Cap || k.Meshes == null) return false;
+            var m = k.Meshes[slot / k.ChunkSize];
+            if (m == null || m.Mesh == null) return false;
+            int b = (slot % k.ChunkSize) * 24;
+            Vector3 size = m.Normals[b];
+            if (size.x <= 1e-4f || size.z <= 1e-4f) return false;
+            Vector4 u0 = m.Uvs0[b], u1 = m.Uvs1[b], u2 = m.Uvs2[b];
+            c = new Vector3(u0.w, u1.w, u2.w);
+            n = new Vector3(u1.x, u1.y, u1.z);
+            return true;
+        }
+
+        // the decal's data (tangent channel: x start time, y, z, w its size in metres for pools / splats / runs / stamps)
+        internal static Vector4 Data(Kind k, int slot)
+        {
+            var m = k.Meshes[slot / k.ChunkSize];
+            return m == null ? Vector4.zero : m.Tangents[(slot % k.ChunkSize) * 24];
+        }
+
+        // 1.2.91.4 (rain): shrinks an own-shader decal round its middle by 'ratio' (on the surface; its depth stays): the box, its size
+        // and the size data the shaders read in metres (pool radius and arms, splat radius, run width and bend room, stamp half size)
+        internal static bool Wash(Kind k, int slot, float ratio)
+        {
+            if (k == null || slot < 0 || slot >= k.Cap || ratio <= 0f || ratio >= 1f) return false;
+            int ci = slot / k.ChunkSize;
+            var m = k.Meshes[ci];
+            if (m == null || m.Mesh == null) return false;
+            int b = (slot % k.ChunkSize) * 24;
+            Vector3 size = m.Normals[b];
+            if (size.x <= 1e-4f || size.z <= 1e-4f) return false;
+            Vector4 u0 = m.Uvs0[b], u1 = m.Uvs1[b], u2 = m.Uvs2[b];
+            Vector3 c = new Vector3(u0.w, u1.w, u2.w), right = new Vector3(u0.x, u0.y, u0.z), up = new Vector3(u1.x, u1.y, u1.z), along = new Vector3(u2.x, u2.y, u2.z);
+            size.x *= ratio; size.z *= ratio;
+            Vector4 data = m.Tangents[b]; data.w *= ratio;
+            for (int i = 0; i < 24; i++)
+            {
+                Vector3 d = m.Vertices[b + i] - c;
+                m.Vertices[b + i] = c + right * (Vector3.Dot(d, right) * ratio) + up * Vector3.Dot(d, up) + along * (Vector3.Dot(d, along) * ratio);
+                m.Normals[b + i] = size;
+                m.Tangents[b + i] = data;
+                if (k == Puddles)
+                {
+                    Vector4 a = k.Uv3[ci][b + i]; a.y *= ratio; a.w *= ratio; k.Uv3[ci][b + i] = a;
+                    Vector4 a2 = k.Uv4[ci][b + i]; a2.y *= ratio; a2.w *= ratio; k.Uv4[ci][b + i] = a2;
+                }
+                else if (k == Streaks)
+                {
+                    Vector4 a = k.Uv3[ci][b + i]; a.z *= ratio; k.Uv3[ci][b + i] = a;
+                }
+            }
+            k.Dirty = true;
+            k.ChunkDirty[ci] = true;
+            return true;
         }
 
         // gives an own-shader slot back: drawn as nothing
