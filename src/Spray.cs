@@ -1047,8 +1047,9 @@ namespace Atsuko.BloodFlow
                 if (World.Drips && Mathf.Abs(n.y) < 0.35f && Plugin.DripChance.Value > 0f) World.Stamp(p, n, wa, Rand(0.07f, 0.12f), World.WallDrips);   // 0.14.23
                 else
                 {
-                    World.Stamp(p, n, wa, Rand(0.035f, 0.065f), World.Impacts ? (Vector3.Dot(-l.Dir, n) > Plugin.RoundAt.Value ? World.ImpactRound : World.ImpactAngled) : World.StampDrops);
-                    if (Plugin.Runs.Value && Mathf.Abs(n.y) < 0.4f) StartRun(p, n, 0.07f, 0f, default, 1f);
+                    float ssz = Rand(0.035f, 0.065f);
+                    World.Stamp(p, n, wa, ssz, World.Impacts ? (Vector3.Dot(-l.Dir, n) > Plugin.RoundAt.Value ? World.ImpactRound : World.ImpactAngled) : World.StampDrops);
+                    if (Plugin.Runs.Value && Mathf.Abs(n.y) < 0.4f && RunsFrom(ssz)) StartRun(p, n, 0.07f, 0f, default, 1f);
                 }
                 WallBlobs++;
                 Raycasts++;
@@ -1646,7 +1647,7 @@ namespace Atsuko.BloodFlow
                 if (lf) return;
                 if (l.Main || Random.value < 0.35f) Crown(c, n, along, sz, stretch, l.Travel, l.Main ? l.Size : l.Size * 0.5f);
                 if (n.y > 0.6f && edgeChecks.Count < 24) edgeChecks.Enqueue((c, n, sz));
-                if (Plugin.Runs.Value && Mathf.Abs(n.y) < 0.4f)
+                if (Plugin.Runs.Value && Mathf.Abs(n.y) < 0.4f && RunsFrom(sz))
                 {
                     // thin straight runs over the splat: long from its wet middle, short from its edge (user 2026-12-05)
                     float kf = Random.Range(4, 7 + 2 * Mathf.RoundToInt(l.Size)) * Plugin.RunsPerSplat.Value;   // 1.2.19
@@ -1981,13 +1982,16 @@ namespace Atsuko.BloodFlow
         }
 
         // a stain was made (ours or the game's): on a wall a big one may run down; on a ceiling it drips
+        // 1.2.91.1 (JJ): only stains at least Wall runs: smallest stain that runs (cm) across start runs down a wall
+        internal static bool RunsFrom(float sizeM) => sizeM * 100f >= Plugin.RunMinSize.Value;
+
         internal static void OnStain(Vector3 p, Vector3 n, float size, float chance, Vector3 momentum = default)
         {
             if (!Plugin.Runs.Value || !World.Ready || chance <= 0f) return;
             if (Mathf.Abs(n.y) < 0.4f)
             {
                 if (noRunFrame == Time.frameCount && (p - noRunAt).sqrMagnitude < 0.05f * 0.05f) return;   // 1.2.32: it slashed up, its run starts at the slash end
-                if (Random.value < chance * Plugin.RunChance.Value) StartRun(p, n, size, 0f, momentum);   // 1.2.19 run chance
+                if (RunsFrom(size) && Random.value < chance * Plugin.RunChance.Value) StartRun(p, n, size, 0f, momentum);   // 1.2.19 run chance; 1.2.91.1 smallest size
             }
             else if (n.y < -0.6f && Plugin.CeilDrips.Value > 0f && Random.value < chance + 0.3f)
             {

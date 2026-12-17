@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91.1")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -57,7 +57,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> RangeDummyTurn, ShotSide, ShotAbove, ShotDist;   // 1.2.4
         internal static ConfigEntry<KeyboardShortcut> RangeTurnLeftKey, RangeTurnRightKey;
         internal static ConfigEntry<string> FlightPathsCfg;   // 1.2.5 flight path editor
-        internal static ConfigEntry<float> PoolArms, PoolArmLen, PoolArmWidth, PoolVary, SplashArms, RunWidth, RunsPerSplat, RunChance, RunVary, CeilDrips, CeilDripSize, CeilDripTime, CeilSize;   // 1.2.19 pools, runs, ceiling
+        internal static ConfigEntry<float> PoolArms, PoolArmLen, PoolArmWidth, PoolVary, SplashArms, RunWidth, RunsPerSplat, RunChance, RunVary, RunMinSize, ExitChance, CeilDrips, CeilDripSize, CeilDripTime, CeilSize;   // 1.2.19 pools, runs, ceiling
         internal static ConfigEntry<string> CalibreCfg;       // 1.2.18 per-calibre multipliers
         internal static ConfigEntry<string> CalibreOwnCfg;
         internal static ConfigEntry<string> DecalPicks;
@@ -148,6 +148,7 @@ namespace Atsuko.BloodFlow
             WoundSize = Config.Bind(Layout.S(B, "Wound size"), "Wound size", 1f, new ConfigDescription("", new AcceptableValueRange<float>(0.4f, 2.5f)));
             Trickles = Config.Bind(Layout.S(B, "Blood runs down bodies"), "Blood runs down bodies", true, "Blood trickles from bleeding wounds down the body, then drips to the ground.");
             ExitAlways = Config.Bind(Layout.S(B, "Exit on every hit"), "Exit on every hit", true, "Every hit that is not stopped by armour goes through: an exit wound and blood behind the body, also on ragdolls. Off: only strong rounds go through, sometimes.");
+            ExitChance = Config.Bind(Layout.S(B, "Exit chance (x)"), "Exit chance (x)", 1f, new ConfigDescription("1.2.91.1 (JJ): how often a hit goes through (an exit wound and blood behind the body). With Exit on every hit OFF the chance comes from the round: AP and fast rifle rounds go through often, HP and soft pistol rounds rarely; this scales it (0.3 = exits are rare, 2-3 = most rounds go through, 0 = never). With Exit on every hit ON every hit starts at full chance and this scales it the same way (0.5 = about every other hit). 1 = as before. Per-calibre Exit chance (hit designer) still works on top. Live.", new AcceptableValueRange<float>(0f, 3f)));
             WoundsByEnergy = Config.Bind(Layout.S(B, "Wounds follow the round energy"), "Wounds follow the round energy", true, "Wound size and depth, and how big the exit wound is, follow the bullet's energy where it hit (a 5.45 rifle round stays as before; pistols smaller, full rifle rounds bigger, .338 / slugs blow out big exits). Off: calibre x speed as before.");
             Arterial = Config.Bind(Layout.S(B, "Arterial sprays"), "Arterial sprays", true, "A hit on the neck, a thigh, an upper arm (or now and then the upper chest) can open an artery: it throws a jet with every heartbeat, fading out after death.");
             ArterialChance = Config.Bind(Layout.S(B, "Arterial chance"), "Arterial chance", 1f, new ConfigDescription("x the chance per body part (neck 75%, thigh 35%, upper arm 25%, upper chest 12%).", new AcceptableValueRange<float>(0f, 3f)));
@@ -183,6 +184,7 @@ namespace Atsuko.BloodFlow
             RunWidth = Config.Bind(Layout.S(W, "Wall runs: thickness"), "Wall runs: thickness", 1f, new ConfigDescription("1.2.19: how thick the runs down walls are (x; 1 = thin lines of 3.5-8 mm). Live for new runs.", new AcceptableValueRange<float>(0.3f, 4f)));
             RunsPerSplat = Config.Bind(Layout.S(W, "Wall runs: how many per big splat"), "Wall runs: how many per big splat", 1f, new ConfigDescription("1.2.19: big wall splats get 4-8 runs over them; this many times that. 0 = none from big splats. Live.", new AcceptableValueRange<float>(0f, 3f)));
             RunChance = Config.Bind(Layout.S(W, "Wall runs: how often drops start one"), "Wall runs: how often drops start one", 1f, new ConfigDescription("1.2.19: the chance that a drop or stain on a wall starts a run (x; 3 = three times as often, at most always). Live.", new AcceptableValueRange<float>(0f, 3f)));
+            RunMinSize = Config.Bind(Layout.S(W, "Wall runs: smallest stain that runs (cm)"), "Wall runs: smallest stain that runs (cm)", 0f, new ConfigDescription("1.2.91.1 (JJ): only blood on a wall at least this big (cm across) runs down; smaller drops and spatter stay as dots. 0 = as before (any stain may run). About 5 = only bigger drops, 10-15 = only the big splats. Live.", new AcceptableValueRange<float>(0f, 40f)));
             RunVary = Config.Bind(Layout.S(W, "Wall runs: length variation"), "Wall runs: length variation", 1f, new ConfigDescription("1.2.19: how different the run lengths are. 1 = as before (mostly short, a few long); 0 = all about the same length (about 10 cm x Run length); 2 = more very short and more very long. Live.", new AcceptableValueRange<float>(0f, 2f)));
             CeilDrips = Config.Bind(Layout.S(W, "Ceiling drips: how many"), "Ceiling drips: how many", 1f, new ConfigDescription("1.2.19: blood on a ceiling drips onto the floor below: 1-3 drops per stain (x). 0 = none. Live.", new AcceptableValueRange<float>(0f, 4f)));
             CeilDripSize = Config.Bind(Layout.S(W, "Ceiling drips: drop size"), "Ceiling drips: drop size", 1f, new ConfigDescription("1.2.19: size of the drops falling from the ceiling (x). Live.", new AcceptableValueRange<float>(0.3f, 3f)));

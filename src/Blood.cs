@@ -65,6 +65,15 @@ namespace Atsuko.BloodFlow
 
         static float Rand(float a, float b) => UnityEngine.Random.Range(a, b);
 
+        // 1.2.91.1 (JJ): the chance a hit goes through. ammo = the round's own chance (penetration, energy, punch);
+        // Exit on every hit = full chance; heads at least half; then the master Exit chance (x) slider scales it.
+        internal static float ExitOdds(float ammo, bool head)
+        {
+            float p = Plugin.ExitAlways.Value ? 1f : ammo;
+            if (head) p = Mathf.Max(p, 0.5f);
+            return p * Plugin.ExitChance.Value;
+        }
+
         internal static void Fault(string where, Exception e)
         {
             faults.TryGetValue(where, out int n);
@@ -301,8 +310,7 @@ namespace Atsuko.BloodFlow
             if (hn.sqrMagnitude < 0.01f) hn = -dir;
             Bodies.KeepFarHit(body, new FarHit { Bone = bone, LP = bone.InverseTransformPoint(hp), LN = bone.InverseTransformDirection(hn.normalized), Exit = false, Neck = neck, Bare = bare,
                 Strength = strength, Paint = 0.045f * Mathf.Lerp(cal, punch * 0.8f, 0.5f) * Plugin.WoundSize.Value, Part = bpc.BodyPartType });
-            float pExit = Plugin.ExitAlways.Value ? 1f : Mathf.Max(Mathf.InverseLerp(15f, 50f, s.PenetrationPower) * Mathf.Lerp(0.5f, 1f, energy), Mathf.InverseLerp(0.75f, 1.2f, punch));
-            if (bpc.BodyPartType == EBodyPart.Head) pExit = Mathf.Max(pExit, 0.5f);
+            float pExit = ExitOdds(Mathf.Max(Mathf.InverseLerp(15f, 50f, s.PenetrationPower) * Mathf.Lerp(0.5f, 1f, energy), Mathf.InverseLerp(0.75f, 1.2f, punch)), bpc.BodyPartType == EBodyPart.Head);
             if (col == null || UnityEngine.Random.value >= pExit) return;
             if (!col.Raycast(new Ray(hp + dir * 0.7f, -dir), out var h, 0.7f) || (h.point - hp).sqrMagnitude <= 0.03f * 0.03f) return;
             Bodies.KeepFarHit(body, new FarHit { Bone = bone, LP = bone.InverseTransformPoint(h.point), LN = bone.InverseTransformDirection(h.normal), Exit = true, Neck = neck, Bare = true,
@@ -374,8 +382,7 @@ namespace Atsuko.BloodFlow
             try { if (body.Dead && body.PoolMade) Bodies.HitPool(body, hp, strength); } catch (Exception ex) { Fault("hit pool", ex); }
 
             // through the body: an exit wound and blood behind it (every hit, also on ragdolls, unless set otherwise)
-            float pExit = Plugin.ExitAlways.Value ? 1f : Mathf.Max(Mathf.InverseLerp(15f, 50f, s.PenetrationPower) * Mathf.Lerp(0.5f, 1f, energy), Mathf.InverseLerp(0.75f, 1.2f, punch));
-            if (bpc.BodyPartType == EBodyPart.Head) pExit = Mathf.Max(pExit, 0.5f);
+            float pExit = ExitOdds(Mathf.Max(Mathf.InverseLerp(15f, 50f, s.PenetrationPower) * Mathf.Lerp(0.5f, 1f, energy), Mathf.InverseLerp(0.75f, 1.2f, punch)), bpc.BodyPartType == EBodyPart.Head);
             pExit *= CalMods.Now(CalMods.K("exitodds"));   // 1.2.18
             if (UnityEngine.Random.value < pExit)
             {
@@ -445,8 +452,7 @@ namespace Atsuko.BloodFlow
             try { Spray.AllRound(hp, hn, energy, sz, body.Root); } catch (Exception ex) { Fault("creature drops", ex); }
             try { Spray.Under(hp, dir, energy, sz, body.Root); } catch (Exception ex) { Fault("creature splat under", ex); }
             try { if (body.Dead && body.PoolMade) Bodies.HitPool(body, hp, strength); } catch (Exception ex) { Fault("creature hit pool", ex); }
-            float pExit = Plugin.ExitAlways.Value ? 1f : Mathf.InverseLerp(0.6f, 1.1f, punch);
-            if (head) pExit = Mathf.Max(pExit, 0.5f);
+            float pExit = ExitOdds(Mathf.InverseLerp(0.6f, 1.1f, punch), head);
             if (UnityEngine.Random.value >= pExit) return;
             bool onBody = exitAnchor != null;
             if (!onBody) { ep = hp + dir * 0.12f; en = dir; }
@@ -483,8 +489,7 @@ namespace Atsuko.BloodFlow
             }
             try { if (h.Bare && World.Ready) Flesh.Hit(body, pl, h.Bone, hp, hn, strength, h.Part, false, h.Neck); } catch (Exception ex) { Fault("corpse flesh", ex); }   // 1.2.53: not on armour
             // the exit: same odds as a creature hit; only where the round really comes out of this bone's collider
-            float pExit = Plugin.ExitAlways.Value ? 1f : Mathf.InverseLerp(0.6f, 1.1f, punch);
-            if (h.Part == EBodyPart.Head) pExit = Mathf.Max(pExit, 0.5f);
+            float pExit = ExitOdds(Mathf.InverseLerp(0.6f, 1.1f, punch), h.Part == EBodyPart.Head);
             if (UnityEngine.Random.value >= pExit) return;
             var col = h.Bone.GetComponent<Collider>();
             if (col == null || !col.Raycast(new Ray(hp + dir * 0.7f, -dir), out var eh, 0.7f) || (eh.point - hp).sqrMagnitude < 0.03f * 0.03f) return;
