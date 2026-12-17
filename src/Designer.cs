@@ -701,7 +701,8 @@ namespace Atsuko.BloodFlow
                     Q(Plugin.CrowdLimit, "blood layers on one spot at most (lower = faster up close, 0 = no limit)"),
                     Q(Plugin.CrowdCombine, "full spot: new blood replaces an older layer it covers"),
                     Q(Plugin.SlimBoxes, "slim decal boxes (faster up close; off if blood goes missing on walls)"),
-                    Q(Plugin.TightStamps, "tight splat boxes (faster, same look; off if splat edges look cut)") }),
+                    Q(Plugin.TightStamps, "tight splat boxes (faster, same look; off if splat edges look cut)"),
+                    Q(Plugin.PerfCheckRun, "performance check: stand still ~40 s, result as a message") }),
                 ("Wounds and cutting", new[] {
                     Q(Atsuko.Gore.Plugin.Wounds, "paint only, cut only, or paint first and cut on later hits"),
                     Q(Atsuko.Gore.Plugin.ShaderHoles, "openings drawn by the body shader instead of cut into the mesh"),

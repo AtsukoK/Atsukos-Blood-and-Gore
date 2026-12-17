@@ -71,9 +71,30 @@ namespace Atsuko.Gore
         static bool Wanted => Plugin.BodyShader != null && (Plugin.BodyCopyTest != null && Plugin.BodyCopyTest.Value || Plugin.ShaderHoles != null && Plugin.ShaderHoles.Value);
         internal static bool HolesOn => Plugin.BodyShader != null && Plugin.ShaderHoles != null && Plugin.ShaderHoles.Value;
 
+        // 1.2.85 performance check: every swapped renderer on its game materials for a moment (paused meanwhile), then exactly back
+        internal static bool Paused;
+        internal static List<(Renderer, Material[])> ToGameShader()
+        {
+            var saved = new List<(Renderer, Material[])>();
+            foreach (var kv in original)
+            {
+                var r = kv.Key;
+                if (r == null || kv.Value == null) continue;
+                saved.Add((r, r.sharedMaterials));
+                r.sharedMaterials = kv.Value;
+            }
+            Paused = true;
+            return saved;
+        }
+        internal static void BackFromGameShader(List<(Renderer, Material[])> saved)
+        {
+            foreach (var (r, m) in saved) if (r != null) r.sharedMaterials = m;
+            Paused = false;
+        }
+
         internal static void Tick()
         {
-            if (Plugin.BodyShader == null) return;
+            if (Plugin.BodyShader == null || Paused) return;
             if (!Wanted) { if (original.Count > 0) RestoreAll(); return; }
             KeepSwapped();
             // 1.1.13 (log: the 2 s sweep over every body cost 2.6-4 ms, and bodies are only known from their first hit, so every first
@@ -619,7 +640,7 @@ namespace Atsuko.Gore
 
         internal static void Late()
         {
-            if (states.Count == 0) return;
+            if (states.Count == 0 || Paused) return;
             List<Renderer> gone = null;
             foreach (var kv in states)
             {

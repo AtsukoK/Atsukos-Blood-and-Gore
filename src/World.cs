@@ -68,6 +68,29 @@ namespace Atsuko.BloodFlow
         internal static Texture2D SplatAtlas;     // the splat outlines (distance field), Textures/SplatAtlas.png in the bundle
         static readonly int timeId = Shader.PropertyToID("_BloodFlowTime"), noDryId = Shader.PropertyToID("_BloodFlowNoDry"), dryMulId = Shader.PropertyToID("_BloodFlowDryMul"), lightenId = Shader.PropertyToID("_BloodFlowLighten");
         static readonly List<Kind> all = new List<Kind>();
+        // 1.2.85 performance check: this mod's decal meshes taken out of the game's decal renderer for a moment, and put back
+        static readonly Dictionary<Material, ManagedMesh> stashed = new Dictionary<Material, ManagedMesh>();
+        internal static bool DecalsReady => meshes != null;
+        internal static void HideDecals(bool hide)
+        {
+            if (meshes == null) { stashed.Clear(); return; }
+            if (hide)
+            {
+                foreach (var k in all) if (k?.Mats != null) foreach (var m in k.Mats)
+                    if (m != null && meshes.TryGetValue(m, out var mm)) { stashed[m] = mm; meshes.Remove(m); }
+            }
+            else
+            {
+                foreach (var kv in stashed) if (kv.Key != null && !meshes.ContainsKey(kv.Key)) meshes[kv.Key] = kv.Value;
+                stashed.Clear();
+            }
+        }
+        internal static string DecalSummary()
+        {
+            int live = 0, cap = 0, chunks = 0;
+            foreach (var k in all) { if (k == null) continue; live += k.Live; cap += k.Cap; chunks += k.Meshes?.Length ?? 0; }
+            return $"decal kinds {all.Count}, owned decals {live}, slots {cap}, meshes {chunks}";
+        }
         static readonly Dictionary<Material, Color> gameColors = new Dictionary<Material, Color>();
         static DeferredDecalRenderer R;
         static Dictionary<Material, ManagedMesh> meshes;
@@ -192,6 +215,7 @@ namespace Atsuko.BloodFlow
 
         internal static void Clear()
         {
+            try { PerfCheck.Abort(); HideDecals(false); } catch { }   // 1.2.85
             foreach (var k in all)
                 for (int c = 0; c < k.Mats.Length; c++)
                 {
