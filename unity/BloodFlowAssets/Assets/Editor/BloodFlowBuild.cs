@@ -388,6 +388,7 @@ public static class BloodFlowBuild
             case "splat": cam.transform.position = new Vector3(0.05f, 0.42f, -0.3f); cam.transform.LookAt(new Vector3(0.05f, 0f, 0.03f)); break;
             case "wallsplat": cam.transform.position = new Vector3(-0.45f, 1.3f, -0.15f); cam.transform.LookAt(new Vector3(-0.4f, 1.25f, 0.4f)); break;
             case "runs": cam.transform.position = new Vector3(0, 1.76f, -0.75f); cam.transform.LookAt(new Vector3(0, 1.76f, 0.4f)); break;
+            case "dragclose": cam.transform.position = new Vector3(-0.55f, 0.55f, -1.25f); cam.transform.LookAt(new Vector3(-0.5f, 0f, -0.7f)); break;   // 1.2.91.6
             case "drag": cam.transform.position = new Vector3(-0.1f, 1.2f, -2.1f); cam.transform.LookAt(new Vector3(-0.35f, 0f, -0.75f)); break;   // 1.2.91.6
             case "pool": cam.transform.position = new Vector3(0.2f, 0.7f, -0.9f); cam.transform.LookAt(new Vector3(0, 0, -0.35f)); break;
             default: cam.transform.position = new Vector3(0, 1.2f, -1.4f); cam.transform.LookAt(new Vector3(0, 1.0f, 0.4f)); break;
@@ -493,7 +494,7 @@ public static class BloodFlowBuild
 
         // 1.2.91.6 drag marks (as World.PutDrag): a curving trail out of a pool, 0.3 m pieces, wetness running out over the way
         var drags = new Batch();
-        if (view == "drag")
+        if (view == "drag" || view == "dragclose")
         {
             float wetD = 1f, dist = 0f, dw = 0.34f, ovD = 0.05f, decay = 2.5f * 1.5f;
             Vector3 prev = new Vector3(-0.9f, 0f, -1.0f);
