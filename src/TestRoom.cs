@@ -571,19 +571,27 @@ namespace Atsuko.BloodFlow
             if (Preview.Count > 0 && Range.Active)
             {
                 if (previewMesh == null) { previewMesh = new Mesh { name = "B&G path preview" }; previewMesh.MarkDynamic(); }
-                var pv = new List<Vector3>(); var pc = new List<Color>(); var pi = new List<int>();
+                var pv = bufV; var pc = bufC; var pi = bufI; pv.Clear(); pc.Clear(); pi.Clear();   // 1.2.91.9: reused (was new every frame)
                 foreach (var (pts, col) in Preview)
                     for (int k = 1; k < pts.Count; k++) { pi.Add(pv.Count); pv.Add(pts[k - 1]); pc.Add(col); pi.Add(pv.Count); pv.Add(pts[k]); pc.Add(col); }
-                previewMesh.Clear(); previewMesh.indexFormat = IndexFormat.UInt32; previewMesh.SetVertices(pv); previewMesh.SetColors(pc); previewMesh.SetIndices(pi.ToArray(), MeshTopology.Lines, 0);
+                previewMesh.Clear(); previewMesh.indexFormat = IndexFormat.UInt32; previewMesh.SetVertices(pv); previewMesh.SetColors(pc); previewMesh.SetIndices(pi, MeshTopology.Lines, 0);
                 previewMesh.bounds = big;
                 Graphics.DrawMesh(previewMesh, Matrix4x4.identity, lineMat, 0, null);
             }
             if (Live && (ShowRings && Rings.Count > 0 || HasShot)) { ringMesh.bounds = big; Graphics.DrawMesh(ringMesh, Matrix4x4.identity, lineMat, 0, Cam); }
         }
 
+        // 1.2.91.9 (user: memory in the test range; the log put 400-650 MB / 30 s of garbage on "upload+range+designer"): the line and
+        // dot meshes are built in these lists, kept and reused (they were new lists every rebuild: up to ~13 MB a rebuild with 4000
+        // flights, 4 rebuilds a second while shooting), and indices go in as lists (no ToArray copy)
+        static readonly List<Vector3> bufV = new List<Vector3>(), bufV2 = new List<Vector3>();
+        static readonly List<Color> bufC = new List<Color>(), bufC2 = new List<Color>();
+        static readonly List<int> bufI = new List<int>(), bufI2 = new List<int>();
+        static readonly Vector3[] crossAxes = { Vector3.right, Vector3.up, Vector3.forward };
+
         static void BuildDots()
         {
-            var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
+            var v = bufV; var c = bufC; var t = bufI; v.Clear(); c.Clear(); t.Clear();
             foreach (var m in Marks)
             {
                 if (Hidden.Count > 0 && BySource && Hidden.Contains(m.Src)) continue;   // 1.2.30
@@ -602,8 +610,8 @@ namespace Atsuko.BloodFlow
         // all with "marks in the world") go into the mesh drawn in the room itself, the rest only into the window picture
         static void BuildPaths(bool worldAll)
         {
-            var pv = new List<Vector3>(); var pc = new List<Color>(); var pi = new List<int>();
-            var wv = new List<Vector3>(); var wc = new List<Color>(); var wi = new List<int>();
+            var pv = bufV; var pc = bufC; var pi = bufI; var wv = bufV2; var wc = bufC2; var wi = bufI2;
+            pv.Clear(); pc.Clear(); pi.Clear(); wv.Clear(); wc.Clear(); wi.Clear();
             Vector3 g = Physics.gravity;
             foreach (var l in Lines)
             {
@@ -623,18 +631,18 @@ namespace Atsuko.BloodFlow
                 if (l.Landed)
                 {
                     const float s = 0.015f;
-                    foreach (var a in new[] { Vector3.right, Vector3.up, Vector3.forward })
+                    foreach (var a in crossAxes)
                     { idx.Add(v.Count); v.Add(prev - a * s); c.Add(col); idx.Add(v.Count); v.Add(prev + a * s); c.Add(col); }
                 }
             }
-            pathMesh.Clear(); pathMesh.indexFormat = IndexFormat.UInt32; pathMesh.SetVertices(pv); pathMesh.SetColors(pc); pathMesh.SetIndices(pi.ToArray(), MeshTopology.Lines, 0);
-            worldMesh.Clear(); worldMesh.indexFormat = IndexFormat.UInt32; worldMesh.SetVertices(wv); worldMesh.SetColors(wc); worldMesh.SetIndices(wi.ToArray(), MeshTopology.Lines, 0);
+            pathMesh.Clear(); pathMesh.indexFormat = IndexFormat.UInt32; pathMesh.SetVertices(pv); pathMesh.SetColors(pc); pathMesh.SetIndices(pi, MeshTopology.Lines, 0);
+            worldMesh.Clear(); worldMesh.indexFormat = IndexFormat.UInt32; worldMesh.SetVertices(wv); worldMesh.SetColors(wc); worldMesh.SetIndices(wi, MeshTopology.Lines, 0);
             pathN = pi.Count; worldN = wi.Count;
         }
 
         static void BuildRings()
         {
-            var v = new List<Vector3>(); var c = new List<Color>(); var idx = new List<int>();
+            var v = bufV; var c = bufC; var idx = bufI; v.Clear(); c.Clear(); idx.Clear();
             foreach (var r in Rings)
             {
                 Vector3 prev = r.c + new Vector3(r.r, 0.01f, 0f);
@@ -655,7 +663,7 @@ namespace Atsuko.BloodFlow
                 idx.Add(v.Count); v.Add(ShotB); c.Add(sc); idx.Add(v.Count); v.Add(ShotB + d * 1f); c.Add(sc);
                 idx.Add(v.Count); v.Add(ShotA - Vector3.up * 0.05f); c.Add(sc); idx.Add(v.Count); v.Add(ShotA + Vector3.up * 0.05f); c.Add(sc);
             }
-            ringMesh.Clear(); ringMesh.SetVertices(v); ringMesh.SetColors(c); ringMesh.SetIndices(idx.ToArray(), MeshTopology.Lines, 0);
+            ringMesh.Clear(); ringMesh.SetVertices(v); ringMesh.SetColors(c); ringMesh.SetIndices(idx, MeshTopology.Lines, 0);
         }
 
         // the room's blood, gore pieces and marks gone (the raid's stay)

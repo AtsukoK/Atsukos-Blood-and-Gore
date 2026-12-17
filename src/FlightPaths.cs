@@ -200,8 +200,8 @@ namespace Atsuko.BloodFlow
         // every frame in the range
         internal static void Tick()
         {
-            if (!Range.Active) { Drawing = false; TestRoom.Preview.Clear(); return; }
-            TestRoom.Preview.Clear();
+            if (!Range.Active) { Drawing = false; TestRoom.Preview.Clear(); poolUsed = 0; return; }
+            TestRoom.Preview.Clear(); poolUsed = 0;
             var set = Get(Kind);
             Vector3 o = Origin, fwd = Forward;
             Color col = TestRoom.ColorOf(Kind);
@@ -285,10 +285,13 @@ namespace Atsuko.BloodFlow
         }
 
         // a flight traced onto the room (as Spray.Fly does it), into the preview lines
+        static readonly List<List<Vector3>> ptsPool = new List<List<Vector3>>(); static int poolUsed;
         static void Preview(Vector3 p0, Vector3 v0, Color c)
         {
             Vector3 g = Physics.gravity, p = p0, v = v0; float dt = 0.04f;
-            var pts = new List<Vector3> { p };
+            // 1.2.91.9: point lists reused from a pool (were new every frame for every previewed path)
+            if (poolUsed >= ptsPool.Count) ptsPool.Add(new List<Vector3>(48));
+            var pts = ptsPool[poolUsed++]; pts.Clear(); pts.Add(p);
             for (int k = 0; k < 45; k++)
             {
                 Vector3 np = p + v * dt + 0.5f * dt * dt * g, seg = np - p; float len = seg.magnitude;

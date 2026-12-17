@@ -22,8 +22,9 @@ namespace Atsuko.BloodFlow
         static readonly string[] partNames = { "bodies", "arteries", "gushes", "spray+landings", "gush ribbons", "drops in air", "wound bursts", "mist", "splashes", "body paint", "upload", "corpse detail" };
         static readonly double[] partSum = new double[12], partMax = new double[12];
         // 1.2.73 (user: 226 MB of garbage in 30 s under heavy fire): memory made by each part, written in the [Alloc] line
-        static readonly string[] allocNames = { "bodies", "arteries", "gushes", "spray", "gush ribbons", "drops in air", "wound bursts", "mist", "splashes", "body paint", "upload+range+designer", "corpse detail", "neck soak", "other (setup, report, census)" };
-        static readonly long[] partAlloc = new long[14]; static long allocAt;
+        static readonly string[] allocNames = { "bodies", "arteries", "gushes", "spray", "gush ribbons", "drops in air", "wound bursts", "mist", "splashes", "body paint", "upload+range+designer", "corpse detail", "neck soak", "other (setup, report, census)",
+            "range: watch", "range: room + lines", "range: dummies", "range: flight paths", "range: game patrol", "range: rest", "hit designer", "world upload" };   // 1.2.91.9: 14-21 split the old "upload+range+designer"
+        static readonly long[] partAlloc = new long[22]; static long allocAt;
         internal static string AllocParts()
         {
             var l = new List<(long b, int i)>(); for (int i = 0; i < partAlloc.Length; i++) if (partAlloc[i] > 512 * 1024) l.Add((partAlloc[i], i));
@@ -33,7 +34,7 @@ namespace Atsuko.BloodFlow
             System.Array.Clear(partAlloc, 0, partAlloc.Length);
             return sb.Length > 0 ? sb.ToString() : "nothing over 0.5 MB";
         }
-        static void AllocMark(int into) { long n = AllocMeter.Now(); if (n == 0) return; if (into >= 0 && allocAt != 0 && n > allocAt) partAlloc[into] += n - allocAt; allocAt = n; }
+        internal static void AllocMark(int into) { long n = AllocMeter.Now(); if (n == 0) return; if (into >= 0 && allocAt != 0 && n > allocAt) partAlloc[into] += n - allocAt; allocAt = n; }
         static int partNow = -1;
         static double partStart;
         static void Part(int next)
@@ -149,8 +150,11 @@ namespace Atsuko.BloodFlow
             try { Footprints.Tick(cam); } catch (Exception ex) { Fault("footprints", ex); }   // 1.2.91.4
             Part(9); try { BodyPaint.Pump(); } catch (Exception ex) { Fault("body paint", ex); }
             Part(10); try { World.Flush(); } catch (Exception ex) { Fault("world upload", ex); }
+            AllocMark(21);   // 1.2.91.9: the garbage of each of these on its own line
             try { Range.Tick(); } catch (Exception ex) { Fault("test range", ex); }   // 1.2.0
+            AllocMark(19);
             try { Designer.Tick(); } catch (Exception ex) { Fault("hit designer", ex); }   // 1.1.25-1.1.26
+            AllocMark(20);
             Part(-1);
             sw.Stop();
             double ms = sw.Elapsed.TotalMilliseconds;

@@ -49,6 +49,7 @@ namespace Atsuko.BloodFlow
         internal static void Tick()
         {
             if (Active) HitchCheck();
+            Blood.AllocMark(19);
             if (Wanted && Time.unscaledTime - wantedAt > 180f) Wanted = false;   // the hideout never came up
             if (!InHideout)
             {
@@ -59,6 +60,7 @@ namespace Atsuko.BloodFlow
             var hp = HP; var ow = Owner;
             if (hp == null || ow == null) return;
             BusyWatch(hp, ow);
+            Blood.AllocMark(14);
             if (leaving) { LeaveTick(hp, ow); if (!Active) return; }
 
             if (Wanted && !Active)
@@ -92,11 +94,16 @@ namespace Atsuko.BloodFlow
             }
             else overviewSince = -1f;
 
+            Blood.AllocMark(19);
             TestRoom.Ensure();
+            Blood.AllocMark(15);
             Dummy.Tick();
             Dummy.EnsureAll();
+            Blood.AllocMark(16);
             FlightPaths.Tick();   // 1.2.5
+            Blood.AllocMark(17);
             TestRoom.Tick();
+            Blood.AllocMark(15);
 
             // fell out or was put back into the hideout by the game
             Vector3 pos = hp.Position;
@@ -109,7 +116,9 @@ namespace Atsuko.BloodFlow
             else outsideSince = -1f;
 
             if (weaponAt > 0f && Time.unscaledTime >= weaponAt) { weaponAt = -1f; Weapon(true); }
+            Blood.AllocMark(19);
             try { if (ow.InShootingRange && !hp.IsUpdateHideoutPlayerInventoryInProgress) ow.DecidePatrolStatus(); } catch { }
+            Blood.AllocMark(18);
 
             Keys();
 
