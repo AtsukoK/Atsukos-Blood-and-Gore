@@ -143,9 +143,36 @@ namespace Atsuko.Gore
                 try { upper = UpperBlast(p, src, known, dead); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] upper body blast: " + e.Message); }
                 if (upper) return;
                 if (chest && (!dead || d < 3f)) { try { BlastOpen(p, src, known); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast opening: " + e.Message); } }
+                if (Plugin.Dismember.Value && (!dead || d < 3f)) Later("head blast", () => GoreOps.Seeded(seed + 3, () => { try { if (p != null) HeadBlast(p, src, known); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] head blast: " + e.Message); } }));
                 if (Plugin.Dismember.Value) Later(dead ? "cut in half (dead)" : "cut in half", () => GoreOps.Seeded(seed + 1, () => { if (p != null) Half(p, src, known, dead); }));
             }));
             if (limbs) GoreOps.Seeded(seed + 2, () => TearLimbs(p, src, known, dead ? "blast on a dead body" : "explosion kill"));
+        }
+
+        // 1.2.91 (user: heads stayed whole in most explosions; the upper body blast needs the blast by the head, a grenade lies on the floor):
+        // a blast kill also blows part of the head away, on the side facing the blast, by chance (closer = likelier and more of it)
+        static void HeadBlast(Player p, Vector3 src, bool known)
+        {
+            if (HeadGone(p)) return;
+            var head = p.PlayerBones?.Head?.Original;
+            if (head == null) return;
+            var b = Cutter.Get(p);
+            if (Cutter.AlreadyOff(b, head) || (head.parent != null && Cutter.AlreadyOff(b, head.parent))) return;
+            float d = Vector3.Distance(head.position, src);
+            float chance = Mathf.Clamp01(Plugin.BlastHeadChance.Value) * Mathf.Clamp01((3.5f - d) / 2.5f) * (known ? 1f : 0.6f);
+            if (UnityEngine.Random.value > chance) { Plugin.Detail($"[Gore] head blast on {p.Profile?.Nickname}: roll said no ({d:0.0} m, chance {chance:0.00})"); return; }
+            float near = Mathf.Clamp01((3.5f - d) / 3f);
+            Vector3 dir = head.position - src; dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.down;
+            float oldPunch = Head.Punch, oldShare = Head.BlowShare;
+            Head.Punch = Mathf.Lerp(1.3f, 2.0f, near);
+            Head.BlowShare = Mathf.Lerp(0.22f, 0.5f, near) * UnityEngine.Random.Range(0.85f, 1.15f);
+            try
+            {
+                // the same burst as a killing head shot (blowout, brain / skull pieces, gush, head blood), out of the side away from the blast
+                Head.Chunks(p, b, head, head.position + dir * 0.08f, dir, Head.Punch, true, true);
+                Plugin.Detail($"[Gore] head blast on {p.Profile?.Nickname}: blown open ({d:0.0} m, share {Head.BlowShare:0.00})");
+            }
+            finally { Head.Punch = oldPunch; Head.BlowShare = oldShare; }
         }
 
         static int TearLimbs(Player p, Vector3 src, bool known, string what)
