@@ -543,6 +543,7 @@ namespace Atsuko.Gore
                     if (baked) OwnedMesh.Own(c, mesh);   // 1.0.79: the baked copy is ours, freed with it (a plain gear mesh is the game's)
                     var mr = c.AddComponent<MeshRenderer>();
                     mr.sharedMaterials = r.sharedMaterials;
+                    BodyCopy.Lend(r.sharedMaterials);   // 1.2.86
                     r.GetPropertyBlock(mpb); BodyCopy.Clean(mpb); if (!mpb.isEmpty) mr.SetPropertyBlock(mpb);
                     var mb = mesh.bounds;
                     for (int k = 0; k < 8; k++)

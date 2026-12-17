@@ -609,14 +609,7 @@ namespace Atsuko.Gore
             if (!any) { st.Own = null; return; }
             r.sharedMaterials = own;
             FreeOwn(st, own);   // 1.2.84: the set it had before (copied into the new one) goes
-            // 1.2.84: and the per-renderer instance Unity made of it when something painted blood on it (renderer.material,
-            // "... (Instance)"): copied into the new own set above, used by nothing else
-            for (int i = 0; i < mats.Length; i++)
-            {
-                var m = mats[i];
-                if (m == null || ReferenceEquals(m, own[i]) || ours.Contains(m) || !m.name.EndsWith(" (Instance)") || m.shader != Plugin.BodyShader) continue;
-                UnityEngine.Object.Destroy(m); OwnFreed++;
-            }
+
             st.Own = own;
             OwnMade++;
         }
@@ -624,12 +617,16 @@ namespace Atsuko.Gore
         // 1.2.84 (user's PC: 10,267 own materials made in one session, none ever freed): a renderer's old own materials are
         // destroyed when it gets a new set, and all of them when the renderer is gone
         internal static int OwnFreed;
+        // 1.2.86 (user screenshot: a pink flying piece): cut pieces and flying gear copies are given the body's materials as they
+        // are at that moment; a material handed out like that is never freed (the piece would draw pink)
+        static readonly HashSet<Material> lent = new HashSet<Material>();
+        internal static void Lend(Material[] mats) { if (mats != null) foreach (var m in mats) if (m != null && ours.Contains(m)) lent.Add(m); }
         static void FreeOwn(State st, Material[] keep)
         {
             if (st?.Own == null) return;
             foreach (var m in st.Own)
             {
-                if (m == null || !ours.Contains(m)) continue;
+                if (m == null || !ours.Contains(m) || lent.Contains(m)) continue;
                 if (keep != null && System.Array.IndexOf(keep, m) >= 0) continue;
                 ours.Remove(m);
                 UnityEngine.Object.Destroy(m);
