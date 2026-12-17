@@ -109,6 +109,9 @@ namespace Atsuko.Gore
             DamageInfo di = default; bool has = false;
             try { if (lastInfo != null) { di = (DamageInfo)lastInfo.GetValue(p); has = true; } } catch { }
             if ((t & Blast) == 0 && !(has && (di.DamageType & Blast) != 0)) return;
+            // 1.2.90 (log: every blast kill opened the chest 4 times and rolled the limbs twice): the dead-body blast pass (DeadBlast) runs
+            // before this death scan in the same frame, already sees the body dead and does the whole blast; it is not done twice
+            if (blastDone.TryGetValue(p, out var bt) && Time.time - bt < 1.5f) { Plugin.Detail($"[Gore] explosion kill on {p.Profile?.Nickname}: already done by the blast pass"); return; }
             // 1.2.47 Fika ragdoll sync: one player (the lead) decides the explosion gore and sends it (GoreOps), the rest wait for it
             bool sync = GoreOps.Blasts;
             if (sync && !BodySync.IAmLead) return;
