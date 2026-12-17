@@ -238,9 +238,36 @@ namespace Atsuko.Gore
                     float bs = big ? Mathf.Lerp(0.88f, 0.98f, near) * Plugin.BlastOpenSize.Value : 1f;
                     if (big && Mathf.Abs(bs - 1f) < 0.001f) bs = 0.999f;
                     if (big) Plugin.Detail($"[Gore] blast opening on {p.Profile?.Nickname}: the big ribcage one");
-                    if (Torso.OpenAt(p, b, bpc.transform, at, toward, -toward, big ? 1.5f : bp, bs)) { BlastGibs(bpc.transform, at, toward, near); int bo = Torso.BlastOut(b, toward, near); if (bo > 0) Plugin.Detail($"[Gore] blast threw {bo} real rib / organ pieces out"); }
+                    bool opened = Torso.OpenAt(p, b, bpc.transform, at, toward, -toward, big ? 1.5f : bp, bs);
+                    if (opened) ArmsInOpening(p, b, at, toward, src);   // 1.2.91
+                    if (opened) { BlastGibs(bpc.transform, at, toward, near); int bo = Torso.BlastOut(b, toward, near); if (bo > 0) Plugin.Detail($"[Gore] blast threw {bo} real rib / organ pieces out"); }
                 });
             }
+        }
+
+        // 1.2.91 (user: a blast opening that reaches an arm should take the arm off, not cut its sleeve see-through): an upper arm / forearm
+        // lying in the opening (within its radius sideways, from 8 cm under the skin to 12 cm out) is torn off at that spot
+        static int ArmsInOpening(Player p, GoreBody b, Vector3 at, Vector3 n, Vector3 src)
+        {
+            if (!Plugin.Dismember.Value || b?.Torso == null) return 0;
+            float r = Mathf.Max(b.Torso.R, 0.04f) * 1.25f;
+            int took = 0;
+            foreach (var bpc in p.GetComponentsInChildren<BodyPartCollider>(false))
+            {
+                var ty = bpc.BodyPartColliderType;
+                if (ty != EBodyPartColliderType.LeftUpperArm && ty != EBodyPartColliderType.RightUpperArm && ty != EBodyPartColliderType.LeftForearm && ty != EBodyPartColliderType.RightForearm) continue;
+                var col = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();
+                if (col == null || !col.enabled) continue;
+                Vector3 cp = col.ClosestPoint(at);
+                Vector3 d = cp - at; float along = Vector3.Dot(d, n);
+                if (along < -0.08f || along > 0.12f || (d - n * along).magnitude > r) continue;
+                Vector3 away = cp - src; away = away.sqrMagnitude > 1e-4f ? away.normalized : n;
+                var ct = col.transform; Vector3 at2 = cp;
+                took++;
+                Plugin.Detail($"[Gore] blast opening on {p.Profile?.Nickname} reached the arm {ct.name}: torn off");
+                Later("arm in the opening", () => { if (p != null && ct != null) Cutter.Sever(p, ct, at2, (away + Vector3.up * 0.3f).normalized, 3f * Plugin.BlastThrow.Value); });
+            }
+            return took;
         }
 
         // 1.0.18 (user): the old rib pieces, gut pieces, bone shards and meat fly out of a blast opening, away from the blast

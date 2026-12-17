@@ -273,6 +273,9 @@ namespace Atsuko.Gore
             var list = StateOf(s).Holes;
             // 1.2.88: flat bottom (the shader's hole stops there): as deep as a shot hole's round end used to reach (r * 1.8, so an inner
             // shirt layer under a jacket is opened too), but at most 8 cm: only the near side opens, never the back of the body
+            // 1.2.91 (user: the big chest hole cut the sleeve of the arm beside / over the chest, see-through): a chest / belly opening
+            // reaches at most 4 cm out of the body (the clothes on it), not 12 cm (an arm lying there); bulky gear keeps its reach
+            if (opening && outside < 0.15f) outside = Mathf.Min(outside, 0.04f);
             Vector3 a = at + n * outside, b = at - n * Mathf.Clamp(r * 1.8f, 0.03f, 0.08f);
             if (list.Count >= MaxHoles)
             {
