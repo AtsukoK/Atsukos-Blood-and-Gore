@@ -732,8 +732,21 @@ namespace Atsuko.BloodFlow
             bool bigOne = group == StampLarge || group == StampMedium || group == WallDrips || group == FloorHeavy || group == BlastBurst;
             int slot = bigOne ? AllocIn(Stamped, NewId(), 0, half2, ref stampBigNext) : AllocIn(Stamped, NewId(), half2, Stamped.Cap, ref stampSmallNext);
             Remember(Stamped, slot, p, n, half, bigOne);
-            PutOwn(Stamped, slot, c, new Vector3(half, depth, half), right, n, along,
-                new Vector4(Time.time, spread, UnityEngine.Random.Range(0f, 90f), half), new Vector4(cell, atlas, hitV, dripDur), Vector4.zero, Vector4.zero);
+            // 1.2.83 tight boxes: only ~10% of a cell holds blood; the box shrinks to the part that does (CellRects, + 2% margin), the
+            // shader maps it back (d4 = the left / bottom / right / top margins in cell uv). Same pixels drawn, 25-43% less box to shade.
+            Vector4 m4 = Vector4.zero;
+            float hx = half, hz = half;
+            if (Plugin.TightStamps.Value)
+            {
+                int ai = Mathf.Clamp((int)atlas, 0, CellRects.M.Length - 1), ce = Mathf.Clamp((int)cell, 0, 63);
+                var M = CellRects.M[ai];
+                m4 = new Vector4(M[ce * 4], M[ce * 4 + 1], M[ce * 4 + 2], M[ce * 4 + 3]);
+                c += right * ((m4.x - m4.z) * half) + along * ((m4.y - m4.w) * half);
+                hx = half * (1f - m4.x - m4.z); hz = half * (1f - m4.y - m4.w);
+                if (hx < 1e-4f || hz < 1e-4f) { m4 = Vector4.zero; hx = hz = half; c = p + along * (0.5f - hitV) * 2f * half; }
+            }
+            PutOwn(Stamped, slot, c, new Vector3(hx, depth, hz), right, n, along,
+                new Vector4(Time.time, spread, UnityEngine.Random.Range(0f, 90f), half), new Vector4(cell, atlas, hitV, dripDur), m4, Vector4.zero);
         }
 
         // the game's own wall blood decal (the one living targets get behind them)

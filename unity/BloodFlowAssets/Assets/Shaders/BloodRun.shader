@@ -128,7 +128,7 @@ Shader "Atsuko/BloodFlow/Run"
             fo frag(v2f i)
             {
                 if (_BloodFlowDebug > 0.5 && _BloodFlowDebug < 1.5) { fo o; o.g0 = half4(1, 0, 1, 1); o.g1 = 0; o.g2 = half4(0.5, 0.5, 0.5, 0); o.g3 = 1; return o; }
-                Surf sf = surface(i);
+                Surf sf = surfacePos(i);   // 1.2.83: the normal only where there is blood (below)
                 float start = i.data.x, dur = max(i.data.y, 0.01), seed = abs(i.data.z), W = i.data.w;
                 bool falls = i.data.z < 0;
                 float L = 2 * i.size.z - 2 * M_TOP * W;
@@ -152,13 +152,21 @@ Shader "Atsuko/BloodFlow/Run"
                 float age = max(0, _BloodFlowTime - (start + dur));
                 float dry = saturate(age / BFDryTime(_DryTime));
                 bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
-                float cov = saturate(0.5 - dist / aa) * sf.facing * saturate(0.55 + 0.25 * dry + 0.45 * saturate(-dist / (W * 0.18)));
+                float cov = saturate(0.5 - dist / aa) * saturate(0.55 + 0.25 * dry + 0.45 * saturate(-dist / (W * 0.18)));
+                clip(cov - 0.002);
+                bfNormal(sf, i);
+                cov *= sf.facing;
                 clip(cov - 0.002);
 
                 float e = 0.002;
-                float dx = runDist(x + e, s, W, L, tip, seed, bead) - runDist(x - e, s, W, L, tip, seed, bead);
-                float dz = runDist(x, s + e, W, L, tip, seed, bead) - runDist(x, s - e, W, L, tip, seed, bead);
                 float thick = saturate(-dist / (W * 0.45));
+                // 1.2.83: the bump is (1 - thick) x ..., nothing in the thick middle: its 4 extra run shapes only where it shows
+                float dx = 0, dz = 0;
+                [branch] if (thick < 0.999)
+                {
+                    dx = runDist(x + e, s, W, L, tip, seed, bead) - runDist(x - e, s, W, L, tip, seed, bead);
+                    dz = runDist(x, s + e, W, L, tip, seed, bead) - runDist(x, s - e, W, L, tip, seed, bead);
+                }
                 float bump = (1 - thick) * 0.9 * (1 - 0.6 * dry);
                 return bloodOut(i, sf, cov, thick, float2(dx, dz) / (2 * e), bump, dry);
             }

@@ -119,7 +119,7 @@ Shader "Atsuko/BloodFlow/Pool"
             fo frag(v2f i)
             {
                 if (_BloodFlowDebug > 0.5 && _BloodFlowDebug < 1.5) { fo d; d.g0 = half4(1, 0, 1, 1); d.g1 = 0; d.g2 = half4(0.5, 0.5, 0.5, 0); d.g3 = 1; return d; }
-                Surf sf = surface(i);
+                Surf sf = surfacePos(i);   // 1.2.83: the normal only where there is blood (below)
                 float start = i.data.x, tau = max(i.data.y, 0.1), seed = i.data.z, maxR = i.data.w;
                 float stopAt = i.d5.x, aspect = i.d5.y, armSpeed = max(i.d5.z, 0.05);
                 float now = min(_BloodFlowTime, stopAt);
@@ -144,23 +144,34 @@ Shader "Atsuko/BloodFlow/Pool"
                 float dt = age / BFDryTime(_DryTime);
                 float dry = saturate((dt - 0.55 * u) / 0.3);
                 bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
-                float cov = saturate(0.5 - distAll / aa) * sf.facing * saturate(0.8 + 0.2 * thickS + 0.2 * dry);
+                float cov = saturate(0.5 - distAll / aa) * saturate(0.8 + 0.2 * thickS + 0.2 * dry);
+                clip(cov - 0.002);
+                bfNormal(sf, i);
+                cov *= sf.facing;
                 clip(cov - 0.002);
 
                 float e = 0.003;
-                float dx = poolDist(p + float2(e, 0), r, maxR, aspect, i.d3, i.d4, armG, w, seed) - poolDist(p - float2(e, 0), r, maxR, aspect, i.d3, i.d4, armG, w, seed);
-                float dz = poolDist(p + float2(0, e), r, maxR, aspect, i.d3, i.d4, armG, w, seed) - poolDist(p - float2(0, e), r, maxR, aspect, i.d3, i.d4, armG, w, seed);
                 // the meniscus: a narrow raised lip about a centimetre wide, where the light catches
                 float din = -dist;
                 float lip = smoothstep(0.0, 0.003, din) * (1 - smoothstep(0.004, 0.012, din));
                 float bump = 0.9 * lip * (1 - 0.7 * dry);
-                float2 grad = float2(dx, dz) / (2 * e) * bump;
+                // 1.2.83: the lip is the only bump here; its 4 extra pool shapes only on the rim (was every pixel of the pool)
+                float2 grad = 0;
+                [branch] if (bump > 0)
+                {
+                    float dx = poolDist(p + float2(e, 0), r, maxR, aspect, i.d3, i.d4, armG, w, seed) - poolDist(p - float2(e, 0), r, maxR, aspect, i.d3, i.d4, armG, w, seed);
+                    float dz = poolDist(p + float2(0, e), r, maxR, aspect, i.d3, i.d4, armG, w, seed) - poolDist(p - float2(0, e), r, maxR, aspect, i.d3, i.d4, armG, w, seed);
+                    grad = float2(dx, dz) / (2 * e) * bump;
+                }
                 // clots: darker lumps in the deep part, slightly raised
                 float2 cp = p * 42 + seed * 1.3;
                 float cn = vnoise2(cp);
                 float clot = smoothstep(0.78, 0.86, cn) * smoothstep(0.5, 0.95, u);
-                float2 cg = float2(vnoise2(cp + float2(0.1, 0)) - cn, vnoise2(cp + float2(0, 0.1)) - cn) / 0.1;
-                grad += cg * 0.08 * clot;
+                [branch] if (clot > 0)   // 1.2.83: the clot's slope only inside a clot
+                {
+                    float2 cg = float2(vnoise2(cp + float2(0.1, 0)) - cn, vnoise2(cp + float2(0, 0.1)) - cn) / 0.1;
+                    grad += cg * 0.08 * clot;
+                }
                 // the open surface is not quite flat: slow swells catch the light (only while wet)
                 float2 sp = p * 14 + seed;
                 float n0 = vnoise2(sp);
@@ -169,7 +180,9 @@ Shader "Atsuko/BloodFlow/Pool"
                 fo o = bloodOut(i, sf, cov, pow(u, 0.4), grad, 1, dry);
                 // the dried edge: a darker ring (what the drying edge pulls in), then crazed cracks over the dried skin
                 float ring = exp(-max(din, 0) / 0.01) * saturate(dry * 1.5);
-                float crack = crackAt(p * 18 + seed * 2.1, seed) * smoothstep(0.75, 1.0, dry) * smoothstep(0.3, 0.6, u);
+                float crackK = smoothstep(0.75, 1.0, dry) * smoothstep(0.3, 0.6, u);
+                float crack = 0;
+                [branch] if (crackK > 0) crack = crackAt(p * 18 + seed * 2.1, seed) * crackK;   // 1.2.83: cracks only on dried skin
                 float3 col = o.g0.rgb;
                 col *= lerp(1.0, 0.78, clot * (1 - dry));
                 col *= lerp(1.0, 0.5, ring);

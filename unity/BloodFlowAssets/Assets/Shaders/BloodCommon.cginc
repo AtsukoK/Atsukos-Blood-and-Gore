@@ -115,7 +115,9 @@ void bfOpenings(float3 wp)
     }
 }
 
-Surf surface(v2f i)
+// 1.2.83: surfacePos = the depth read and the box test only; bfNormal reads the G-buffer normal and the facing. A shader that calls them
+// apart does its own (cheap) picture test in between, so empty parts of the box never read the normal. surface() = both, as before.
+Surf surfacePos(v2f i)
 {
     Surf s;
     s.uv = i.screen.xy / i.screen.w;
@@ -126,9 +128,19 @@ Surf surface(v2f i)
     float3 d = wpos - float3(i.r.w, i.u.w, i.f.w);
     s.l = float3(dot(d, i.r.xyz), dot(d, i.u.xyz), dot(d, i.f.xyz));
     clip(i.size - abs(s.l));
+    s.n = float3(0, 1, 0); s.facing = 1;
+    return s;
+}
+void bfNormal(inout Surf s, v2f i)
+{
     s.n = normalize(tex2D(_NormalsCopy, s.uv).xyz * 2 - 1);
     s.facing = saturate((dot(s.n, i.u.xyz) - 0.25) * 4);
     clip(s.facing - 0.01);
+}
+Surf surface(v2f i)
+{
+    Surf s = surfacePos(i);
+    bfNormal(s, i);
     return s;
 }
 
