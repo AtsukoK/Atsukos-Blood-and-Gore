@@ -185,7 +185,8 @@ namespace Atsuko.Gore
         // open wound (Limb gash); always true when the setting is off or no limb cuts are made (paint only, Limb insides off)
         static int limbWaits;
         // 1.2.63: the exit cut open now, sized as the normal exit holes (big rounds: big exits)
-        static int exitHoleLogs;
+        static int exitHoleLogs, exitMissLogs;
+        internal static int exitOnCloth, exitOnCollider;   // 1.2.91.11: chest / belly exits put on the drawn clothes / left on the collider
         static void ExitHole(Pending d, GoreBody b, bool limb, Vector3 ep, Vector3 en)
         {
             try
@@ -195,12 +196,17 @@ namespace Atsuko.Gore
                 bool limbKind = limb && Plugin.LimbInsides.Value;
                 if (limbKind) { var ins = Limb.Ensure(d.P, b, d.Bone); if (ins == null) limbKind = false; else if (Limb.NearGash(ins, ep, 0.03f)) return; }
                 float r = Plugin.ShotHole.Value * d.Strength * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, d.Strength));
+                int opened0 = Cutter.Opened;
                 if (Cutter.PlainHole(d.P, b, ep, en, d.Bone, r, limbKind, true))   // 1.2.91.11: always a shader hole where the clothes / skin can take one
                 {
                     made++;
+                    // 1.2.91.11 (tester screenshot: a torn rim with no hole under it): the rim only where clothes / skin really opened
+                    bool opened = Cutter.Opened > opened0;
                     // 1.2.68 (user: the exit holes had no rim like the openings): the same painted torn edge (soaked cloth, torn rim, runs)
-                    try { Blood.CutEdge(d.P, d.Bone, ep, en, r, 0.7f); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] exit hole rim: " + e.Message); }
-                    if (exitHoleLogs++ < 20) Plugin.Detail($"[Gore] exit hole cut on {d.P.Profile?.Nickname} {d.Part}: r {r:0.000}{(limbKind ? " (limb)" : "")}");
+                    if (opened) try { Blood.CutEdge(d.P, d.Bone, ep, en, r, 0.7f); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] exit hole rim: " + e.Message); }
+                    // 1.2.91.11: logged without "Detailed log" too (the first 20 of each), so a tester's log shows it
+                    if (opened ? exitHoleLogs++ < 20 : exitMissLogs++ < 20)
+                        Plugin.Log.LogInfo($"[Gore] exit hole {(opened ? "cut" : "MISSED the clothes / skin (no rim painted)")} on {d.P.Profile?.Nickname} {d.Part}: r {r:0.000}{(limbKind ? " (limb)" : "")}; chest / belly exits on the clothes {exitOnCloth}, on the collider {exitOnCollider}");
                 }
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] exit hole: " + e.Message); }
@@ -526,6 +532,16 @@ namespace Atsuko.Gore
             {
                 float thru = Vector3.Dot(far - at, dir);
                 if (thru > 0.03f && thru < 0.22f) { ep = far; en = dir; exits = true; }
+            }
+            // 1.2.91.11 (tester screenshot: torn exit rims on the back of a hoodie, no hole): the chest / belly exit came from the hit
+            // collider, which does not lie on the clothes (and its normal is rough), so the hole missed the cloth. Now the exit is where
+            // the shot line leaves the drawn clothes / skin, as on arms and legs; the collider point stays when that is not found or lies
+            // far from it (an arm behind the back is not the exit)
+            if (exits && (d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach) && !d.Neck && Cutter.FarSide(d.P, at, dir, Plugin.ShotHole.Value, out var tfar))
+            {
+                float colThru = Vector3.Dot(ep - at, dir), thru = Vector3.Dot(tfar - at, dir);
+                if (thru > colThru - 0.06f && thru < colThru + 0.12f) { ep = tfar; en = dir; exitOnCloth++; }
+                else exitOnCollider++;
             }
             bool full = b.Holes.Count >= Plugin.MaxHoles.Value;
             // 1.0.31 (user idea) wound mode Paint then cut: a spot is cut open only once Blood Flow's painted wound there is deep enough

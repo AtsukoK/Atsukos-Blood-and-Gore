@@ -259,8 +259,10 @@ namespace Atsuko.Gore
         internal static int HolesOf(Renderer r) => r != null && states.TryGetValue(r, out var st) ? st.Holes.Count : 0;
 
         // instead of a mesh cut: a capsule from just outside the surface (at + n * outside) to a little under it
+        internal static bool LastMade;   // 1.2.91.11: the last TryHole made / grew a hole (false: out of reach, nothing drawn)
         internal static bool TryHole(SkinnedMeshRenderer s, Vector3 at, Vector3 n, float r, float outside, bool opening = false, bool force = false)
         {
+            LastMade = false;
             if (s == null || !(HolesOn || force && Plugin.BodyShader != null)) return false;
             // 1.1.13: swapped right now if it is not yet (or the game gave it a material of its own again)
             if (!EnsureSwapped(s)) return false;   // not the copied shader: the mesh cut as before
@@ -289,12 +291,13 @@ namespace Atsuko.Gore
                 int k = 0; float kd = float.MaxValue;
                 for (int i = 0; i < list.Count; i++) { if (list[i].Bone == null) continue; float d = (list[i].PB - at).sqrMagnitude; if (d < kd) { kd = d; k = i; } }
                 var h = list[k]; h.R = Mathf.Min(h.R * 1.15f, Cap(opening)); list[k] = h;
+                LastMade = true;
                 Touched(s);
                 return true;
             }
             // 1.1.15 (user: shots on the same place stack holes over each other): a shot inside an opening already there makes no new hole,
             // that one grows just enough to cover what this bullet tore (one hole, one outline)
-            if (Absorb(list, at, n, r, opening)) { Touched(s); return true; }
+            if (Absorb(list, at, n, r, opening)) { LastMade = true; Touched(s); return true; }
             // 1.1.12: a random oval turn and length, and its own edge pattern
             Vector3 side = Vector3.Cross(n, Random.onUnitSphere);
             if (side.sqrMagnitude < 1e-4f) side = Vector3.Cross(n, Vector3.up);
@@ -307,6 +310,7 @@ namespace Atsuko.Gore
             nh.R = R; nh.Stretch = stretch; nh.Seed = Random.Range(0f, 100f);
             list.Add(nh);
             HoleCount++;
+            LastMade = true;
             Touched(s);
             return true;
         }

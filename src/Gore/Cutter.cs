@@ -430,6 +430,8 @@ namespace Atsuko.Gore
             return v;
         }
 
+        // 1.2.91.11: drawn skin / clothes really opened (a shader hole made, a mesh cut done or started); callers compare before / after
+        internal static int Opened;
         internal static Vector3 Hole(Player p, Vector3 at, Vector3 n, Transform bone, float r, bool open = false, float wall = 0.014f, float gearDepth = 0.1f, bool wound = true, bool bowl = true, bool shader = false)
         {
             if (Plugin.Flesh == null) { Plugin.Log.LogWarning("[Gore] no flesh shader: no holes"); return at; }
@@ -459,7 +461,11 @@ namespace Atsuko.Gore
                 if (!near.IntersectRay(new Ray(at + n * sDepth, -n), out float nd) || nd > 2f * sDepth) { if (shown) report.Add($"{s.name} missed"); return; }
                 Atsuko.BloodFlow.ShaderCensus.Cut(s, gear);   // 1.1.10 material census (log only)
                 // 1.1.11 prototype: a renderer drawn with the own body copy gets a shader hole instead of a mesh cut
-                if ((!headShot || Plugin.HeadShaderCuts.Value) && BodyCopy.TryHole(s, at, n, r, sDepth, open, shader)) { if (shown) report.Add($"{s.name} shader hole"); return; }   // 1.1.24: heads not by the shader unless "Shader holes: heads too"
+                if ((!headShot || Plugin.HeadShaderCuts.Value) && BodyCopy.TryHole(s, at, n, r, sDepth, open, shader))
+                {
+                    if (BodyCopy.LastMade && shown && !gear) Opened++;   // 1.2.91.11
+                    if (shown) report.Add($"{s.name} {(BodyCopy.LastMade ? "shader hole" : "shader hole out of reach")}"); return;
+                }   // 1.1.24: heads not by the shader unless "Shader holes: heads too"
                 // 1.0.91: baked and searched before the copy is made (a missed mesh no longer gets copied)
                 double c0 = GoreMesh.Clock.Elapsed.TotalMilliseconds;
                 if (s.sharedMesh == null || !s.sharedMesh.isReadable) { Own(b, s); return; }
@@ -515,6 +521,7 @@ namespace Atsuko.Gore
                     try { job = gear ? GoreMesh.BeginTube(m, wv, sp, n, gR, gDepth, seed, rough) : GoreMesh.BeginHole(m, wv, sp, r, seed, rough); }
                     finally { GoreMesh.NoRefine = false; }
                     if (job == null) return;
+                    if (shown && !gear && !later) Opened++;   // 1.2.91.11: a drawn skin / clothes cut on its way (written 1-2 frames later)
                     double mainA = GoreMesh.Clock.Elapsed.TotalMilliseconds - c0;
                     string who = p.Profile?.Nickname;
                     string kind = !shown ? "hidden lod" : gear ? "gear" : "skin";
@@ -567,6 +574,7 @@ namespace Atsuko.Gore
                     : "";
                 if (later && split.Length > 0 && splitLogged++ < 300) Plugin.Detail($"[Gore] gear hole on {p.Profile?.Nickname}: {s.name} {gone}{split}");
                 if (!shown || later) return;
+                if (gone > 0 && !gear) Opened++;   // 1.2.91.11
                 report.Add($"{s.name}{(gear ? " (gear)" : "")} {gone}{split}");
                 if (gone > 0 && !gear)
                 {
