@@ -315,6 +315,8 @@ namespace Atsuko.Gore
             int n = s.T.Length;
             for (int j = 0; j < n; j++) { var rb = s.R[j]; if (rb != null && !rb.isKinematic) rb.isKinematic = true; }
             if (s.OP == null || s.OP.Length != n) { s.BP = new Vector3[n]; s.BQ = new Quaternion[n]; s.OP = new Vector3[n]; s.OQ = new Quaternion[n]; }
+            float blendIn = Plugin.SyncBlend != null ? Plugin.SyncBlend.Value : 0.06f;   // 1.2.91.10: was a fixed 0.25 s
+            if (s.BlendNext && blendIn <= 0.001f) s.BlendNext = false;                  // 0: no glide, straight onto the poses
             if (s.BlendNext)
             {
                 s.BlendNext = false; s.BlendStart = rnow;
@@ -382,7 +384,7 @@ namespace Atsuko.Gore
             float bw = 1f;
             if (s.BlendStart >= 0f)
             {
-                float t = (rnow - s.BlendStart) / 0.25f;
+                float t = (rnow - s.BlendStart) / Mathf.Max(0.001f, blendIn);
                 if (t >= 1f) s.BlendStart = -1f; else bw = t * t * (3f - 2f * t);
             }
             foreach (int j in s.Order)
