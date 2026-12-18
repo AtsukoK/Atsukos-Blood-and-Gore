@@ -47,6 +47,7 @@ namespace Atsuko.Gore
             public int Mode;   // 1 the body (limb side left out), 2 a falling piece (only the limb side drawn)
             public Material[] Own;   // 1.1.21: this renderer's own material instances (the holes are written into them too)
             public int LastHoles = -1;
+            public double Sig = double.NaN;   // 1.2.91.14: what was written last (a still body is not written again)
         }
 
         static readonly Dictionary<Material, Material> copies = new Dictionary<Material, Material>();
@@ -156,7 +157,7 @@ namespace Atsuko.Gore
             {
                 nextKeepLog = Time.time + 30f;
                 int vis = 0, sw = 0, en = 0; foreach (var r in keepTmp) { if (r.isVisible) vis++; if (IsSwapped(r)) sw++; if (r.enabled && r.gameObject.activeInHierarchy) en++; }
-                Plugin.Log.LogInfo($"[Gore] shader holes check: {keepTmp.Count} renderers with holes, {sw} still on our shader, {en} enabled, {vis} visible; swapped back {ReSwapped} in all; own materials {OwnMade} (freed {OwnFreed}), insides freed with their objects {OwnedMesh.Freed}, property blocks found replaced {MpbLost}");
+                Plugin.Log.LogInfo($"[Gore] shader holes check: {keepTmp.Count} renderers with holes, {sw} still on our shader, {en} enabled, {vis} visible; swapped back {ReSwapped} in all; own materials {OwnMade} (freed {OwnFreed}), insides freed with their objects {OwnedMesh.Freed}, property blocks found replaced {MpbLost}; writes skipped on still bodies {StillSkipped}");
             }
             foreach (var r in keepTmp)
             {
@@ -646,9 +647,9 @@ namespace Atsuko.Gore
         static int mpbLostLogged;
         // 1.1.21: a holed renderer gets material instances of its own (the copies were shared by every renderer with the same game
         // material, so holes could only live in the property block)
-        static void OwnMaterials(Renderer r, State st)
+        static bool OwnMaterials(Renderer r, State st)
         {
-            if (st.Own != null && st.Own.Length > 0 && r.sharedMaterials.Length == st.Own.Length && ReferenceEquals(r.sharedMaterials[0], st.Own[0])) return;
+            if (st.Own != null && st.Own.Length > 0 && r.sharedMaterials.Length == st.Own.Length && ReferenceEquals(r.sharedMaterials[0], st.Own[0])) return false;
             var mats = r.sharedMaterials;
             var own = new Material[mats.Length];
             bool any = false;
@@ -658,12 +659,13 @@ namespace Atsuko.Gore
                 if (m != null && m.shader == Plugin.BodyShader) { own[i] = new Material(m) { name = m.name.Replace(" (gore copy)", "") + " (gore own)" }; ours.Add(own[i]); any = true; }
                 else own[i] = m;
             }
-            if (!any) { st.Own = null; return; }
+            if (!any) { st.Own = null; return true; }
             r.sharedMaterials = own;
             FreeOwn(st, own);   // 1.2.84: the set it had before (copied into the new one) goes
 
             st.Own = own;
             OwnMade++;
+            return true;
         }
 
         // 1.2.84 (user's PC: 10,267 own materials made in one session, none ever freed): a renderer's old own materials are
@@ -687,6 +689,8 @@ namespace Atsuko.Gore
             if (keep == null) st.Own = null;
         }
 
+        internal static long StillSkipped;   // 1.2.91.14
+        static double Sig4(Vector4 v, int k) => (v.x * 1.000003 + v.y * 3.000017 + v.z * 7.000041 + v.w * 13.000077) * (k * 0.618034 + 1.0);
         internal static void Late()
         {
             if (states.Count == 0 || Paused) return;
@@ -704,7 +708,7 @@ namespace Atsuko.Gore
                     MpbLost++;
                     if (mpbLostLogged < 6) { mpbLostLogged++; Plugin.Log.LogWarning($"[Gore] shader holes: the property block on {r.name} was replaced since last frame ({st.LastHoles} holes gone from it); holes now also go into its own material"); }
                 }
-                OwnMaterials(r, st);
+                bool fresh = OwnMaterials(r, st);
                 int n = 0;
                 foreach (var h in st.Holes)
                 {
@@ -713,10 +717,6 @@ namespace Atsuko.Gore
                     Vector3 u = h.DU;
                     A[n] = new Vector4(a.x, a.y, a.z, h.R); B[n] = new Vector4(b.x, b.y, b.z, h.Stretch); C[n] = new Vector4(u.x, u.y, u.z, h.Seed); n++;
                 }
-                Mpb.SetVectorArray(_HoleA, A);
-                Mpb.SetVectorArray(_HoleB, B);
-                Mpb.SetVectorArray(_HoleC, C);
-                Mpb.SetFloat(_HoleCount, n);
                 int nc = 0, ns = 0;
                 if (st.Cuts.Count > 0 && st.Segs != null)
                 {
@@ -734,9 +734,21 @@ namespace Atsuko.Gore
                         Vector3 a = g.TA.TransformPoint(g.LA), b = g.TB.TransformPoint(g.LB);
                         SA[ns] = new Vector4(a.x, a.y, a.z, g.R); SB[ns] = new Vector4(b.x, b.y, b.z, st.Mask[k]); ns++;
                     }
-                    Mpb.SetVectorArray(_CutP, CP); Mpb.SetVectorArray(_CutX, CX); Mpb.SetVectorArray(_CutE, CE);
-                    Mpb.SetVectorArray(_SegA, SA); Mpb.SetVectorArray(_SegB, SB);
                 }
+                // 1.2.91.14 (CPU): a body lying still gives the same values every frame; then nothing is written (the property block
+                // and the own materials keep last frame's). Written again when anything moved, the block was replaced, or new materials
+                double sig = n * 7.0 + nc * 131.0 + ns * 1031.0 + st.Mode * 9973.0;
+                for (int i = 0; i < n; i++) sig += Sig4(A[i], i * 3 + 1) + Sig4(B[i], i * 3 + 2) + Sig4(C[i], i * 3 + 3);
+                for (int i = 0; i < nc; i++) sig += Sig4(CP[i], 101 + i) + Sig4(CX[i], 131 + i) + Sig4(CE[i], 161 + i);
+                for (int i = 0; i < ns; i++) sig += Sig4(SA[i], 211 + i) + Sig4(SB[i], 271 + i);
+                bool blockOurs = Mathf.Approximately(Mpb.GetFloat(_HoleCount), n) && Mathf.Approximately(Mpb.GetFloat(_CutCount), nc);
+                if (!fresh && blockOurs && sig == st.Sig) { StillSkipped++; continue; }
+                st.Sig = sig;
+                Mpb.SetVectorArray(_HoleA, A);
+                Mpb.SetVectorArray(_HoleB, B);
+                Mpb.SetVectorArray(_HoleC, C);
+                Mpb.SetFloat(_HoleCount, n);
+                if (nc > 0) { Mpb.SetVectorArray(_CutP, CP); Mpb.SetVectorArray(_CutX, CX); Mpb.SetVectorArray(_CutE, CE); Mpb.SetVectorArray(_SegA, SA); Mpb.SetVectorArray(_SegB, SB); }
                 Mpb.SetFloat(_CutCount, nc);
                 Mpb.SetFloat(_SegCount, ns);
                 Mpb.SetFloat(_CutMode, st.Mode);

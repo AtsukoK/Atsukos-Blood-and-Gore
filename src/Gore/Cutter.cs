@@ -672,6 +672,7 @@ namespace Atsuko.Gore
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             OwnedMesh.Own(go, mesh);   // 1.0.79: freed with the hole
             var bowlR = go.AddComponent<MeshRenderer>(); bowlR.sharedMaterial = FleshMat(0, r);
+            bowlR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 1.2.91.14: inside the body, whose own shadow covers it
             OwnedMesh.OwnRenderer(go);   // 1.2.84: its flesh material too
             hw.Show(bowlR);   // 1.0.93: hidden until this hole's background skin cuts are written (at most 1.5 s)
             b.Made.Add(go);

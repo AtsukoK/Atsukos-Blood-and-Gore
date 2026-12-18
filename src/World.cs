@@ -33,6 +33,10 @@ namespace Atsuko.BloodFlow
         public Vector2 MainScale = Vector2.one, MainOffset;
         public long[] Cells;   // 1.2.80: the crowd cell each slot is counted in (World.Crowded)
         public Vector3[] CellPos; public float[] CellSize;   // 1.2.82: where / how big (half) each counted slot is, for combining
+        // 1.2.91.14 (user: on a soaked wall old blood vanished): kinds written once and never touched again get a skipped slot back
+        // (the oldest decal it would have taken over stays); DropsWhenFull: a skipped one leaves a few small drops instead
+        public bool OneShot, DropsWhenFull;
+        public int PendSlot = -1, PendOwner, PendNext; public bool PendLeave; public float PendMH; public Vector3 PendMP, PendMN;
         public List<Vector4>[] Uv3, Uv4, Uv5;     // own-shader kinds: more per-decal data, set on the mesh after the game's own channels
         public int Rows => UsingOwn ? OwnRows : GameRows;
         public int Cols => UsingOwn ? OwnCols : GameCols;
@@ -210,6 +214,8 @@ namespace Atsuko.BloodFlow
             ApplyShapes();
             Plugin.Log.LogInfo($"[BloodFlow] HollywoodFX {(Hfx ? "found" : "not found")}: stains / spatter use {(Stains.UsingOwn ? "this mod's pictures" : "the game's (HollywoodFX's) pictures")}; spatter {(Spatter.Grid && Spatter.UsingOwn ? "this mod's splat sheets" : Spatter.UsingOwn ? "this mod's pictures" : "the game's pictures")}");
             Dirty();
+            foreach (var ok in new[] { Stains, Drops, Spatter, Stamped, Smears, Needles, Splats, Leftovers, Drags }) if (ok != null) ok.OneShot = true;
+            foreach (var dk in new[] { Stains, Spatter, Stamped, Needles, Splats }) if (dk != null) dk.DropsWhenFull = true;
             Plugin.Log.LogInfo($"[BloodFlow] world blood ready (stains / drops {cap} each, pools 128, runs {Runs.Cap}, spatter 512, needles {Needles.Cap}, smears 1024, flows 1500, shader runs {(Streaks != null ? Streaks.Cap.ToString() : (RunShader == null ? "off: no shader" : "off"))}, shader pools {(Puddles != null ? Puddles.Cap.ToString() : "off")}, shader drops {(Splats != null ? Splats.Cap.ToString() : "off")}, wet wounds {(Wounds != null ? Wounds.Cap.ToString() : "off")}), own shapes {(Tex.WorldUsable ? "usable" : "not usable: the game's are used")}");
             return true;
         }
@@ -378,6 +384,9 @@ namespace Atsuko.BloodFlow
             k.ChunkDirty[ci] = true; k.Dirty = true;
         }
         // true = too many here: draw this slot as nothing. half = the new decal's half size on the surface
+        // 1.2.91.14: a full spot takes up to this many small drops more (they stand in for the big decals left out there)
+        const int SmallExtra = 6;
+        static bool inSmall;
         static bool Crowded(Kind k, int slot, Vector3 pos, float half)
         {
             if (!Limited(k)) return false;
@@ -386,13 +395,14 @@ namespace Atsuko.BloodFlow
                 k.Cells = new long[k.Cap]; for (int i = 0; i < k.Cap; i++) k.Cells[i] = NoCell;
                 k.CellPos = new Vector3[k.Cap]; k.CellSize = new float[k.Cap];
             }
+            long oldKey = k.Cells[slot];
             Uncount(k, slot);
             int lim = Plugin.CrowdLimit.Value;
             if (lim <= 0) return false;
             long x = Mathf.FloorToInt(pos.x * 4f) & 0x1FFFFF, y = Mathf.FloorToInt(pos.y * 4f) & 0x1FFFFF, z = Mathf.FloorToInt(pos.z * 4f) & 0x1FFFFF;
             long key = (x << 42) | (y << 21) | z;
             if (!crowd.TryGetValue(key, out var list)) { list = new List<Layer>(lim); crowd[key] = list; }
-            if (list.Count >= lim)
+            if (list.Count >= lim && !(inSmall && list.Count < lim + SmallExtra))
             {
                 int take = -1;
                 if (Plugin.CrowdCombine.Value)
@@ -404,7 +414,19 @@ namespace Atsuko.BloodFlow
                         // covered: no bigger, and lying inside the new one (a little slack: the pictures are ragged anyway)
                         if (oh <= half * 1.05f && (o.K.CellPos[o.Slot] - pos).magnitude + oh * 0.7f <= half * 1.1f) { take = i; break; }
                     }
-                if (take < 0) { CrowdSkipped++; return true; }
+                if (take < 0)
+                {
+                    CrowdSkipped++;
+                    // 1.2.91.14: the slot goes back to the decal that held it: that one is counted where it lies again
+                    if (k.OneShot && k.PendSlot == slot && oldKey != NoCell)
+                    {
+                        if (!crowd.TryGetValue(oldKey, out var ol)) { ol = new List<Layer>(); crowd[oldKey] = ol; }
+                        ol.Insert(0, new Layer { K = k, Slot = slot });
+                        k.Cells[slot] = oldKey;
+                    }
+                    if (list.Count == 0) crowd.Remove(key);
+                    return true;
+                }
                 var v = list[take];
                 Erase(v.K, v.Slot);   // removes it from this list too
                 CrowdCombined++;
@@ -424,10 +446,36 @@ namespace Atsuko.BloodFlow
             return Mathf.Min(depth, Mathf.Max(Plugin.SlimMin.Value, half * 1.2f));
         }
 
+        // 1.2.91.14 (user: on a full spot, rather a few new small drops than old blood vanishing): 1-3 drops of about a quarter the
+        // size, scattered over where the decal would have been; they take a spot's small extra allowance (SmallExtra) and nothing else
+        static void SmallDrops(Vector3 c, Vector3 n, Vector3 right, Vector3 along, float half)
+        {
+            if (inSmall || Drops == null || half < 0.02f || n.sqrMagnitude < 0.5f) return;
+            int count = half > 0.08f ? 3 : half > 0.04f ? 2 : 1;
+            inSmall = true;
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    Vector2 o = UnityEngine.Random.insideUnitCircle * (half * 0.7f);
+                    float sz = Mathf.Clamp(half * UnityEngine.Random.Range(0.15f, 0.3f), 0.006f, 0.03f);
+                    PutRound(Drops, Alloc(Drops, NewId()), c + right * o.x + along * o.y, n.normalized, sz, 0.05f, RandomTile(Drops), UnityEngine.Random.Range(0f, 360f));
+                    SmallDropsLeft++;
+                }
+            }
+            finally { inSmall = false; }
+        }
+
         internal static void PutOwn(Kind k, int slot, Vector3 c, Vector3 size, Vector3 right, Vector3 up, Vector3 along, Vector4 data, Vector4 d3, Vector4 d4, Vector4 d5)
         {
             if (k == null || slot < 0 || slot >= k.Cap) return;
-            if (Crowded(k, slot, c, Mathf.Max(size.x, size.z))) size = Vector3.zero;
+            if (Crowded(k, slot, c, Mathf.Max(size.x, size.z)))
+            {
+                // 1.2.91.14: left out on a full spot: the slot goes back (the old decal stays) and a few small drops land
+                if (GiveBack(k, slot)) { if (k.DropsWhenFull) SmallDrops(c, up, right, along, Mathf.Max(size.x, size.z)); return; }
+                size = Vector3.zero;
+            }
+            else if (k.OneShot && k.PendSlot == slot) Settle(k);
             int ci = slot / k.ChunkSize;
             var m = k.Meshes[ci];
             if (m == null || m.Mesh == null) return;
@@ -515,8 +563,11 @@ namespace Atsuko.BloodFlow
         {
             float h = k.MH[s];
             k.MH[s] = 0f;
+            LeaveData(h, k.MP[s], k.MN[s]);
+        }
+        static void LeaveData(float h, Vector3 p, Vector3 n)
+        {
             if (h <= 0f || Leftovers == null) return;
-            Vector3 p = k.MP[s], n = k.MN[s];
             Axes(n, UnityEngine.Random.Range(0f, 360f), out var right, out var fwd);
             float r = Mathf.Clamp(h * 0.7f, 0.02f, 0.45f);
             PutRaw(Leftovers, Alloc(Leftovers, NewId()), p, n, right, fwd, r, r, 0.04f + r * 0.5f, RandomTile(Leftovers));
@@ -572,13 +623,44 @@ namespace Atsuko.BloodFlow
 
         internal static int Alloc(Kind k, int id)
         {
+            if (k.OneShot) Settle(k);   // 1.2.91.14: the one before is decided now (its old decal leaves its stain)
             int s = k.Next;
+            int prevNext = k.Next, prevOwner = k.Owner[s];
             k.Next = (k.Next + 1) % k.Cap;
-            if (k.Owner[s] == 0) k.Live++;
-            else if (k.MH != null) Leave(k, s);
+            if (prevOwner == 0) k.Live++;
+            else if (k.MH != null)
+            {
+                // 1.2.91.14: one-shot kinds leave the old decal's stain only once the new one is really placed (Settle)
+                if (k.OneShot) { k.PendMH = k.MH[s]; k.PendMP = k.MP[s]; k.PendMN = k.MN[s]; k.PendLeave = true; k.MH[s] = 0f; }
+                else Leave(k, s);
+            }
+            if (k.OneShot) { k.PendSlot = s; k.PendOwner = prevOwner; k.PendNext = prevNext; }
             k.Owner[s] = id;
             return s;
         }
+        // 1.2.91.14: the slot taken last is kept: the old decal it took over leaves its stain now
+        static void Settle(Kind k)
+        {
+            if (k.PendSlot < 0) return;
+            k.PendSlot = -1;
+            if (!k.PendLeave) return;
+            k.PendLeave = false;
+            LeaveData(k.PendMH, k.PendMP, k.PendMN);
+        }
+        // 1.2.91.14: the slot taken last was not used (a full spot): it goes back to the old decal, which is still drawn as it was
+        static bool GiveBack(Kind k, int slot)
+        {
+            if (!k.OneShot || k.PendSlot != slot) return false;
+            k.PendSlot = -1;
+            k.Next = k.PendNext;
+            k.Owner[slot] = k.PendOwner;
+            if (k.PendOwner == 0) k.Live--;
+            if (k.MH != null) { if (k.PendLeave) { k.MH[slot] = k.PendMH; k.MP[slot] = k.PendMP; k.MN[slot] = k.PendMN; } else k.MH[slot] = 0f; }
+            k.PendLeave = false;
+            GivenBack++;
+            return true;
+        }
+        internal static int GivenBack, SmallDropsLeft;
 
         // a free slot if there is one (long-lived decals: wounds), else the oldest
         internal static int AllocFree(Kind k, int id)
@@ -879,6 +961,9 @@ namespace Atsuko.BloodFlow
             var m = k.Meshes[ci];
             if (m == null || m.Mesh == null) return;
             bool crowded = Crowded(k, slot, pos, Mathf.Max(halfX, halfZ));
+            // 1.2.91.14: left out on a full spot: the slot goes back (the old decal stays, nothing written) and a few small drops land
+            if (crowded && GiveBack(k, slot)) { if (k.DropsWhenFull) SmallDrops(pos, up, right, fwd, Mathf.Max(halfX, halfZ)); return; }
+            if (!crowded && k.OneShot && k.PendSlot == slot) Settle(k);
             // square boxes only (see Tex): the long side becomes the box, the picture row with that much length fills it
             if (halfX > halfZ) { var t = right; right = fwd; fwd = t; float f = halfX; halfX = halfZ; halfZ = f; }
             int cols = k.Cols, rows = k.Rows;

@@ -221,6 +221,9 @@ namespace Atsuko.BloodFlow
                      new RenderTexture(layer.width, layer.height, 16) { name = "BloodFlow body merge" });
                 targets[key] = t;
             }
+            // 1.2.91.14: the merge result goes into the layer with a plain copy (no shader pass over the whole texture) when the two
+            // are the same kind of texture; else the blit as before. Same pixels either way.
+            bool copy = CanCopy(t.b, layer);
             Vector3 n = s.N.normalized;
             Vector3 up = s.Up.sqrMagnitude > 0.01f ? s.Up : Vector3.up;
             Vector3 right = Vector3.Cross(n, Mathf.Abs(Vector3.Dot(n, up.normalized)) > 0.999f ? Vector3.right : up).normalized;
@@ -238,9 +241,21 @@ namespace Atsuko.BloodFlow
             buf.ClearRenderTarget(true, true, new Color(0f, 0f, 0f, 0f));
             buf.DrawRenderer(r, im);
             buf.Blit(t.a, t.b, mm);
-            buf.Blit(t.b, layer);
+            if (copy) buf.CopyTexture(t.b, layer); else buf.Blit(t.b, layer);
             return true;
         }
+        static readonly Dictionary<RenderTexture, bool> copyOk = new Dictionary<RenderTexture, bool>();
+        static bool CanCopy(RenderTexture from, RenderTexture to)
+        {
+            if (copyOk.TryGetValue(to, out var ok)) return ok;
+            ok = SystemInfo.copyTextureSupport != CopyTextureSupport.None && from.width == to.width && from.height == to.height
+                 && from.format == to.format && from.sRGB == to.sRGB && to.antiAliasing <= 1 && from.antiAliasing <= 1 && !to.useMipMap;
+            if (copyOk.Count > 2048) copyOk.Clear();
+            copyOk[to] = ok;
+            if (copyLogs++ < 2) Plugin.Log.LogInfo($"[BloodFlow] body paint: layer {to.width}x{to.height} {to.format} (sRGB {to.sRGB}) -> {(ok ? "copied" : "blitted (not the same kind as the merge texture " + from.format + ")")}");
+            return ok;
+        }
+        static int copyLogs;
 
         // 1.2.91.4 (rain): the blood layer of body parts out in the rain fades (their material's _DecalPower) down to 'floor'
         static readonly Dictionary<Renderer, (float until, bool open)> rained = new Dictionary<Renderer, (float, bool)>();

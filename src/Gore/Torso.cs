@@ -112,6 +112,7 @@ namespace Atsuko.Gore
             lin.transform.localScale = Vector3.one / Mathf.Max(1e-4f, spine2.lossyScale.x);
             lin.AddComponent<MeshFilter>().sharedMesh = Clip.Egg(ex, 0.26f * s, ez);
             var linR = lin.AddComponent<MeshRenderer>(); linR.sharedMaterial = Cutter.FleshMat(0, 0.08f);
+            linR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 1.2.91.14: inside the body, whose own shadow covers it
             o.Cuttable.Add(linR);
             o.Lining = linR;
             OwnedMesh.OwnRenderer(lin);   // 1.2.84

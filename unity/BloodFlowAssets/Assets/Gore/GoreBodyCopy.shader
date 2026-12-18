@@ -58,9 +58,6 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
             if (i >= (int)_HoleCount) break;
             float3 a = _HoleA[i].xyz, ab = _HoleB[i].xyz - a;
             float L2 = max(dot(ab, ab), 1e-8);
-            float3 w = ab * rsqrt(L2);
-            float3 u = _HoleC[i].xyz; u = normalize(u - w * dot(u, w) + 1e-5);
-            float3 v = cross(w, u);
             // 1.2.88 (user: bodies see-through, heads empty after blasts): flat bottom. The capsule's round inner end reached r past the
             // hole's end, so big holes went through the body (back, sides, the neck and head). Past the inner end nothing is left out.
             float t0 = dot(wp - a, ab) / L2;
@@ -69,6 +66,13 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
             float3 o = wp - (a + ab * t);
             float s = max(_HoleB[i].w, 1);
             float r = _HoleA[i].w * rsqrt(s);
+            // 1.2.91.14 (no change to the look): most pixels lie far from a hole. d (below) is at least |o| / s, so past
+            // 1.31 r s = 1.31 R sqrt(s) from the hole's line nothing can be left out: skip before the frame and the noise
+            float far = 1.32 * r * s;   // 1.32: a hair of slack over the 1.31 test below
+            if (dot(o, o) >= far * far) continue;
+            float3 w = ab * rsqrt(L2);
+            float3 u = _HoleC[i].xyz; u = normalize(u - w * dot(u, w) + 1e-5);
+            float3 v = cross(w, u);
             float x = dot(o, u), y = dot(o, v);
             float d = length(float3(x / s, y, dot(o, w)));
             // 1.2.81 (user: VR far heavier up close): the torn edge moves the rim between 0.7 and 1.3 x r, so the two noises are only
