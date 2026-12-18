@@ -430,7 +430,7 @@ namespace Atsuko.Gore
             return v;
         }
 
-        internal static Vector3 Hole(Player p, Vector3 at, Vector3 n, Transform bone, float r, bool open = false, float wall = 0.014f, float gearDepth = 0.1f, bool wound = true, bool bowl = true)
+        internal static Vector3 Hole(Player p, Vector3 at, Vector3 n, Transform bone, float r, bool open = false, float wall = 0.014f, float gearDepth = 0.1f, bool wound = true, bool bowl = true, bool shader = false)
         {
             if (Plugin.Flesh == null) { Plugin.Log.LogWarning("[Gore] no flesh shader: no holes"); return at; }
             var b = Get(p);
@@ -459,7 +459,7 @@ namespace Atsuko.Gore
                 if (!near.IntersectRay(new Ray(at + n * sDepth, -n), out float nd) || nd > 2f * sDepth) { if (shown) report.Add($"{s.name} missed"); return; }
                 Atsuko.BloodFlow.ShaderCensus.Cut(s, gear);   // 1.1.10 material census (log only)
                 // 1.1.11 prototype: a renderer drawn with the own body copy gets a shader hole instead of a mesh cut
-                if ((!headShot || Plugin.HeadShaderCuts.Value) && BodyCopy.TryHole(s, at, n, r, sDepth, open)) { if (shown) report.Add($"{s.name} shader hole"); return; }   // 1.1.24: heads not by the shader unless "Shader holes: heads too"
+                if ((!headShot || Plugin.HeadShaderCuts.Value) && BodyCopy.TryHole(s, at, n, r, sDepth, open, shader)) { if (shown) report.Add($"{s.name} shader hole"); return; }   // 1.1.24: heads not by the shader unless "Shader holes: heads too"
                 // 1.0.91: baked and searched before the copy is made (a missed mesh no longer gets copied)
                 double c0 = GoreMesh.Clock.Elapsed.TotalMilliseconds;
                 if (s.sharedMesh == null || !s.sharedMesh.isReadable) { Own(b, s); return; }
@@ -1272,9 +1272,10 @@ namespace Atsuko.Gore
         // 1.1.9: a plain bullet hole, or (a hit beside one, which made nothing before) the hole torn longer toward it: a smaller hole
         // overlapping its edge, "Plain holes: extensions per hole" times; after that a hit past its edge makes a new hole on that spot
         // (which can be torn longer again). limb = the limbs' kind of plain hole. True when something was cut.
-        internal static bool PlainHole(Player p, GoreBody b, Vector3 at, Vector3 n, Transform bone, float r, bool limb)
+        // 1.2.91.11: shader = a shader hole even with "Test: shader holes instead of cuts" off (the exit holes)
+        internal static bool PlainHole(Player p, GoreBody b, Vector3 at, Vector3 n, Transform bone, float r, bool limb, bool shader = false)
         {
-            Vector3 Cut(Vector3 x, float rr) => limb ? Hole(p, x, n, bone, rr, false, 0.014f, 0.1f, true, false) : Hole(p, x, n, bone, rr);
+            Vector3 Cut(Vector3 x, float rr) => limb ? Hole(p, x, n, bone, rr, false, 0.014f, 0.1f, true, false, shader) : Hole(p, x, n, bone, rr, shader: shader);
             int i = -1; float best = float.MaxValue;
             for (int k = 0; k < b.Holes.Count; k++)
             {

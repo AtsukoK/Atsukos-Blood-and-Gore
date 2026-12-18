@@ -195,7 +195,7 @@ namespace Atsuko.Gore
                 bool limbKind = limb && Plugin.LimbInsides.Value;
                 if (limbKind) { var ins = Limb.Ensure(d.P, b, d.Bone); if (ins == null) limbKind = false; else if (Limb.NearGash(ins, ep, 0.03f)) return; }
                 float r = Plugin.ShotHole.Value * d.Strength * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, d.Strength));
-                if (Cutter.PlainHole(d.P, b, ep, en, d.Bone, r, limbKind))
+                if (Cutter.PlainHole(d.P, b, ep, en, d.Bone, r, limbKind, true))   // 1.2.91.11: always a shader hole where the clothes / skin can take one
                 {
                     made++;
                     // 1.2.68 (user: the exit holes had no rim like the openings): the same painted torn edge (soaked cloth, torn rim, runs)

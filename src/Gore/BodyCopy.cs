@@ -68,8 +68,13 @@ namespace Atsuko.Gore
         internal static int HoleCount, SwappedOnHit, LimbCuts, MergedHoles, AbsorbedHoles;
 
         // 1.1.12: the shader holes switch alone is enough (the look check only for comparing the look: holes off, look check on/off)
-        static bool Wanted => Plugin.BodyShader != null && (Plugin.BodyCopyTest != null && Plugin.BodyCopyTest.Value || Plugin.ShaderHoles != null && Plugin.ShaderHoles.Value);
+        static bool Wanted => Plugin.BodyShader != null && (Plugin.BodyCopyTest != null && Plugin.BodyCopyTest.Value || Plugin.ShaderHoles != null && Plugin.ShaderHoles.Value || forcedAny);
         internal static bool HolesOn => Plugin.BodyShader != null && Plugin.ShaderHoles != null && Plugin.ShaderHoles.Value;
+        // 1.2.91.11 (user: "Exit wounds always cut a hole should be a shader hole anyway"): the exit hole asks for a shader hole even
+        // with "Test: shader holes instead of cuts" off; once one is made, holed renderers are kept on our shader and the wound paint
+        // is kept out of the holes, as with the switch on
+        static bool forcedAny;
+        static bool Active => HolesOn || Plugin.BodyShader != null && forcedAny;
 
         // 1.2.85 performance check: every swapped renderer on its game materials for a moment (paused meanwhile), then exactly back
         internal static bool Paused;
@@ -124,7 +129,7 @@ namespace Atsuko.Gore
         static readonly List<Renderer> keepTmp = new List<Renderer>();
         static void KeepSwapped()
         {
-            if (!HolesOn || states.Count == 0 || Time.time < nextKeep) return;
+            if (!Active || states.Count == 0 || Time.time < nextKeep) return;
             nextKeep = Time.time + 0.25f;
             keepTmp.Clear();
             foreach (var kv in states) if (kv.Key != null && (kv.Value.Holes.Count > 0 || kv.Value.Cuts.Count > 0)) keepTmp.Add(kv.Key);
@@ -254,11 +259,12 @@ namespace Atsuko.Gore
         internal static int HolesOf(Renderer r) => r != null && states.TryGetValue(r, out var st) ? st.Holes.Count : 0;
 
         // instead of a mesh cut: a capsule from just outside the surface (at + n * outside) to a little under it
-        internal static bool TryHole(SkinnedMeshRenderer s, Vector3 at, Vector3 n, float r, float outside, bool opening = false)
+        internal static bool TryHole(SkinnedMeshRenderer s, Vector3 at, Vector3 n, float r, float outside, bool opening = false, bool force = false)
         {
-            if (!HolesOn || s == null) return false;
+            if (s == null || !(HolesOn || force && Plugin.BodyShader != null)) return false;
             // 1.1.13: swapped right now if it is not yet (or the game gave it a material of its own again)
             if (!EnsureSwapped(s)) return false;   // not the copied shader: the mesh cut as before
+            if (force) forcedAny = true;
             // 1.1.12: a mesh the hole does not reach (the head on a chest hit came in by its box) gets nothing (and no mesh cut either)
             float reachR = Mathf.Min(r * 1.25f + 0.02f, 0.1f);   // 1.2.88: a big opening on the chest no longer reaches the head / trousers
             if (s.bounds.SqrDistance(at) > reachR * reachR && s.bounds.SqrDistance(at - n * 0.03f) > reachR * reachR) return true;
@@ -572,7 +578,7 @@ namespace Atsuko.Gore
         static readonly List<Vector4> openSeen = new List<Vector4>();
         internal static void AddOpenings(List<(float d, Vector4 a, Vector4 b)> list)
         {
-            if (states.Count == 0 || !HolesOn || Plugin.PaintOutOfShaderHoles == null || !Plugin.PaintOutOfShaderHoles.Value) return;
+            if (states.Count == 0 || !Active || Plugin.PaintOutOfShaderHoles == null || !Plugin.PaintOutOfShaderHoles.Value) return;
             var cam = Camera.main;
             Vector3 cp = cam != null ? cam.transform.position : Vector3.zero;
             openSeen.Clear();
