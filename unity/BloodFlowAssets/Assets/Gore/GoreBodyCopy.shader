@@ -28,9 +28,9 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
 
     CGINCLUDE
     #include "UnityCG.cginc"
-    float4 _HoleA[16];
-    float4 _HoleB[16];   // .w: stretch (1 = round, up to ~1.8 = an oval along _HoleC.xyz)
-    float4 _HoleC[16];   // 1.1.12: xyz the hole's own sideways axis (world, turns with its bone), w its seed
+    float4 _HoleA[32];
+    float4 _HoleB[32];   // .w: stretch (1 = round, up to ~1.8 = an oval along _HoleC.xyz)
+    float4 _HoleC[32];   // 1.1.12: xyz the hole's own sideways axis (world, turns with its bone), w its seed
     float _HoleCount;
     // 1.1.14 limb / neck / head cuts (BodyCopy.cs): the body's bone segments (_SegA xyz start, w thickness; _SegB xyz end, w the bits of
     // the cuts it belongs to); cuts (_CutP xyz point, w limb radius; _CutX xyz along the limb, w seed; _CutE xyz a side axis, w 1 = all of
@@ -53,7 +53,7 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
     // sideways axis u, v across), so its shape turns with the body; an oval (stretch along u, same area), big lobes + a fine torn edge
     void bodyHoles(float3 wp)
     {
-        for (int i = 0; i < 16; i++)
+        for (int i = 0; i < 32; i++)   // 1.2.91.18: was 16 (a jacket asked for 29)
         {
             if (i >= (int)_HoleCount) break;
             float3 a = _HoleA[i].xyz, ab = _HoleB[i].xyz - a;

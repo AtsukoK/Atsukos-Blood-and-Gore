@@ -42,7 +42,7 @@ namespace Atsuko.BloodFlow
         internal static Vector3 Arrive => TestRoom.O + new Vector3(0f, 0.15f, -4.6f);
         internal static bool WeaponOut { get { try { var o = Owner; return o != null && o.InShootingRange; } catch { return false; } } }
 
-        static void Say(string s, float secs = 4f) { Note = s; noteUntil = Time.unscaledTime + secs; }
+        internal static void Say(string s, float secs = 4f) { Note = s; noteUntil = Time.unscaledTime + secs; }
         internal static void Tell(string s) => Say(s, 2.5f);
 
         // ---------------- every frame ----------------
@@ -139,6 +139,7 @@ namespace Atsuko.BloodFlow
             if (Pressed(Plugin.RangeWeaponKey, "test range weapon")) Weapon(!WeaponOut);
             if (Pressed(Plugin.RangeCleanKey, "test range clean up")) Clean(true);
             if (Pressed(Plugin.RangeDummyKey, "test range new dummy")) NewDummy();
+            if (Pressed(Plugin.RangeScavKey, "test range random scav")) Dummy.RandomScav();
             if (Pressed(Plugin.PathDrawKey, "test range path drawing")) FlightPaths.Toggle();
             if (Pressed(Plugin.RangeTurnLeftKey, "test range turn left")) Turn(-15f);
             if (Pressed(Plugin.RangeTurnRightKey, "test range turn right")) Turn(15f);
@@ -384,7 +385,7 @@ namespace Atsuko.BloodFlow
             int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
             string clean = Plugin.RangeAutoCleanOn.Value && Plugin.RangeAutoClean.Value > 0f && LastHit > 0f ? $"  ·  cleans itself in {Mathf.Max(0f, Plugin.RangeAutoClean.Value - (Time.unscaledTime - LastHit)):0}s" : "";
             string txt = $"<b>BLOOD TEST RANGE</b>   {ds}   ·   {floor + wall} marks{clean}\n" +
-                         $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeKillKey)} next hit kills   {K(Plugin.PathDrawKey)} draw paths   {K(Plugin.RangeTurnLeftKey)}/{K(Plugin.RangeTurnRightKey)} turn ({Plugin.RangeDummyTurn.Value:0}°)   {K(Plugin.RangeWallCloserKey)}/{K(Plugin.RangeWallFurtherKey)} wall closer/further ({(TestRoom.WallDist > 0.05f ? $"{TestRoom.WallDist:0.00} m" : "off")})";
+                         $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeScavKey)} other scav   {K(Plugin.RangeKillKey)} next hit kills   {K(Plugin.PathDrawKey)} draw paths   {K(Plugin.RangeTurnLeftKey)}/{K(Plugin.RangeTurnRightKey)} turn ({Plugin.RangeDummyTurn.Value:0}°)   {K(Plugin.RangeWallCloserKey)}/{K(Plugin.RangeWallFurtherKey)} wall closer/further ({(TestRoom.WallDist > 0.05f ? $"{TestRoom.WallDist:0.00} m" : "off")})";
             return txt;
         }
 

@@ -24,28 +24,8 @@ namespace Atsuko.BloodFlow
         public Vector3 Pos => Two ? Vector3.Lerp(Bone.TransformPoint(LP), Bone2.TransformPoint(LP2), W) : Bone.TransformPoint(LP);
         public Vector3 Nrm => (Two ? Vector3.Lerp(Bone.TransformDirection(LN), Bone2.TransformDirection(LN2), W) : Bone.TransformDirection(LN)).normalized;
         public Vector3 DownW => Two ? Vector3.Lerp(Bone.TransformDirection(LDown), Bone2.TransformDirection(LDown2), W) : Bone.TransformDirection(LDown);
-        // 1.2.70 (user: after a body falls the wound's streak kept the old way down and ran up against gravity): while it bleeds the
-        // streak turns toward the way down as the body lies now (90 degrees a second); once it stops bleeding the dried streak stays
-        public float SteerAt;
-        public bool NeedsSteer(float now, out Vector3 cur, out Vector3 g)
-        {
-            cur = g = Vector3.zero;
-            if (Bone == null || now > BleedUntil) return false;
-            var n = Nrm; g = Vector3.ProjectOnPlane(Vector3.down, n);
-            if (g.sqrMagnitude < 0.2f * 0.2f) return false;   // a face looking straight up or down: no clear way down, keep it
-            g.Normalize(); cur = Vector3.ProjectOnPlane(DownW, n);
-            if (cur.sqrMagnitude < 1e-6f) cur = g; else cur.Normalize();
-            return Vector3.Angle(cur, g) > 3f;
-        }
-        public bool Steer(float now)
-        {
-            float dt = Mathf.Clamp(now - SteerAt, 0f, 0.5f); SteerAt = now;
-            if (!NeedsSteer(now, out var cur, out var g)) return false;
-            var nd = Vector3.RotateTowards(cur, g, 90f * Mathf.Deg2Rad * Mathf.Max(dt, 0.02f), 0f);
-            LDown = Bone.InverseTransformDirection(nd);
-            if (Bone2 != null) LDown2 = Bone2.InverseTransformDirection(nd);
-            return true;
-        }
+        // 1.2.70 turned the whole wound toward the way down as the body lies; 1.2.91.18: only its streaks turn, the hole stays (Flow.cs)
+        public readonly Flow F = new Flow();
     }
 
     // 1.1.4: a hit too far away for blood, written down only (bone space); becomes a real wound when you come near
@@ -330,7 +310,7 @@ namespace Atsuko.BloodFlow
                     catch { }
                 }
                 w.Id = World.NewId();
-                w.HitAt = Time.time;
+                w.HitAt = Time.time; w.F.Start = w.HitAt;
                 w.Seed = Rand(1f, 90f) * (exit ? -1f : 1f);
                 float cal = Mathf.Clamp(w.Strength, 0.5f, 2f);
                 w.R = (exit ? 0.02f : 0.013f) * Mathf.Sqrt(cal) * Plugin.WoundSize.Value;
@@ -423,11 +403,14 @@ namespace Atsuko.BloodFlow
                         Vector3 c = o.Bone.TransformPoint(o.LP);
                         Vector3 a = c, e = c;
                         if (o.LD != Vector3.zero) { Vector3 d = o.Bone.TransformDirection(o.LD); a = c - d * 0.04f; e = c + d * 0.4f; }
-                        openTmp.Add(((c - cp).sqrMagnitude, new Vector4(a.x, a.y, a.z, o.R * k), new Vector4(e.x, e.y, e.z, 0f)));
+                        // 1.2.91.18: w 1 = a shader hole: the paint goes only where the cloth is really gone (bfHoleField), never off
+                        // cloth still there (it was a clean round disc). Heads and necks are mesh cuts: as before
+                        bool exact = Atsuko.Gore.BodyCopy.HolesOn && !o.Bone.name.Contains("Head") && !o.Bone.name.Contains("Neck");
+                        openTmp.Add(((c - cp).sqrMagnitude, new Vector4(a.x, a.y, a.z, o.R * k), new Vector4(e.x, e.y, e.z, exact ? 1f : 0f)));
                     }
             }
             // 1.1.16 (user: ribs and guts hard to see): shader holes keep the wound paint off what shows through them too
-            try { Atsuko.Gore.BodyCopy.AddOpenings(openTmp); } catch (System.Exception e) { Plugin.Log.LogError("[Gore] shader hole openings: " + e.Message); }
+            try { Atsuko.Gore.BodyCopy.PushField(); } catch (System.Exception e) { Plugin.Log.LogError("[Gore] shader hole openings: " + e.Message); }
             if (openTmp.Count > OpenSlots) openTmp.Sort((x, y) => x.d.CompareTo(y.d));
             int n = Mathf.Min(openTmp.Count, OpenSlots);
             if (n == 0 && lastOpenCount == 0) return;
@@ -485,7 +468,7 @@ namespace Atsuko.BloodFlow
             Vector3 n = w.Nrm;
             Vector3 down = Vector3.ProjectOnPlane(w.DownW, n);
             if (down.sqrMagnitude < 1e-6f) return;
-            World.PutWound(w.Slot, p, n, down.normalized, w.R, w.Seed, w.HitAt, w.BleedUntil, w.Trail, 0.25f * Plugin.FlowSpeed.Value);
+            World.PutWound(w.Slot, p, n, down.normalized, w.R, w.Seed, w.HitAt, w.BleedUntil, w.Trail, 0.25f * Plugin.FlowSpeed.Value, w.F);
             w.LastP = p; w.LastN = n; w.Written = w.BleedUntil;
         }
 
@@ -504,7 +487,6 @@ namespace Atsuko.BloodFlow
             // against where it was last seen still (a slow slide adds up), not the last frame
             if ((p - b.IdleP).sqrMagnitude > 0.01f * 0.01f) { b.IdleP = p; b.Idle = false; return false; }
             for (int i = 0; i < b.W.Count; i++) if (b.W[i].T != null) { b.Idle = false; return false; }
-            for (int i = 0; i < b.W.Count; i++) if (b.W[i].Slot >= 0 && b.W[i].NeedsSteer(now, out _, out _)) { b.Idle = false; return false; }   // 1.2.70
             b.Idle = true;
             return true;
         }
@@ -518,7 +500,8 @@ namespace Atsuko.BloodFlow
                 if (w.Bone == null) { FreeWound(w); continue; }
                 if (far && now < w.NextMove) continue;
                 w.NextMove = now + 0.25f;
-                bool steered = w.Steer(now);   // 1.2.70
+                bool steered = false;   // 1.2.91.18: its streaks aimed down again
+                { Vector3 fn = w.Nrm, fd = Vector3.ProjectOnPlane(w.DownW, fn); if (fd.sqrMagnitude > 1e-6f) steered = w.F.Tick(now, fn, fd.normalized, w.BleedUntil); }
                 Vector3 p = w.Bone.TransformPoint(w.LP);
                 if (!steered && (p - w.LastP).sqrMagnitude < 0.0005f * 0.0005f && w.Written == w.BleedUntil
                     && Vector3.Dot(w.Bone.TransformDirection(w.LN), w.LastN) > 0.9998f) continue;

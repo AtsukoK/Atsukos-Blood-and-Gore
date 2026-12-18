@@ -9,12 +9,12 @@ namespace Atsuko.BloodFlow
     // 1.2.91.4 (JJ feature request): bloody footprints. Off by default ("Bloody footprints").
     // Anyone alive (you, bots, other players) within "Footprints: range (m)" of you who walks through a wet blood pool leaves a
     // short trail of prints: "Footprints: steps after a pool" steps, left and right, each fainter (smaller, the last ones only part
-    // of the sole) than the one before. A print = a sole and a heel splat of this mod's own splat shader, turned the way they walk.
+    // of the sole) than the one before. 1.2.91.18: a print is a real boot print (Textures/BootPrints.png: two treads, wet to nearly dry), one tread per person.
     // Wet = younger than the pools' drying time (5 min x "Drying time (x)"). Local only (cosmetic, no Fika sync).
     internal static class Footprints
     {
         struct Pool { public Vector3 C; public float R; }
-        sealed class Walker { public Vector3 Last; public int Charge; public bool Left; public float Seen; }
+        sealed class Walker { public Vector3 Last; public int Charge; public bool Left; public float Seen; public int Tread; }
 
         static readonly List<Pool> pools = new List<Pool>();
         static readonly Dictionary<int, Walker> walkers = new Dictionary<int, Walker>();
@@ -43,7 +43,7 @@ namespace Atsuko.BloodFlow
                 Vector3 pos = p.Transform.position;
                 if ((pos - cam).sqrMagnitude > range * range) continue;
                 int key = p.Id;
-                if (!walkers.TryGetValue(key, out var w)) { w = new Walker { Last = pos }; walkers[key] = w; }
+                if (!walkers.TryGetValue(key, out var w)) { w = new Walker { Last = pos, Tread = (key & 0x7fffffff) % 2 }; walkers[key] = w; }
                 w.Seen = t;
                 if (InPool(pos)) { w.Charge = steps; w.Last = pos; continue; }   // in the pool: no prints yet, it fills up
                 if (w.Charge <= 0) { w.Last = pos; continue; }
@@ -53,7 +53,7 @@ namespace Atsuko.BloodFlow
                 if (mv.sqrMagnitude > 4f) { w.Charge = 0; w.Last = pos; continue; }   // a jump / teleport: lose it
                 Vector3 dir = mv.normalized;
                 float k = w.Charge / (float)steps;   // 1 = just out of the pool .. 1/steps = the last print
-                try { Print(pos, dir, w.Left, k); } catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] footprint: " + e.Message); w.Charge = 0; }
+                try { Print(pos, dir, w.Left, k, w.Tread); } catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] footprint: " + e.Message); w.Charge = 0; }
                 w.Left = !w.Left;
                 w.Charge--;
                 w.Last = pos;
@@ -100,7 +100,7 @@ namespace Atsuko.BloodFlow
             return false;
         }
 
-        static void Print(Vector3 pos, Vector3 dir, bool left, float k)
+        static void Print(Vector3 pos, Vector3 dir, bool left, float k, int tread)
         {
             int mask = Spray.WorldMask;
             if (mask == 0) return;
@@ -110,6 +110,10 @@ namespace Atsuko.BloodFlow
             if (!Physics.Raycast(at + Vector3.up * 0.4f, Vector3.down, out var h, 1.2f, mask, QueryTriggerInteraction.Ignore) || h.normal.y < 0.7f) return;
             Vector3 n = h.normal;
             Vector3 along = Vector3.ProjectOnPlane(Quaternion.AngleAxis(UnityEngine.Random.Range(-8f, 8f), Vector3.up) * dir, n).normalized;
+            // wet, half dry, nearly dry: 2 + 3 + 3 pictures of each tread
+            int cell = tread * 8 + (k > 0.7f ? UnityEngine.Random.Range(0, 2) : k > 0.35f ? UnityEngine.Random.Range(2, 5) : UnityEngine.Random.Range(5, 8));
+            if (World.PutPrint(h.point, n, along, 0.145f * Plugin.FootSize.Value, cell, left)) { Prints++; return; }
+            // no boot pictures (old bundle): the two splats of before
             // the last, faint prints: only the sole or only the heel now and then
             bool sole = k > 0.35f || UnityEngine.Random.value < 0.6f;
             bool heel = k > 0.35f || !sole || UnityEngine.Random.value < 0.4f;

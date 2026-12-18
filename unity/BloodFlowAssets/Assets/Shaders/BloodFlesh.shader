@@ -10,6 +10,9 @@ Shader "Atsuko/BloodFlow/Flesh"
 {
     Properties
     {
+        _RunFresh ("Soaked cloth, thin (1.2.91.18)", Color) = (0.11, 0.005, 0.003, 1)
+        _RunDark ("Soaked cloth, thick", Color) = (0.06, 0.002, 0.0015, 1)
+        _SoakDim ("Soaked cloth against the running blood (1 = the same)", Float) = 1
         _Fresh ("Fresh blood", Color) = (0.11, 0.005, 0.003, 1)
         _Dark ("Thick blood", Color) = (0.06, 0.002, 0.0015, 1)
         _Dry ("Dried colour", Color) = (0.03, 0.007, 0.005, 1)
@@ -62,7 +65,7 @@ Shader "Atsuko/BloodFlow/Flesh"
             #include "BloodCommon.cginc"
             half4 _Skin, _Muscle, _Deep, _BoneCol, _Gut;
             float _FleshHeadBrain;   // 1.2.41 global (Flesh.cs): 1 = heads show no skull layer, the brain right under the scalp
-            float _Unit, _GutScale, _GutBump;
+            float _Unit, _GutScale, _GutBump; half4 _RunFresh, _RunDark; float _SoakDim;
             float _BFMaxLevel;                                        // global, 1.0.31
             sampler2D _GutTex, _MuscleTex, _RibTex, _LungTex;
             float4 _GutTex_TexelSize, _MuscleTex_TexelSize, _RibTex_TexelSize, _LungTex_TexelSize;
@@ -113,7 +116,7 @@ Shader "Atsuko/BloodFlow/Flesh"
             fo frag(v2f i)
             {
                 Surf sf = surface(i);
-                bfOpenings(sf.w);   // 1.1.12
+                bfOpenings(sf.w, sf.n);   // 1.1.12
                 float seed = i.data.z, kind = i.data.y, lastHit = i.data.w;
                 float2 p = sf.l.xz;
                 // parallax: the eye looks down into the sunk layers (one step)
@@ -140,7 +143,7 @@ Shader "Atsuko/BloodFlow/Flesh"
                     float fib = vnoise2(fp) * 0.6 + vnoise2(fp * 3.1) * 0.4;
                     cov = saturate((F + 1.6) / 0.6 + (fib - 0.5) * 0.9);
                     float thick = saturate((F + 0.8) / 0.8);
-                    col = lerp(_Fresh.rgb, _Dark.rgb, thick);
+                    col = lerp(_RunFresh.rgb, _RunDark.rgb, thick) * _SoakDim;
                     gloss = lerp(0.35, 0.7, thick);
                     hgt = 0;
                 }

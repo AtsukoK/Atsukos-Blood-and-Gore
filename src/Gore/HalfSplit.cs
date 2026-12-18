@@ -137,7 +137,7 @@ namespace Atsuko.Gore
             var skinsAll = Skins(p);
             foreach (var s in body.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 if (s != null && !skinsAll.Contains(s) && !Ours(s.transform) && !s.name.Contains("(gore")) skinsAll.Add(s);
-            int split = 0, dropped = 0;
+            int split = 0, dropped = 0, oneSide = 0;
             foreach (var s in skinsAll)
             {
                 var m = Own(b, s);
@@ -156,6 +156,7 @@ namespace Atsuko.Gore
                 Vector3[] wv; try { wv = Baked(s); } catch { continue; }
                 if (wv.Length != bw.Length) continue;
                 bool shown = Shown(s);
+                bool moved = false;   // 1.2.91.18: any weight changed
                 var side = new bool[bw.Length]; bool anyUp = false, anyLow = false;
                 for (int i = 0; i < bw.Length; i++)
                 {
@@ -177,9 +178,16 @@ namespace Atsuko.Gore
                         int to = side[i] ? s1i : pi;
                         if (to >= 0) { w.boneIndex0 = to; w.weight0 = 1f; w.weight1 = w.weight2 = w.weight3 = 0f; }
                     }
+                    if (!moved && !w.Equals(bw[i])) moved = true;
                     bw[i] = w;
                 }
-                if (!anyUp || !anyLow) continue;
+                if (!anyUp || !anyLow)
+                {
+                    // 1.2.91.18: all of it on one side (a cut-off jacket, a belt): no triangle to drop, but some corners may still have
+                    // hung a little on the other half's bones; that was left as it was and stretched when the halves came apart
+                    if (moved) { GoreMesh.SetWeights(m, bw); Cutter.Rebind(s, m); s.updateWhenOffscreen = true; oneSide++; }
+                    continue;
+                }
                 for (int sm = 0; sm < m.subMeshCount; sm++)
                 {
                     var tri = m.GetTriangles(sm);
@@ -201,6 +209,7 @@ namespace Atsuko.Gore
             }
             if (split == 0) { Plugin.Detail("[Gore] cut in half: no skin to split (the joints are loose anyway)"); }
             b.Halved = true;
+            WatchStretch(p, skinsAll);   // 1.2.91.18
 
             // 3. the torn ends
             var hd = p.PlayerBones?.Head?.Original;
@@ -236,7 +245,7 @@ namespace Atsuko.Gore
             }
             foreach (var rb in ((Component)p).GetComponentsInChildren<Rigidbody>(true))
                 if (rb != null && !rb.isKinematic && !upper.Contains(rb.transform) && rb.GetComponent<JointAnchor>() == null) rb.velocity += -away * push * 0.25f;
-            Plugin.Detail($"[Gore] ragdoll cut in half: joints freed {freed}, skins split {split}, triangles out {dropped}, edges {lowEdge.Count}/{upEdge.Count}, radius {rad:0.000}, upper parts pushed {pushed}");
+            Plugin.Detail($"[Gore] ragdoll cut in half: joints freed {freed}, skins split {split} (+ {oneSide} on one side only), triangles out {dropped}, edges {lowEdge.Count}/{upEdge.Count}, radius {rad:0.000}, upper parts pushed {pushed}");
             return true;
         }
     }

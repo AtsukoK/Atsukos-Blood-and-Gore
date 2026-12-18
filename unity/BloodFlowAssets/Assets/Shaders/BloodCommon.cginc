@@ -83,6 +83,8 @@ float vnoise2(float2 p)
     t = t * t * (3 - 2 * t);
     return lerp(lerp(hash2(i), hash2(i + float2(1, 0)), t.x), lerp(hash2(i + float2(0, 1)), hash2(i + float2(1, 1)), t.x), t.y);
 }
+// a point of the box frame (x across, y along) in a frame turned by a (1.2.91.18 streaks apart from their wound)
+float2 bfTurn(float2 p, float a) { float s, c; sincos(a, s, c); return float2(p.x * c - p.y * s, p.x * s + p.y * c); }
 float smin(float a, float b, float k)
 {
     float h = saturate(0.5 + 0.5 * (b - a) / k);
@@ -104,14 +106,64 @@ struct Surf
 float4 _BFOpenA[32];
 float4 _BFOpenB[32];
 float _BFOpenCount;
-void bfOpenings(float3 wp)
+// 1.2.91.18: the shader holes as the clothes draw them (Gore/GoreBodyCopy.shader bodyHoles: the same ovals, the same edge noise; keep the
+// two alike). bfHoleField = how far this point is from the nearest hole's torn edge (m): < 0 = the cloth is gone here (or this is
+// something deeper, seen through the hole); 1 = no hole near. far = how far round a hole the edge is worked out; n = the surface's
+// normal: a surface facing the way the hole goes in is the other side of the body, not something inside
+float4 _BFHoleA[40];
+float4 _BFHoleB[40];
+float4 _BFHoleC[40];
+float _BFHoleCount, _BFHolePaint;
+float bfHash3(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7))) * 43758.5453); }
+float bfNoise3(float3 p)
 {
+    float3 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f);
+    return lerp(lerp(lerp(bfHash3(i), bfHash3(i + float3(1, 0, 0)), f.x), lerp(bfHash3(i + float3(0, 1, 0)), bfHash3(i + float3(1, 1, 0)), f.x), f.y),
+                lerp(lerp(bfHash3(i + float3(0, 0, 1)), bfHash3(i + float3(1, 0, 1)), f.x), lerp(bfHash3(i + float3(0, 1, 1)), bfHash3(i + float3(1, 1, 1)), f.x), f.y), f.z);
+}
+float bfHoleField(float3 wp, float3 n, float around)
+{
+    float best = 1;
+    for (int i = 0; i < 40; i++)
+    {
+        if (i >= (int)_BFHoleCount) break;
+        float3 a = _BFHoleA[i].xyz, ab = _BFHoleB[i].xyz - a;
+        float L2 = max(dot(ab, ab), 1e-8);
+        float t0 = dot(wp - a, ab) / L2;
+        float len = sqrt(L2);
+        if (t0 < -0.5 || t0 * len > 0.45) continue;
+        float s = max(_BFHoleB[i].w, 1);
+        float r = _BFHoleA[i].w * rsqrt(s);
+        float3 o = wp - (a + ab * max(t0, 0));
+        float far = 1.32 * r * s + around;
+        if (dot(o, o) >= far * far) continue;
+        float3 w = ab / len;
+        if (t0 > 1 && dot(n, w) > 0.2) continue;
+        float3 u = _BFHoleC[i].xyz; u = normalize(u - w * dot(u, w) + 1e-5);
+        float3 v = cross(w, u);
+        float x = dot(o, u), y = dot(o, v);
+        float d = max(length(float3(x / s, y, dot(o, w))), 1e-5);
+        float m = length(float2(x, y)) / d;                 // oval measure -> metres along the line from the middle
+        if (d < r * 0.69) { best = min(best, (d - r * 0.7) * m); continue; }
+        // the edge noise read at this point near the edge (exactly what the cloth does), past it at the edge on the same line
+        float3 q = float3(float2(x, y) * min(1, r * 1.31 / d), dot(wp - a, w));
+        float seed = _BFHoleC[i].w;
+        float e = r * (0.7 + 0.4 * bfNoise3(q / max(r * 0.9, 1e-4) + seed) + 0.2 * bfNoise3(q / max(r * 0.25, 1e-4) + seed * 1.7 + 11));
+        best = min(best, (d - e) * m);
+    }
+    return best;
+}
+void bfOpenings(float3 wp, float3 n)
+{
+    if (_BFHolePaint > 0.5 && bfHoleField(wp, n, 0) < 0) clip(-1);
     for (int i = 0; i < 32; i++)
     {
         if (i >= (int)_BFOpenCount) break;
         float3 a = _BFOpenA[i].xyz, ab = _BFOpenB[i].xyz - a;
         float t = saturate(dot(wp - a, ab) / max(dot(ab, ab), 1e-8));
-        clip(length(wp - (a + ab * t)) - _BFOpenA[i].w);
+        float od = length(wp - (a + ab * t)) - _BFOpenA[i].w;
+        // 1.2.91.18: shader holes (w 1): only where the cloth is gone, so cloth left in the opening keeps its blood
+        if (od < 0 && (_BFOpenB[i].w < 0.5 || bfHoleField(wp, n, 0) < 0)) clip(-1);
     }
 }
 

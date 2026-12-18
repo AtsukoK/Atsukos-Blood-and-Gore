@@ -17,7 +17,7 @@ public static class BloodFlowBuild
     static readonly (string path, string prop, string on)[] Pics = {
         ("Assets/Textures/FleshGut.png", "_GutTex", null), ("Assets/Textures/FleshMuscle.png", "_MuscleTex", "_MuscleOn"),
         ("Assets/Textures/FleshRibs.png", "_RibTex", "_RibsOn"), ("Assets/Textures/FleshLung.png", "_LungTex", "_LungOn") };
-    static readonly (string path, bool srgb)[] Extra = { ("Assets/Textures/FleshMuscleDark.png", true), ("Assets/Textures/RimTorn.png", false) };
+    static readonly (string path, bool srgb)[] Extra = { ("Assets/Textures/FleshMuscleDark.png", true), ("Assets/Textures/RimTorn.png", false), ("Assets/Textures/BootPrints.png", false) };
     static readonly List<(string prop, string on, Texture2D tex)> pics = new List<(string, string, Texture2D)>();
 
     static void PreparePics()

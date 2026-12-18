@@ -23,7 +23,7 @@ namespace Atsuko.BloodFlow
     // Gone: unregistered, disposed and back to the game's pool (as BaseLocalGame.CleanUp does with bots).
     // 1.2.1: two dummies side by side: 0 = the plain one (left), 1 = the lines one (right: every drop thrown from it leaves a coloured
     // line along its real flight, TestRoom.Flew). The designer's test hits go to the one picked (Target).
-    internal static class Dummy
+    internal static partial class Dummy
     {
         internal static readonly Player[] Ps = new Player[2];
         internal static readonly bool[] DirtyA = new bool[2];            // hit since it was put up
@@ -149,8 +149,9 @@ namespace Atsuko.BloodFlow
                     }
                 }
                 States[i] = "putting it up...";
-                var prof = baseProfile.Clone();
+                var prof = BaseOf(i).Clone();
                 prof.Id = MongoID.Generate(true).ToString();
+                Dress(i, prof);   // 1.2.91.18
                 if (baseIsMine || Plugin.RangeStripDummy.Value) Strip(prof);
                 await HideoutPlayer.UpdateHideoutBundles(prof, JobYieldPriority.Low);
                 if (!Range.Active || i >= Count) { States[i] = "none"; return; }
@@ -257,7 +258,7 @@ namespace Atsuko.BloodFlow
         internal static void Reset()
         {
             for (int i = 0; i < 2; i++) { Ps[i] = null; spawningA[i] = false; DirtyA[i] = false; States[i] = "none"; }
-            KillNext = false; baseProfile = null; fetchTask = null; Target = 0;
+            KillNext = false; baseProfile = null; fetchTask = null; Target = 0; ClothesReset();
         }
 
         // ---------------- 1.2.8: a dummy's death must not cut its killing hit short ----------------

@@ -60,6 +60,9 @@ namespace Atsuko.BloodFlow
         // gain cancels that at 0.7 (shown as it is there)
         static readonly string[] woundCols = { "_Fresh", "_Dark", "_Dry", "_Ambient" };
         static Color[] woundBase;
+        // the walls' colours (BloodRun / BloodStamp.shader) in the order of woundCols, and the bodies' own
+        static readonly Color[] wallCols = { new Color(0.30f, 0.013f, 0.009f, 1f), new Color(0.165f, 0.007f, 0.005f, 1f), new Color(0.07f, 0.013f, 0.01f, 1f), new Color(0.6f, 0.06f, 0.045f, 1f) };
+        static readonly Color bodyFresh = new Color(0.11f, 0.005f, 0.003f, 1f), bodyDark = new Color(0.06f, 0.002f, 0.0015f, 1f);
         internal static Vector4 FleshTint()
         {
             if (!Plugin.DarkFlesh.Value) return Vector4.one;
@@ -88,11 +91,20 @@ namespace Atsuko.BloodFlow
                 m.SetVector("_MuscleBoost", boost); m.SetVector("_FleshTint", tint);
                 m.SetFloat("_RimBurst", Atsuko.Gore.Plugin.RimBurst != null ? Atsuko.Gore.Plugin.RimBurst.Value : 0f);
             }
+            // 1.2.91.18 (user: running blood on bodies starts darker than on walls): the bodies' own blood colours toward the walls'
+            float match = Plugin.BodyBloodMatch != null ? Plugin.BodyBloodMatch.Value : 1f;
+            Color Toward(Color body, int i) => Color.Lerp(body, wallCols[i], match);
+            float dim = Mathf.Lerp(1f, 0.75f, match);
+            foreach (var kd in new[] { Flesh, CutEdges })
+                if (kd != null) foreach (var m in kd.Mats)
+                    if (m != null) { m.SetColor("_RunFresh", Toward(bodyFresh, 0)); m.SetColor("_RunDark", Toward(bodyDark, 1)); m.SetFloat("_SoakDim", dim); }
+            if (Flesh != null) foreach (var m in Flesh.Mats) if (m != null) m.SetFloat("_Unit", 0.022f * (Plugin.FleshWidth != null ? Plugin.FleshWidth.Value : 1f));
             if (Wounds != null && Wounds.Mats.Length > 0 && Wounds.Mats[0] != null)
             {
+                foreach (var m in Wounds.Mats) if (m != null) m.SetFloat("_SoakDim", dim);
                 if (woundBase == null) { woundBase = new Color[woundCols.Length]; for (int i = 0; i < woundCols.Length; i++) woundBase[i] = Wounds.Mats[0].GetColor(woundCols[i]); }
                 foreach (var m in Wounds.Mats)
-                    if (m != null) for (int i = 0; i < woundCols.Length; i++) { var c = woundBase[i]; m.SetColor(woundCols[i], new Color(c.r * tint.x, c.g * tint.y, c.b * tint.z, c.a)); }
+                    if (m != null) for (int i = 0; i < woundCols.Length; i++) { var c = Toward(woundBase[i], i); m.SetColor(woundCols[i], new Color(c.r * tint.x, c.g * tint.y, c.b * tint.z, c.a)); }
             }
         }
 
@@ -106,7 +118,7 @@ namespace Atsuko.BloodFlow
         // shaders from Atsuko.BloodFlow.bundle (built with Unity 2022.3.43f1, unity/BloodFlowAssets): one decal per run / pool / drop,
         // shape and growth worked out on the GPU
         internal static Shader RunShader, PoolShader, SplatShader, WoundShader, FleshShader, StampShader, CutEdgeShader, DragShader;
-        internal static Texture2D GutTex, MuscleTex, RibTex, LungTex, MuscleDarkTex, RimTex;   // the flesh shader's pictures (Textures/Flesh*.png in the bundle)
+        internal static Texture2D GutTex, MuscleTex, RibTex, LungTex, MuscleDarkTex, RimTex, BootTex;   // the flesh shader's pictures (Textures/Flesh*.png in the bundle)
         internal static Texture2D StampAtlas;     // 0.14.0: the splat sheets (Textures/StampAtlas.png): 4 groups of 16 cells, see World.Stamp
         internal static Texture2D DripAtlas;      // 0.14.23: wall splats with painted drips (Textures/DripAtlas.png, 4 x 4), see World.Stamp
         internal static Texture2D ImpactAtlas;    // 0.14.6: what a landing drop leaves (Textures/ImpactAtlas.png): 32 round + 32 angled, see World.Stamp
@@ -217,7 +229,7 @@ namespace Atsuko.BloodFlow
             if (stamps && StampShader != null && Plugin.SpreadingSplats.Value)
             {
                 Stamped = MakeOwn("stamps", StampShader, 8192, 0.03f);   // 0.14.15: 3072 -> 8192, split in two (Stamp)
-                foreach (var m in Stamped.Mats) { m.SetTexture("_StampAtlas", StampAtlas); if (ImpactAtlas != null) m.SetTexture("_ImpactAtlas", ImpactAtlas); if (DripAtlas != null) m.SetTexture("_DripAtlas", DripAtlas); }
+                foreach (var m in Stamped.Mats) { m.SetTexture("_StampAtlas", StampAtlas); if (BootTex != null) m.SetTexture("_BootAtlas", BootTex); if (ImpactAtlas != null) m.SetTexture("_ImpactAtlas", ImpactAtlas); if (DripAtlas != null) m.SetTexture("_DripAtlas", DripAtlas); }
             }
             Smears = MakeKind("smears", bleed, Tex.Blob, Tex.BlobRows, 2, 1024, 0.15f);   // 1.0.68: 256 -> 1024 (drag marks are several streaks)
             Needles = MakeKind("needles", bleed, Tex.Needle, Tex.NeedleRows, 2, 1024, 0.03f);
@@ -591,6 +603,19 @@ namespace Atsuko.BloodFlow
             PutOwn(k, slot, c, new Vector3(hx, depth, hz), right, n, along, new Vector4(Time.time, stretch, UnityEngine.Random.Range(1f, 90f), r), d3, Vector4.zero, Vector4.zero);
         }
 
+        // 1.2.91.18: one boot print at p on a floor (toe along 'along'), half length (m); cell 0-15 of BootPrints.png (a right foot)
+        internal static bool PutPrint(Vector3 p, Vector3 n, Vector3 along, float halfLen, int cell, bool left)
+        {
+            if (Stamped == null || BootTex == null) return false;
+            Vector3 right = Vector3.Cross(n, along).normalized;
+            int slot = AllocIn(Stamped, NewId(), Stamped.Cap / 2, Stamped.Cap, ref stampSmallNext);
+            if (slot < 0) return false;
+            if (Stamped.MH != null) Stamped.MH[slot] = 0f;   // no round leftover stain where it was
+            PutOwn(Stamped, slot, p, new Vector3(halfLen * 0.5f, 0.06f, halfLen), right, n, along,
+                new Vector4(Time.time, 0f, UnityEngine.Random.Range(0f, 90f), halfLen), new Vector4(cell, 3f, 0.5f, 0f), left ? new Vector4(1f, 0f, 1f, 0f) : Vector4.zero, Vector4.zero);
+            return true;
+        }
+
         // 1.0.105 leftovers: big splats always, small ones by chance ("Leftover stains: share of small drops")
         static void Remember(Kind k, int slot, Vector3 p, Vector3 n, float half, bool big)
         {
@@ -804,13 +829,26 @@ namespace Atsuko.BloodFlow
         }
 
         // one wound on a body: centre p, its normal n, 'down' over the body (on its surface); R wound radius; trail = longest trickle
-        internal static void PutWound(int slot, Vector3 p, Vector3 n, Vector3 down, float r, float seed, float hitAt, float bleedEnd, float trail, float speed)
+        // 1.2.91.18: fix = the wound's own way down when made (its hole and soak stay turned that way); f = the way its streaks run (Flow)
+        internal static void PutWound(int slot, Vector3 p, Vector3 n, Vector3 fix, float r, float seed, float hitAt, float bleedEnd, float trail, float speed, Flow f)
         {
             r *= Plugin.AllSize.Value;   // 0.14.28
-            Vector3 right = Vector3.Cross(n, down).normalized;
-            float halfZ = (1.8f * r + trail + r) * 0.5f;
+            Vector3 down = f.Along(n, fix), right = Vector3.Cross(n, down).normalized;
+            bool runs = f.Start < Flow.Stopped * 0.5f;
             float depth = Mathf.Max(0.07f, r * 4f);
-            PutOwn(Wounds, slot, p + down * (halfZ - 1.8f * r), new Vector3(r * 3f, depth, halfZ), right, n, down, new Vector4(hitAt, r, seed, bleedEnd), new Vector4(trail, speed, 0f, 0f), Vector4.zero, Vector4.zero);
+            float x0 = -r * 3f, x1 = r * 3f, z0 = -1.8f * r, z1 = runs ? trail + r : 1.8f * r;
+            if (Mathf.Abs(f.Cur) > 0.01f) z0 = -2.4f * r;   // the soak, turned
+            Vector4 d4 = Vector4.zero;
+            if (f.HasOld)
+            {
+                float reach = trail * (1f - Mathf.Exp(-Mathf.Max(0f, f.OldT - 0.8f) * Mathf.Max(speed, 0.01f))) + r, da = f.OldFromCur;
+                float ox = Mathf.Sin(da) * reach, oz = Mathf.Cos(da) * reach;
+                x0 = Mathf.Min(x0, ox - r * 1.6f); x1 = Mathf.Max(x1, ox + r * 1.6f); z0 = Mathf.Min(z0, oz - r * 1.6f); z1 = Mathf.Max(z1, oz + r * 1.6f);
+                d4.z = da; d4.w = f.OldT;
+            }
+            float mx = (x0 + x1) * 0.5f, mz = (z0 + z1) * 0.5f;
+            d4.x = -mx; d4.y = -mz;   // where the wound is in its box
+            PutOwn(Wounds, slot, p + right * mx + down * mz, new Vector3((x1 - x0) * 0.5f, depth, (z1 - z0) * 0.5f), right, n, down, new Vector4(hitAt, r, seed, bleedEnd), new Vector4(trail, speed, -f.Cur, runs ? f.Start : -1f), d4, Vector4.zero);
         }
 
         // a slot shown as nothing (a piece of a flow that has not got there yet)

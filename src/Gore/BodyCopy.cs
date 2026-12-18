@@ -16,7 +16,7 @@ namespace Atsuko.Gore
     internal static class BodyCopy
     {
         const string GameShader = "p0/Reflective/Bumped Specular SMap_Decal";
-        const int MaxHoles = 16, MaxSegs = 32, MaxCuts = 6;
+        const int MaxHoles = 32, MaxSegs = 32, MaxCuts = 6;
 
         struct Hole
         {
@@ -305,34 +305,156 @@ namespace Atsuko.Gore
             // reaches at most 4 cm out of the body (the clothes on it), not 12 cm (an arm lying there); bulky gear keeps its reach
             if (opening && outside < 0.15f) outside = Mathf.Min(outside, 0.04f);
             Vector3 a = at + n * outside, b = at - n * Mathf.Clamp(r * 1.8f, 0.03f, 0.08f);
+            // 1.2.91.18 (user: cloth left inside an opening's ring): the same hit gives every layer (jacket, shirt, skin, LODs) the same
+            // outline, and an opening is nearly round and a bit bigger than its painted ring, so its cloth really goes
+            var shape = ShapeOf(pl != null ? ((Component)pl).transform : bone, bone, at, n, opening);
+            if (opening) Prune(list, at, n, r);
+            // 1.2.91.18: before the "full" check (a full list grew the nearest hole even when the shot lay inside an opening)
+            if (Absorb(list, at, n, r, opening, a, b, bone, bone2, w2, shape)) { LastMade = true; Touched(s); return true; }
+            if (list.Count >= MaxHoles && opening)
+            {
+                // full, and a real opening: it takes the place of the smallest plain hole
+                int k = -1; float kr = float.MaxValue;
+                for (int i = 0; i < list.Count; i++) { float q = list[i].Bone == null ? -1f : list[i].R; if (q < kr) { kr = q; k = i; } }
+                if (k >= 0) list.RemoveAt(k);
+            }
             if (list.Count >= MaxHoles)
             {
+                FullMissed++;
                 // full: the nearest hole grows a little instead
                 int k = 0; float kd = float.MaxValue;
                 for (int i = 0; i < list.Count; i++) { if (list[i].Bone == null) continue; float d = (list[i].PB - at).sqrMagnitude; if (d < kd) { kd = d; k = i; } }
+                if (kd > 0.05f * 0.05f + h2(list[k].R)) return true;   // 1.2.91.18: nothing near to grow: no hole here, and not reported as one
                 var h = list[k]; h.R = Mathf.Min(h.R * 1.15f, Cap(opening)); list[k] = h;
                 LastMade = true;
                 Touched(s);
                 return true;
             }
-            // 1.1.15 (user: shots on the same place stack holes over each other): a shot inside an opening already there makes no new hole,
-            // that one grows just enough to cover what this bullet tore (one hole, one outline)
-            if (Absorb(list, at, n, r, opening)) { LastMade = true; Touched(s); return true; }
-            // 1.1.12: a random oval turn and length, and its own edge pattern
-            Vector3 side = Vector3.Cross(n, Random.onUnitSphere);
-            if (side.sqrMagnitude < 1e-4f) side = Vector3.Cross(n, Vector3.up);
-            float R = r, stretch = Random.Range(1f, 1.8f);
+            // 1.1.12: an oval turn and length, and its own edge pattern (1.2.91.18: shared by the layers of one hit, ShapeOf)
+            Vector3 side = shape.Side;
+            float R = opening ? r * OpenGrow : r, stretch = shape.Stretch;
             // 1.1.15 (user: a hit between two holes should join them into one outline): a hit near holes already there stretches its
             // oval toward them (and grows if it must) until it reaches well into each; the shader clips the union, so the outlines merge
             Vector3 shift = Merge(list, at, n, r, ref R, ref stretch, ref side, opening);
             a += shift; b += shift;
             var nh = Hole.At(bone, bone2, w2, a, b, side.normalized);
-            nh.R = R; nh.Stretch = stretch; nh.Seed = Random.Range(0f, 100f);
+            nh.R = R; nh.Stretch = stretch; nh.Seed = shape.Seed;
             list.Add(nh);
             HoleCount++;
             LastMade = true;
             Touched(s);
             return true;
+        }
+
+        static float h2(float r) => r * r;
+        internal static int FullMissed;
+        const float OpenGrow = 1.12f;
+
+        // 1.2.91.18: one hit's outline, the same for every layer it goes through and for the LODs cut some frames later
+        struct Shape { public Transform Root, Bone; public Vector3 LP, LN, LSide; public float Stretch, Seed, At; public bool Opening; public Vector3 Side => Bone.TransformDirection(LSide).normalized; }
+        static readonly List<Shape> shapes = new List<Shape>();
+        static Shape ShapeOf(Transform root, Transform bone, Vector3 at, Vector3 n, bool opening)
+        {
+            float now = Time.time;
+            for (int i = shapes.Count - 1; i >= 0; i--)
+            {
+                var q = shapes[i];
+                if (q.Bone == null || now - q.At > 60f) { shapes.RemoveAt(i); continue; }
+                if (q.Root != root || q.Opening != opening) continue;
+                // openings are cut again as they grow: their outline stays for as long as it is kept; plain holes only within the same hit
+                float lim = opening ? 0.02f : 0.012f;
+                if (!opening && now - q.At > 1.5f) continue;
+                if ((q.Bone.TransformPoint(q.LP) - at).sqrMagnitude < lim * lim && Vector3.Dot(q.Bone.TransformDirection(q.LN), n) > 0.8f) return q;
+            }
+            Vector3 side = Vector3.Cross(n, Random.onUnitSphere);
+            if (side.sqrMagnitude < 1e-4f) side = Vector3.Cross(n, Vector3.up);
+            if (side.sqrMagnitude < 1e-4f) side = Vector3.Cross(n, Vector3.right);
+            side.Normalize();
+            var s = new Shape { Root = root, Bone = bone, LP = bone.InverseTransformPoint(at), LN = bone.InverseTransformDirection(n), LSide = bone.InverseTransformDirection(side),
+                                Stretch = opening ? Random.Range(1f, 1.2f) : Random.Range(1f, 1.8f), Seed = Random.Range(0f, 100f), At = now, Opening = opening };
+            shapes.Add(s);
+            if (shapes.Count > 64) shapes.RemoveAt(0);
+            return s;
+        }
+
+        // 1.2.91.18: plain holes lying wholly inside a new opening go (they only used up places)
+        static void Prune(List<Hole> list, Vector3 at, Vector3 n, float r)
+        {
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var h = list[i];
+                if (h.Bone == null) { list.RemoveAt(i); continue; }
+                if (h.R > r * 0.5f) continue;
+                Vector3 ab = h.PB - h.PA;
+                if (ab.sqrMagnitude < 1e-8f || Vector3.Dot(ab.normalized, n) > -0.6f) continue;
+                Vector3 d = h.PB - at;
+                if (Mathf.Abs(Vector3.Dot(d, n)) > 0.12f) continue;
+                if (Vector3.ProjectOnPlane(d, n).magnitude + h.R * Mathf.Sqrt(Mathf.Max(h.Stretch, 1f)) * 1.3f < r * 0.75f) list.RemoveAt(i);
+            }
+        }
+
+        // ---- 1.2.91.18: the holes as they are drawn, for the decal shaders (BloodCommon.cginc bfHoleField) ----
+        // Wound paint and the torn rims used to know the openings only as circles; the real holes are ovals with a torn edge, so cloth
+        // between the two was left clean (a round clean disc, or cloth standing inside a ring). Now they get the same holes and the same
+        // edge noise. The nearest 40 near the camera; the same hole on several layers once.
+        internal const int FieldSlots = 40;
+        static readonly Vector4[] FA = new Vector4[FieldSlots], FB = new Vector4[FieldSlots], FC = new Vector4[FieldSlots];
+        static readonly List<(float d, Vector4 a, Vector4 b, Vector4 c)> field = new List<(float, Vector4, Vector4, Vector4)>();
+        static readonly int _BFHoleA = Shader.PropertyToID("_BFHoleA"), _BFHoleB = Shader.PropertyToID("_BFHoleB"), _BFHoleC = Shader.PropertyToID("_BFHoleC"),
+            _BFHoleCount = Shader.PropertyToID("_BFHoleCount"), _BFHolePaint = Shader.PropertyToID("_BFHolePaint");
+        static int lastField = -1, fieldN;
+        internal static int FieldCount => fieldN;
+        internal static void PushField()
+        {
+            field.Clear();
+            if (states.Count > 0 && Plugin.BodyShader != null && !Paused)
+            {
+                var cam = Camera.main;
+                Vector3 cp = cam != null ? cam.transform.position : Vector3.zero;
+                foreach (var kv in states)
+                {
+                    var r = kv.Key;
+                    if (r == null || !r.isVisible) continue;
+                    foreach (var h in kv.Value.Holes)
+                    {
+                        if (h.Bone == null) continue;
+                        Vector3 a = h.PA, b = h.PB, u = h.DU;
+                        bool dup = false;
+                        for (int i = 0; i < field.Count && !dup; i++)
+                        {
+                            var f = field[i];
+                            if (f.c.w != h.Seed) continue;                                  // layers of one hit share the seed
+                            if ((new Vector3(f.a.x, f.a.y, f.a.z) - a).sqrMagnitude > 0.06f * 0.06f) continue;
+                            dup = true;
+                            if (h.R > f.a.w) field[i] = (f.d, new Vector4(a.x, a.y, a.z, h.R), new Vector4(b.x, b.y, b.z, h.Stretch), new Vector4(u.x, u.y, u.z, h.Seed));
+                        }
+                        if (!dup) field.Add(((b - cp).sqrMagnitude, new Vector4(a.x, a.y, a.z, h.R), new Vector4(b.x, b.y, b.z, h.Stretch), new Vector4(u.x, u.y, u.z, h.Seed)));
+                    }
+                }
+            }
+            if (field.Count > FieldSlots) field.Sort((x, y) => x.d.CompareTo(y.d));
+            int n = fieldN = Mathf.Min(field.Count, FieldSlots);
+            if (n == 0 && lastField == 0) return;
+            for (int i = 0; i < n; i++) { FA[i] = field[i].a; FB[i] = field[i].b; FC[i] = field[i].c; }
+            Shader.SetGlobalVectorArray(_BFHoleA, FA);
+            Shader.SetGlobalVectorArray(_BFHoleB, FB);
+            Shader.SetGlobalVectorArray(_BFHoleC, FC);
+            Shader.SetGlobalFloat(_BFHoleCount, n);
+            Shader.SetGlobalFloat(_BFHolePaint, Plugin.PaintOutOfShaderHoles != null && Plugin.PaintOutOfShaderHoles.Value ? 1f : 0f);
+            lastField = n;
+        }
+
+        // is there a drawn hole in the middle of this opening (outward normal n, radius r)? (only the ones pushed this frame)
+        internal static bool FieldAt(Vector3 c, Vector3 n, float r)
+        {
+            for (int i = 0; i < fieldN; i++)
+            {
+                Vector3 a = FA[i], b = FB[i], ab = b - a;
+                if (ab.sqrMagnitude < 1e-8f || Vector3.Dot(ab.normalized, n) > -0.3f) continue;
+                float t = Mathf.Clamp01(Vector3.Dot(c - a, ab) / ab.sqrMagnitude);
+                if ((c - (a + ab * t)).magnitude < r * 0.6f + 0.01f && FA[i].w > r * 0.4f) return true;
+            }
+            return false;
         }
 
         // 1.2.91 (user clip: the solid meat showed only with debug colours on): the meat is drawn only round its own wound tunnels; the
@@ -362,7 +484,7 @@ namespace Atsuko.Gore
         // opening of a chest / belly wound (its skin cut widens to 20 cm as it is carved) may reach 22 cm, and grows in one step
         static float Cap(bool opening) => opening ? 0.22f : 0.12f;
 
-        static bool Absorb(List<Hole> list, Vector3 at, Vector3 n, float r, bool opening = false)
+        static bool Absorb(List<Hole> list, Vector3 at, Vector3 n, float r, bool opening, Vector3 a, Vector3 b, Transform bone, Transform bone2, float w2, Shape shape)
         {
             // 1.1.17: its own switch (1.1.16 turned it off together with the joining)
             if (Plugin.GrowShaderHoles != null && !Plugin.GrowShaderHoles.Value) return false;
@@ -384,6 +506,15 @@ namespace Atsuko.Gore
             }
             if (k < 0) return false;
             var hk = list[k];
+            // 1.2.91.18: an opening over a smaller hole (often a long oval, its middle elsewhere) takes its place, round and centred
+            if (opening && hk.R < r * OpenGrow)
+            {
+                var nh = Hole.At(bone, bone2, w2, a, b, shape.Side);
+                nh.R = r * OpenGrow; nh.Stretch = shape.Stretch; nh.Seed = shape.Seed;
+                list[k] = nh;
+                AbsorbedHoles++;
+                return true;
+            }
             // cover the new bullet's own tear (its far side from the middle), with room for the torn edge noise
             float need = (kDist + r * 0.9f) / 0.85f;
             if (kReach < need) hk.R = Mathf.Min(hk.R * Mathf.Min(need / kReach, opening ? 9f : 1.4f), Cap(opening));
@@ -591,55 +722,6 @@ namespace Atsuko.Gore
         {
             if (p == null) return;
             p.SetFloat(_HoleCount, 0f); p.SetFloat(_CutCount, 0f);
-        }
-
-        // 1.1.16 (user: the ribcage and guts were hard to see through the holes): the painted wounds (BloodFlesh / BloodWound) are
-        // projected onto whatever lies under them, so through a shader hole they landed on the ribs, organs and the layer under the
-        // clothes. Each visible hole gives the wound shaders a tube (Bodies.PushOpenings -> _BFOpen*): from 4 cm outside along its
-        // inward axis to 40 cm in, radius 0.7 of its narrow width (its torn edge never comes in further, so the painted rim stays on
-        // the cloth / skin). Long ovals get two more tubes along their long axis. Holes of the layers over each other (jacket, shirt,
-        // skin) share one tube.
-        static readonly List<Vector4> openSeen = new List<Vector4>();
-        internal static void AddOpenings(List<(float d, Vector4 a, Vector4 b)> list)
-        {
-            if (states.Count == 0 || !Active || Plugin.PaintOutOfShaderHoles == null || !Plugin.PaintOutOfShaderHoles.Value) return;
-            var cam = Camera.main;
-            Vector3 cp = cam != null ? cam.transform.position : Vector3.zero;
-            openSeen.Clear();
-            foreach (var kv in states)
-            {
-                var r = kv.Key;
-                if (r == null || !r.isVisible || kv.Value.Holes.Count == 0) continue;
-                foreach (var h in kv.Value.Holes)
-                {
-                    if (h.Bone == null) continue;
-                    Vector3 a = h.PA, b = h.PB, ab = b - a;
-                    if (ab.sqrMagnitude < 1e-8f) continue;
-                    Vector3 w = ab.normalized;
-                    float s = Mathf.Max(h.Stretch, 1f);
-                    float narrow = h.R / Mathf.Sqrt(s), rr = narrow * 0.7f;
-                    Vector3 u = h.DU; u = (u - w * Vector3.Dot(u, w)).normalized;
-                    Tube(list, cp, a, w, rr);
-                    if (s > 1.3f)
-                    {
-                        float off = h.R * Mathf.Sqrt(s) * 0.7f - rr;   // the long reach (0.7 of it, the torn edge's least) less the tube's own radius
-                        if (off > rr * 0.3f) { Tube(list, cp, a + u * off, w, rr); Tube(list, cp, a - u * off, w, rr); }
-                    }
-                }
-            }
-        }
-
-        static void Tube(List<(float d, Vector4 a, Vector4 b)> list, Vector3 cp, Vector3 at, Vector3 w, float rr)
-        {
-            // the same hole on another layer (or a hole inside a bigger one): one tube does
-            foreach (var o in openSeen)
-            {
-                Vector3 d = Vector3.ProjectOnPlane(new Vector3(o.x, o.y, o.z) - at, w);
-                if (d.magnitude + rr <= o.w * 1.15f) return;
-            }
-            openSeen.Add(new Vector4(at.x, at.y, at.z, rr));
-            Vector3 s0 = at - w * 0.04f, e = at + w * 0.4f;
-            list.Add(((at - cp).sqrMagnitude, new Vector4(s0.x, s0.y, s0.z, rr), new Vector4(e.x, e.y, e.z, 0f)));
         }
 
         // every frame: holes and cuts to world space for the renderers drawn (also in shadows: isVisible counts shadow casting)

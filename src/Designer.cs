@@ -1473,6 +1473,7 @@ namespace Atsuko.BloodFlow
             if (Mathf.Abs(nt2 - Plugin.RangeDummyTurn.Value) > 0.1f) Set(Plugin.RangeDummyTurn, nt2);
             if (GUILayout.Button("Face me", GUILayout.Height(20))) Set(Plugin.RangeDummyTurn, 0f);
             GUILayout.EndHorizontal();
+            Dummy.ClothesRows(sSmall);   // 1.2.91.18
             // 1.2.7: which dummies die from hits
             GUILayout.BeginHorizontal();
             GUILayout.Label("Dies from hits:", GUILayout.Width(132));

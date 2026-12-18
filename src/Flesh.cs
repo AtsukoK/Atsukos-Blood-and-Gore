@@ -216,7 +216,7 @@ namespace Atsuko.BloodFlow
             if (f.Bone == null || !World.Owns(World.Flesh, f.Slot, f.Id)) { f.Slot = -1; return; }
             Frame(f, out var c, out var n, out var right, out var along);
             float reach = 0.03f;
-            for (int k = 0; k < 4; k++) if (f.S[k] > 0f) reach = Mathf.Max(reach, f.C[k].magnitude + (f.S[k] + 1.7f) * Unit + 0.012f);
+            for (int k = 0; k < 4; k++) if (f.S[k] > 0f) reach = Mathf.Max(reach, f.C[k].magnitude + (f.S[k] + 1.7f) * Unit * Mathf.Max(1f, Plugin.FleshWidth.Value) + 0.012f);
             // 1.2.66 (user video, range dummy in a raincoat: a straight-edged band of clean coat across a wide chest wound): the box was
             // 3.5 cm deep however wide the wound; a loose coat curves more than that away from the hit across 10-15 cm, and the paint
             // stopped dead where the cloth left the box. Deeper with the width now (up to 8 cm; the shader still drops surfaces that face

@@ -1,9 +1,11 @@
 // Blood Flow: a bullet wound on a body (see BloodCommon.cginc for the decal box layout). Moved with the bone every frame.
 // A dark torn hole (bigger and ragged for an exit), blood soaking round it that spreads while it bleeds, and up to 3 trickles
-// running down from it (down = along the axis, fixed to the body as it was when hit); everything dries after the bleeding stops.
+// running down from it (down = along the axis: the way down now; older trickles that ran another way stay); everything dries after the bleeding stops.
 //   axes: up = the wound's normal, along = down over the body; the wound centre is at local z = -(half z) + 1.8 R
 //   tangent = x time of the hit, y wound radius R (m), z seed (negative: exit wound), w time the bleeding stops
-//   uv3 = x longest trickle (m), y trickle speed (1/s), zw -
+//   uv3 = x longest trickle (m), y trickle speed (1/s), z how far the wound itself is turned from the box (1.2.91.18: the box follows
+//         the way the blood runs now), w when the running trickles began (-1 = none run)
+//   uv4 = xy the wound's place in the box, z the way of older trickles (from the running ones), w how long those ran (s; 0 = none)
 Shader "Atsuko/BloodFlow/Wound"
 {
     Properties
@@ -14,6 +16,7 @@ Shader "Atsuko/BloodFlow/Wound"
         _Ambient ("Ambient kept under blood", Color) = (0.35, 0.03, 0.025, 1)
         _Brightness ("Brightness", Float) = 1
         _DryTime ("Seconds to dry", Float) = 240
+        _SoakDim ("Soaked cloth against the running blood (1 = the same)", Float) = 1
     }
     SubShader
     {
@@ -37,6 +40,7 @@ Shader "Atsuko/BloodFlow/Wound"
             #pragma fragment frag
             #pragma target 4.0
             #include "BloodCommon.cginc"
+            float _SoakDim;
 
             float trickle(float2 p, float x0, float len, float w, float seed)
             {
@@ -73,35 +77,46 @@ Shader "Atsuko/BloodFlow/Wound"
             {
                 if (_BloodFlowDebug > 0.5 && _BloodFlowDebug < 1.5) { fo d; d.g0 = half4(1, 0, 1, 1); d.g1 = 0; d.g2 = half4(0.5, 0.5, 0.5, 0); d.g3 = 1; return d; }
                 Surf sf = surface(i);
-                bfOpenings(sf.w);   // 1.1.12
+                bfOpenings(sf.w, sf.n);   // 1.1.12
                 if (_BloodFlowDebug > 2.5 && _BloodFlowDebug < 3.5) { fo d; d.g0 = half4(0, frac(sf.l.z * 20), sf.facing, 1); d.g1 = 0; d.g2 = half4(0.5, 0.5, 0.5, 0); d.g3 = 1; return d; }
                 float hitAt = i.data.x, R = i.data.y, seed = abs(i.data.z), bleedEnd = i.data.w;
                 bool exitW = i.data.z < 0;
                 float maxTrail = i.d3.x, speed = max(i.d3.y, 0.01);
                 float now = _BloodFlowTime;
                 float t = max(0, min(now, bleedEnd) - hitAt);      // it only spreads while it bleeds
-                float2 p = float2(sf.l.x, sf.l.z + i.size.z - R * 1.8);
+                float2 p = sf.l.xz - i.d4.xy;                     // from the wound, along = the way it runs now
+                float2 pf = bfTurn(p, i.d3.z);                     // from the wound, as it sits on the body (hole, soak)
+                float tr = i.d3.w < 0 ? 0 : max(0, min(now, bleedEnd) - i.d3.w);
 
                 float soakR = R * lerp(0.9, exitW ? 2.0 : 1.7, 1 - exp(-t / 20));
                 float3 lens = maxTrail * float3(1, 0.65, 0.4) * float3(
-                    1 - exp(-max(0, t - 0.8) * speed),
-                    1 - exp(-max(0, t - 3.0) * speed * 0.8),
-                    1 - exp(-max(0, t - 6.0) * speed * 0.6));
-                float ds = soakDist(p, soakR, seed);
+                    1 - exp(-max(0, tr - 0.8) * speed),
+                    1 - exp(-max(0, tr - 3.0) * speed * 0.8),
+                    1 - exp(-max(0, tr - 6.0) * speed * 0.6));
+                float ds = soakDist(pf, soakR, seed);
                 float dt = trickDist(p, R, lens, seed, exitW);
+                bool oldOne = false; float2 po = 0; float3 lensO = 0;
+                if (i.d4.w > 0)                                    // older trickles that ran another way before the body fell
+                {
+                    float to = i.d4.w;
+                    po = bfTurn(p, i.d4.z);
+                    lensO = maxTrail * float3(1, 0.65, 0.4) * float3(1 - exp(-max(0, to - 0.8) * speed), 1 - exp(-max(0, to - 3.0) * speed * 0.8), 1 - exp(-max(0, to - 6.0) * speed * 0.6));
+                    float dto = trickDist(po, R, lensO, seed, exitW);
+                    if (dto < dt) { dt = dto; oldOne = true; }
+                }
 
                 // the hole: dark, its edge torn (an exit is bigger and opens outward)
-                float ang = atan2(p.x, p.y);
+                float ang = atan2(pf.x, pf.y);
                 float2 ca = float2(cos(ang), sin(ang));
                 float holeR = R * (exitW ? 0.42 : 0.2) * (1 + (exitW ? 0.45 : 0.2) * (vnoise2(ca * 4 + seed) - 0.5) * 2);
                 float hole = length(p) - holeR;
                 float ring = length(p) - holeR * 2.0;
 
-                float aa = max(fwidth(dt), 2e-4);
+                float aa = clamp(fwidth(dt), 2e-4, 2e-3);
                 float dry = saturate((now - bleedEnd) / BFDryTime(_DryTime));
                 bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
                 // the soak: a soft, fibrous edge (blood wicking into the weave), no raised rim
-                float2 fp = p / max(R, 1e-4) * 9 + seed;
+                float2 fp = pf / max(R, 1e-4) * 9 + seed;
                 float fib = vnoise2(fp) * 0.6 + vnoise2(fp * 3.1) * 0.4;
                 float soakCov = saturate(-ds / (R * 0.35) + (fib - 0.5) * 0.9 + 0.35);
                 float trickCov = saturate(0.5 - dt / aa);
@@ -112,8 +127,10 @@ Shader "Atsuko/BloodFlow/Wound"
                 clip(cov - 0.002);
 
                 float e = max(R * 0.06, 4e-4);
-                float dx = trickDist(p + float2(e, 0), R, lens, seed, exitW) - trickDist(p - float2(e, 0), R, lens, seed, exitW);
-                float dz = trickDist(p + float2(0, e), R, lens, seed, exitW) - trickDist(p - float2(0, e), R, lens, seed, exitW);
+                float2 pt = oldOne ? po : p; float3 lt = oldOne ? lensO : lens;
+                float dx = trickDist(pt + float2(e, 0), R, lt, seed, exitW) - trickDist(pt - float2(e, 0), R, lt, seed, exitW);
+                float dz = trickDist(pt + float2(0, e), R, lt, seed, exitW) - trickDist(pt - float2(0, e), R, lt, seed, exitW);
+                if (oldOne) { float2 gb = bfTurn(float2(dx, dz), -i.d4.z); dx = gb.x; dz = gb.y; }
                 // only the liquid trickles stand up a little; the soak lies flat in the cloth
                 float2 grad = float2(dx, dz) / (2 * e) * (1 - thickT) * 0.6 * trickCov * (1 - soakCov * 0.7);
                 // the torn rim round the hole: rough, raised
@@ -124,6 +141,10 @@ Shader "Atsuko/BloodFlow/Wound"
                 grad += (p / max(length(p), 1e-4)) * 0.6 * inRing;
 
                 fo o = bloodOut(i, sf, cov, max(thick, inRing), grad, 1, dry);
+
+                // 1.2.91.18: soaked cloth a little darker than the blood running over it
+                float sd = lerp(_SoakDim, 1, trickCov);
+                o.g0.rgb *= sd; o.g3.rgb = lerp(o.g3.rgb, o.g3.rgb * sd, cov);
 
                 // the hole itself: nearly black, wet
                 float inHole = saturate(0.5 - hole / aa);

@@ -22,6 +22,7 @@ Shader "Atsuko/BloodFlow/Stamp"
         _StampAtlas ("Splat sheets (alpha)", 2D) = "black" {}
         _ImpactAtlas ("Impact splats (thickness)", 2D) = "black" {}
         _DripAtlas ("Wall drips (r thickness, g reveal)", 2D) = "black" {}
+        _BootAtlas ("Boot prints (1.2.91.18: 8 x 2 cells, toe up, right foot)", 2D) = "black" {}
     }
     SubShader
     {
@@ -49,11 +50,11 @@ Shader "Atsuko/BloodFlow/Stamp"
             #pragma target 4.0
             #include "BloodCommon.cginc"
 
-            sampler2D _StampAtlas, _ImpactAtlas, _DripAtlas;
+            sampler2D _StampAtlas, _ImpactAtlas, _DripAtlas, _BootAtlas;
 
             float blood(float2 auv, float2 dx, float2 dy, float atlas)
             {
-                return atlas > 1.5 ? tex2Dgrad(_DripAtlas, auv, dx, dy).r : atlas > 0.5 ? tex2Dgrad(_ImpactAtlas, auv, dx, dy).r : tex2Dgrad(_StampAtlas, auv, dx, dy).a;
+                return atlas > 2.5 ? tex2Dgrad(_BootAtlas, auv, dx, dy).r : atlas > 1.5 ? tex2Dgrad(_DripAtlas, auv, dx, dy).r : atlas > 0.5 ? tex2Dgrad(_ImpactAtlas, auv, dx, dy).r : tex2Dgrad(_StampAtlas, auv, dx, dy).a;
             }
 
             fo frag(v2f i)
@@ -65,7 +66,7 @@ Shader "Atsuko/BloodFlow/Stamp"
                 float2 uv = float2(sf.l.x / (2 * i.size.x), sf.l.z / (2 * i.size.z)) + 0.5;
                 uv = lerp(i.d4.xy, 1 - i.d4.zw, uv);   // 1.2.83 tight box: d4 = its margins in the cell (0 = the whole cell)
                 // 0.14.26: every atlas 8 x 8 cells (drips: 48 used = sheet9 + sheet10 walls, sheet11-13 floors; was 8 x 4 in 0.14.24-25)
-                float2 grid = float2(8, 8);
+                float2 grid = atlas > 2.5 ? float2(8, 2) : float2(8, 8);   // 1.2.91.18: 3 = boot prints
                 float2 c = float2(fmod(cell, grid.x), floor(cell / grid.x));
                 float2 raw = (c + uv) / grid;
                 float2 dx = ddx(raw), dy = ddy(raw);

@@ -4,7 +4,9 @@
 // Only paints near skin level (|l.y| small inside the hole), so the ribs / organs deeper inside are never painted.
 //   axes: up = the opening's outward normal, along = down (gravity when it opened, kept on the bone)
 //   tangent = x ambient code, y seed, z time it opened, w run length scale
-//   uv3 = own opening x, z, R, 0 (local m)  uv4 = neighbour 1 x, z, R, neighbour 2 x   uv5 = neighbour 2 z, R, 0, 0
+//   uv3 = own opening x, z, R (local m), w how far the opening is turned from the box (1.2.91.18: the box follows the way the blood runs)
+//   uv4 = neighbour 1 x, z, R, neighbour 2 x   uv5 = neighbour 2 z, R, z when the running streaks began (-1 = none), w = older streaks
+//   (0 none; 1 + turn 0..255 + how far they came 0..0.98), made negative (-1 - it) when a shader hole is drawn here
 Shader "Atsuko/BloodFlow/CutEdge"
 {
     Properties
@@ -12,6 +14,9 @@ Shader "Atsuko/BloodFlow/CutEdge"
         _Fresh ("Fresh blood", Color) = (0.11, 0.005, 0.003, 1)
         _Dark ("Thick blood", Color) = (0.06, 0.002, 0.0015, 1)
         _Dry ("Dried colour", Color) = (0.03, 0.007, 0.005, 1)
+        _RunFresh ("Running blood, thin (1.2.91.18)", Color) = (0.11, 0.005, 0.003, 1)
+        _RunDark ("Running blood, thick", Color) = (0.06, 0.002, 0.0015, 1)
+        _SoakDim ("Soaked cloth against the running blood (1 = the same)", Float) = 1
         _Skin ("Torn skin", Color) = (0.36, 0.15, 0.12, 1)
         _Fat ("Fat", Color) = (0.50, 0.36, 0.16, 1)
         _Raw ("Raw flesh", Color) = (0.42, 0.045, 0.035, 1)
@@ -49,7 +54,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
             #pragma fragment frag
             #pragma target 4.0
             #include "BloodCommon.cginc"
-            half4 _Skin, _Fat, _Raw;
+            half4 _Skin, _Fat, _Raw, _RunFresh, _RunDark; float _SoakDim;
             float _Soak, _RunTime, _Edge;
             float _RimOn, _RimBurst; float4 _MuscleBoost, _FleshTint;
             sampler2D _RimTex, _RimFlesh;
@@ -67,8 +72,8 @@ Shader "Atsuko/BloodFlow/CutEdge"
             float runs(float2 p, v2f i, float seed, float grow, out float thick)
             {
                 thick = 0;
-                float2 o = i.d3.xy; float R = i.d3.z;
-                float u = p.x - o.x;
+                float2 o = 0; float R = i.d3.z;                          // 1.2.91.18: p = from the opening's middle, +y the way they run
+                float u = p.x;
                 if (abs(u) > R * 1.05) return 0;
                 float colW = 0.014;
                 float k = floor(u / colW);
@@ -106,18 +111,34 @@ Shader "Atsuko/BloodFlow/CutEdge"
                 bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
                 float grow = 1 - pow(1 - saturate(age / max(_RunTime, 0.1)), 2);
 
+                // 1.2.91.18: from the opening's middle: pf as it sits on the body (the rim never turns), pr the way the blood runs now
+                float2 pr = p - i.d3.xy, pf = bfTurn(pr, i.d3.w);
                 // the torn line wanders off the cut's circle (big and small tears)
-                float2 wp = p + (float2(vnoise2(p * 32 + seed), vnoise2(p * 32 + seed + 5.1)) - 0.5) * 0.012
-                              + (float2(vnoise2(p * 110 + seed * 1.3), vnoise2(p * 110 + seed * 2.7)) - 0.5) * 0.004;
+                float2 wp = p + (float2(vnoise2(pf * 32 + seed), vnoise2(pf * 32 + seed + 5.1)) - 0.5) * 0.012
+                              + (float2(vnoise2(pf * 110 + seed * 1.3), vnoise2(pf * 110 + seed * 2.7)) - 0.5) * 0.004;
                 float d = edgeDist(wp, i);
                 float depth = abs(sf.l.y);
+                bool drawn = i.d5.w < -0.5;
+                float oldCode = drawn ? -1 - i.d5.w : i.d5.w;
+                // the real edge of a shader hole instead of the circle: the rim sits on the cloth's torn edge, and cloth left standing
+                // inside the circle is torn flesh, not clean cloth. Past the opening the circle counts again (other holes have their own)
+                float dc = d, left = 0;
+                if (drawn)
+                {
+                    float fd = bfHoleField(sf.w, sf.n, 0.06);
+                    if (fd < 0.9) d = max(fd, dc - max(0.03, i.d3.z * 0.45));
+                    if (fd > 0) { d = max(d, 0); left = saturate((0.004 - dc) / 0.008); }
+                    // curved bodies: the cloth near the ring lies deeper than the middle
+                    depth = max(0, depth - dot(pr, pr) * 3);
+                    if (depth > 0.03) { left = 0; if (dc < -0.01) clip(-1); }   // something inside, seen past the edge
+                }
                 // inside the hole only the cut walls right at the skin take paint: deeper is the ribs / organs (their own look)
                 if (d < 0 && (depth > 0.018 || d < -0.014 * max(_Edge, 1))) clip(-1);
 
                 float3 col = 0; float cov = 0; float gloss = 0.5;
                 float2 bendG = 0;                                              // 1.2.91.16 burst look: normal bend (m per m along right / along)
-                float2 q = p / 0.03;
-                float fib = vnoise2(p * 300 + seed) * 0.6 + vnoise2(p * 900 + seed) * 0.4;
+                float2 q = pf / 0.03;
+                float fib = vnoise2(pf * 300 + seed) * 0.6 + vnoise2(pf * 900 + seed) * 0.4;
                 float clot = saturate((vnoise2(q * 2.5 + seed) * 0.7 + vnoise2(q * 7 + seed * 2) * 0.3 - 0.45) * 3);
 
                 // 1: soaked cloth round it, ragged outer edge, darker and wetter towards the tear
@@ -126,16 +147,24 @@ Shader "Atsuko/BloodFlow/CutEdge"
                 float wet = saturate(1 - d / max(soakW, 0.01));
                 if (soak > 0)
                 {
-                    col = lerp(_Fresh.rgb, _Dark.rgb, wet * 0.8 + clot * 0.2);
+                    col = lerp(_RunFresh.rgb, _RunDark.rgb, wet * 0.8 + clot * 0.2) * _SoakDim;
                     cov = soak * lerp(0.75, 1, wet);
                     gloss = lerp(0.4, 0.85, wet);
                 }
                 // 2: the runs below it
                 float rt;
-                float rc = runs(p, i, seed, grow, rt);
+                float now2 = i.d5.z < 0 ? 0 : max(now - i.d5.z, 0);
+                float growR = 1 - pow(1 - saturate(now2 / max(_RunTime, 0.1)), 2);
+                float rc = runs(pr, i, seed, growR, rt);
+                if (oldCode > 0.5)                                             // older streaks that ran another way before the body fell
+                {
+                    float oi = floor(oldCode), rt2;
+                    float rc2 = runs(bfTurn(pr, (oi - 1) / 255 * 6.2831853), i, seed, oldCode - oi, rt2);
+                    if (rc2 > rc) { rc = rc2; rt = rt2; }
+                }
                 if (rc > 0)
                 {
-                    float3 rcol = lerp(_Fresh.rgb * 1.15, _Dark.rgb, rt);
+                    float3 rcol = lerp(_RunFresh.rgb * lerp(1, 1.15, saturate((0.2 - _RunFresh.r) * 20)), _RunDark.rgb, rt);
                     col = lerp(col, rcol, rc * (cov > 0 ? 0.6 : 1));
                     cov = max(cov, rc * 0.95);
                     gloss = lerp(gloss, 0.92, rc);
@@ -151,7 +180,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                     // in the tears. Its shape and shading come from Textures/RimTorn.png (unwrapped round its hole: x = turn, y = radius),
                     // its colour from the flesh picture of the flesh look. Each opening turns it, mirrors it and wobbles it its own way.
                     float W = min(0.045 * E / 1.3, max(i.d3.z, 0.01) * 3.2);   // rim width (m) past the cut
-                    float2 o = p - i.d3.xy;
+                    float2 o = pf;
                     float ang = atan2(o.y, o.x) / 6.2831853;
                     float h1 = hash1(seed * 3.7 + 1.3), h2 = hash1(seed * 5.1 + 2.9), h3 = hash1(seed * 7.9 + 0.7);
                     ang = (h2 > 0.5 ? -ang : ang) + h1;
@@ -165,7 +194,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                     float2 gx = ddx(ruv), gy = ddy(ruv);
                     gx.x -= round(gx.x); gy.x -= round(gy.x);                   // the turn's seam: no jump in the slopes there
                     float4 rim = (ruv.y > 0 && ruv.y < 1) ? tex2Dgrad(_RimTex, ruv, gx, gy) : 0;
-                    float3 fl = tex2D(_RimFlesh, p / 0.11 + seed * 0.37).rgb;
+                    float3 fl = tex2D(_RimFlesh, pf / 0.11 + seed * 0.37).rgb;
                     // 1.2.91.17 (user: the fat bits looked wrong on the rim): the picture's fat (orange / rust, green high against red)
                     // turned to muscle red here; the layered wounds keep their fat
                     float fatK = saturate((fl.g / max(fl.r, 1e-3) - 0.16) / 0.14);
@@ -176,7 +205,8 @@ Shader "Atsuko/BloodFlow/CutEdge"
                     // at the cut itself (and the walls just in) wet dark flesh, as before
                     float raw = saturate(-d / (0.004 * E));
                     rcol = lerp(rcol, lerp(fl * 0.45, _Dark.rgb * 1.2, 0.4 + clot * 0.3), raw);
-                    float a = max(rim.a, raw);
+                    float a = max(max(rim.a, raw), left);
+                    if (left > 0) rcol = lerp(rcol, lerp(fl * 0.5, _Dark.rgb * 1.2, clot * 0.5), left * (1 - rim.a));   // 1.2.91.18 cloth left inside
                     if (_RimBurst > 0.001)
                     {
                         // the flaps stand up at the cut and peel outward: the surface leans out (normal tipped away from the hole),
@@ -186,6 +216,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                         float sR = tex2Dgrad(_RimTex, ruv + float2(0, 0.006), gx, gy).r - tex2Dgrad(_RimTex, ruv - float2(0, 0.006), gx, gy).r;
                         bendG = (dir * (1.1 * lift) + (tng * sA * 2.5 - dir * sR * 1.2) * _RimBurst) * rim.a;
                         float under = tex2Dgrad(_RimTex, ruv - float2(0, 0.07 * _RimBurst), gx, gy).a;
+                        bendG = bfTurn(bendG, -i.d3.w);                            // back to the box's axes
                         float shadow = saturate(under - rim.a) * _RimBurst;
                         col *= 1 - 0.55 * shadow; cov = max(cov, shadow * 0.6);
                         rcol *= lerp(1, 0.7 + 0.6 * rim.r, lift * rim.a);         // lit tops, dark folds
@@ -216,6 +247,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                         gloss = lerp(gloss, 0.9, raw);
                         cov = max(cov, raw);
                     }
+                    if (left > 0) { col = lerp(col, lerp(_Raw.rgb * (0.6 + 0.4 * fib), _Dark.rgb * 1.2, clot * 0.5), left); cov = max(cov, left); gloss = lerp(gloss, 0.8, left); }
                 }
                 if (cov < 0.003) clip(-1);
                 col = lerp(col, _Dry.rgb * 1.25, dry * 0.6 * saturate(d / 0.004 + 1)); col = BFLighten(col);
