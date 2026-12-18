@@ -165,7 +165,11 @@ Shader "Atsuko/BloodFlow/CutEdge"
                     float2 gx = ddx(ruv), gy = ddy(ruv);
                     gx.x -= round(gx.x); gy.x -= round(gy.x);                   // the turn's seam: no jump in the slopes there
                     float4 rim = (ruv.y > 0 && ruv.y < 1) ? tex2Dgrad(_RimTex, ruv, gx, gy) : 0;
-                    float3 fl = tex2D(_RimFlesh, p / 0.11 + seed * 0.37).rgb * _MuscleBoost.rgb;
+                    float3 fl = tex2D(_RimFlesh, p / 0.11 + seed * 0.37).rgb;
+                    // 1.2.91.17 (user: the fat bits looked wrong on the rim): the picture's fat (orange / rust, green high against red)
+                    // turned to muscle red here; the layered wounds keep their fat
+                    float fatK = saturate((fl.g / max(fl.r, 1e-3) - 0.16) / 0.14);
+                    fl = lerp(fl, float3(fl.r, fl.r * 0.04, fl.r * 0.035) * 0.6, fatK) * _MuscleBoost.rgb;
                     float3 rcol = fl * 0.6 * rim.r * 1.6;
                     float3 bl = lerp(_Dark.rgb, _Fresh.rgb * 1.4, rim.b);
                     rcol = lerp(rcol, bl, rim.g);
