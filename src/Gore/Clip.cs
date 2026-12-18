@@ -56,12 +56,17 @@ namespace Atsuko.Gore
             if (rr == null) return;
             var pl = rr.GetComponentInParent<EFT.Player>();
             Transform root = pl != null ? ((Component)pl).transform : null;
-            fills[rr] = (root, new List<(Vector3, Vector3, float)>(own));
-            Push(rr, root, own);
+            // 1.2.91.19: kept in the meat's own space (they were world points: after the body moved, the next skin hole anywhere on it cut
+            // the old wounds out of the meat in the wrong place)
+            var t = rr.transform; var keep = new List<(Vector3, Vector3, float)>(own.Count);
+            foreach (var o in own) keep.Add((t.InverseTransformPoint(o.a), t.InverseTransformPoint(o.b), o.r));
+            fills[rr] = (root, keep);
+            Push(rr, root, keep);
         }
         static void Push(Renderer rr, Transform root, List<(Vector3 a, Vector3 b, float r)> own)
         {
-            fillAll.Clear(); fillAll.AddRange(own);
+            fillAll.Clear(); var t = rr.transform;
+            foreach (var o in own) fillAll.Add((t.TransformPoint(o.a), t.TransformPoint(o.b), o.r));
             BodyCopy.HoleTunnels(root, fillAll);
             fillOne.Clear(); fillOne.Add(rr);
             Apply(fillOne, fillAll);
@@ -70,9 +75,11 @@ namespace Atsuko.Gore
         internal static void FillRenderers(List<Renderer> into)
         {
             foreach (var kv in fills) if (kv.Key != null && kv.Key.enabled) into.Add(kv.Key);
+            MeatMesh.Renderers(into);
         }
         internal static void RefreshFills(Transform root)
         {
+            MeatMesh.Refresh(root);   // 1.2.91.19
             if (root == null || fills.Count == 0) return;
             List<Renderer> dead = null;
             foreach (var kv in fills)

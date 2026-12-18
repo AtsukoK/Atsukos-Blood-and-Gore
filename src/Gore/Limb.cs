@@ -21,6 +21,7 @@ namespace Atsuko.Gore
             public Transform Bone;                // the limb's cut bone (first bone of the segment)
             public GameObject Muscle, BoneGo;
             public MeshRenderer MuscleR;
+            public bool Solid; public MeatMesh.Body Shaped;   // 1.2.91.19: how its meat was made (the settings may change later)
             public Vector3 A, B;                  // the bone line, local to Bone (joint to next joint)
             public float Rb, Ri, R0;              // bone radius, inner tube radius, mean limb radius
             public readonly List<Gash> Gashes = new List<Gash>();
@@ -138,9 +139,16 @@ namespace Atsuko.Gore
             var outer = Tube(co, ros, lax, le1, le2, false);
             // 1.2.77 Solid insides (experimental): only the outer tube, drawn as solid meat minus the gash tunnels (the bone shows where
             // a gash reaches it); its limit for the shader: the bone line out past the tube's ends, as thick as its thickest point
-            bool solid = Plugin.SolidInsides.Value;
+            var shaped = MeatMesh.OnLimbs ? MeatMesh.Ensure(p, b) : null; bool solid = Plugin.SolidInsides.Value && shaped == null;
+            ins.Solid = solid; ins.Shaped = shaped;
             Mesh mesh;
-            if (solid)
+            if (shaped != null)
+            {
+                // 1.2.91.19: the body's own surface, shrunk (MeatMesh); here only its bone
+                Object.Destroy(outer);
+                MeatMesh.Mark(shaped);
+            }
+            else if (solid)
             {
                 mesh = outer; mesh.name = "Gore limb muscle (solid)";
                 float rmax = 0f; foreach (var x in ros) rmax = Mathf.Max(rmax, x);
@@ -159,7 +167,7 @@ namespace Atsuko.Gore
             }
             var mr = mus.GetComponent<MeshRenderer>();
             OwnedMesh.OwnRenderer(mus);   // 1.2.84
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (mr != null) mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // none with the shaped meat
             ins.Muscle = mus; ins.MuscleR = mr;
 
             // the bone: a shaft along the joint line with thicker ends, never cut
@@ -329,9 +337,10 @@ namespace Atsuko.Gore
         static readonly List<Renderer> one = new List<Renderer>(1);
         static MaterialPropertyBlock keepBlock;
         static readonly Vector4[] keeps = new Vector4[Clip.Slots];
+        static readonly List<MeatMesh.Wound> dents = new List<MeatMesh.Wound>();
         static void ApplyCuts(Ins ins)
         {
-            if (ins.MuscleR == null) return;
+            if (ins.MuscleR == null && ins.Shaped == null) return;
             var L = ins.Bone;
             Vector3 la = L.TransformDirection((ins.B - ins.A).normalized);
             tun.Clear();
@@ -341,7 +350,21 @@ namespace Atsuko.Gore
                 tun.Add((c - la * g.R * g.Long, c + la * g.R * g.Long, g.R * 0.65f));
                 tun.Add((c - inw * 0.01f, c + inw * g.Depth, g.R * 0.75f));
             }
-            if (Plugin.SolidInsides.Value) Clip.ApplyFill(ins.MuscleR, tun);   // 1.2.91: + the skin's shader holes
+            if (ins.Shaped != null)
+            {
+                dents.Clear();
+                foreach (var g in ins.Gashes)
+                {
+                    Vector3 c = L.TransformPoint(g.At), inw = L.TransformDirection(g.In).normalized;
+                    float deep = Mathf.Min(Mathf.Max(g.Depth, g.R * 0.65f), ins.R0 * 1.15f);   // to the bone, never out of the far side
+                    dents.Add(MeatMesh.At(L, c, inw, g.R * 0.95f, deep, false));
+                    dents.Add(MeatMesh.At(L, c, inw, g.R * 0.75f, deep * 0.6f, false, la, g.R * g.Long));
+                }
+                MeatMesh.Set(ins.Shaped, ins, dents);
+                if (ins.BoneGo != null) ins.BoneGo.SetActive(ins.Gashes.Count > 0 || !Plugin.PaintFirst);
+                return;
+            }
+            if (ins.Solid) Clip.ApplyFill(ins.MuscleR, tun);   // 1.2.91: + the skin's shader holes
             else { one.Clear(); one.Add(ins.MuscleR); Clip.Apply(one, tun); }
             // 1.0.36 (user: a slight outline of the meat through the limb's skin, and big black rings round the legs seen from the feet:
             // the tube's open ends / where it pokes out at a narrow ankle or bent knee): the muscle is drawn only in balls round the

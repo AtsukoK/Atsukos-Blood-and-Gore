@@ -209,6 +209,7 @@ namespace Atsuko.Gore
             }
             if (split == 0) { Plugin.Detail("[Gore] cut in half: no skin to split (the joints are loose anyway)"); }
             b.Halved = true;
+            MeatMesh.Mark(b.Meat);   // 1.2.91.19: its meat splits too
             WatchStretch(p, skinsAll);   // 1.2.91.18
 
             // 3. the torn ends

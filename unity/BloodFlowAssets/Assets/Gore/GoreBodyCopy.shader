@@ -23,6 +23,8 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
         _BumpTiling ("_BumpTiling", Float) = 1
         _DecalPower ("Decal Power", Range(0, 1)) = 0
         _DecalsTex ("Decals", 2D) = "black" {}
+        _GoreCull ("Cull (2 = outside only as the game, 0 = the inside drawn too; 1.2.91.19)", Float) = 2
+        _GoreInside ("Inside faces: 0 none, 1 flesh near holes and dark cloth further off, 2 flesh everywhere", Float) = 0
         _Temperature ("_Temperature", Vector) = (0.1,0.27,0.4,0)
     }
 
@@ -125,6 +127,7 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
         {
             Name "DEFERRED"
             Tags { "LightMode" = "Deferred" }
+            Cull [_GoreCull]
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
@@ -141,6 +144,23 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
             float _BumpTiling;
             float4 _Temperature;
             float _ThermalVisionOn;   // game global
+            float _GoreInside;
+
+            // 1.2.91.19 (user: opened bodies look transparent in many places): the inside of skin and clothes, seen through an opening. Only
+            // the outside was drawn, so past the meat you looked out through the far side. 1 = right by a hole or cut .. 0 = 45 cm off
+            float nearHole(float3 wp)
+            {
+                float m = 1e9;
+                for (int i = 0; i < 32; i++)
+                {
+                    if (i >= (int)_HoleCount) break;
+                    float3 a = _HoleB[i].xyz, d = normalize(a - _HoleA[i].xyz + 1e-6);
+                    float3 o = wp - a; o -= d * clamp(dot(o, d), 0, 0.3);      // from the hole, along its way in
+                    m = min(m, length(o) - _HoleA[i].w);
+                }
+                for (int j = 0; j < 6; j++) { if (j >= (int)_CutCount) break; m = min(m, length(wp - _CutP[j].xyz) - 0.05); }
+                return saturate((0.45 - m) / 0.2);
+            }
 
             struct appdata { float4 vertex : POSITION; float4 tangent : TANGENT; float3 normal : NORMAL; float4 texcoord : TEXCOORD0; float4 texcoord1 : TEXCOORD1; };
             struct v2f
@@ -173,7 +193,7 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
                 return o;
             }
 
-            void frag(v2f i, out half4 g0 : SV_Target0, out half4 g1 : SV_Target1, out half4 g2 : SV_Target2, out half4 g3 : SV_Target3)
+            void frag(v2f i, float face : VFACE, out half4 g0 : SV_Target0, out half4 g1 : SV_Target1, out half4 g2 : SV_Target2, out half4 g3 : SV_Target3)
             {
                 float3 wp = float3(i.t0.w, i.t1.w, i.t2.w);
                 bodyHoles(wp);
@@ -196,8 +216,20 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
                 float3 n = float3(nxy, sqrt(1 - min(dot(nxy, nxy), 1)));
                 float3 nW = float3(dot(i.t0.xyz, n), dot(i.t1.xyz, n), dot(i.t2.xyz, n));
 
+                if (face < 0 && _GoreInside > 0.5)
+                {
+                    float k = _GoreInside > 1.5 ? 1 : nearHole(wp);
+                    float big = bcNoise(wp * 22), fine = bcNoise(wp * 95);
+                    float3 flesh = lerp(float3(0.30, 0.030, 0.022), float3(0.13, 0.010, 0.008), saturate(big * 1.3 - 0.15)) * (0.75 + 0.5 * fine);
+                    alb = lerp(mainC.rgb * _Color.rgb * 0.3, flesh, k);
+                    mainC.a = lerp(mainC.a * 0.3, 0.25, k); specI = mainC.a * 0.3; smooth = lerp(smooth * 0.5, 0.55, k);
+                    n = normalize(float3(0, 0, 1) + float3(fine - 0.5, big - 0.5, 0) * 0.5 * k);
+                    nW = -float3(dot(i.t0.xyz, n), dot(i.t1.xyz, n), dot(i.t2.xyz, n));
+                    vts.z = -vts.z;
+                }
+
                 float3 refl = reflect(-V, nW);
-                float3 reflC = mainC.a * texCUBE(_Cube, refl).rgb * _ReflectColor.rgb;
+                float3 reflC = mainC.a * texCUBE(_Cube, refl).rgb * _ReflectColor.rgb * (face < 0 && _GoreInside > 0.5 ? 0.3 : 1);
 
                 float fr = 1 - dot(vts, n); fr = fr * fr * 0.5;
                 float specF = (_SpecVals.y * fr + _SpecVals.x) * 0.5;

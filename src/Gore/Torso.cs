@@ -16,6 +16,7 @@ namespace Atsuko.Gore
             public readonly List<Pit> Pits = new List<Pit>();
             public readonly List<Renderer> Cuttable = new List<Renderer>();   // ribs, organs, lining: they take the pits' clip
             public Renderer Lining, Muscle;
+            public MeatMesh.Body Shaped;  // 1.2.91.19: the shaped meat is used (no Lining, no Muscle)
             public bool Solid;   // 1.2.77: the muscle is the solid egg (Solid insides, experimental)
             public int Start, Gone; public float LastBlastOut = -9f;   // 1.0.37b: rib / organ pieces placed, and shot out
         }
@@ -106,6 +107,13 @@ namespace Atsuko.Gore
             float fi = 1f;   // 1.0.36: the torso keeps its 1.0.34 size (user: ribcage / organs were fine)
             float ex = sw > 0.15f ? Mathf.Max(ribHalfW + 0.01f, sw * 0.5f * fi) : 0.17f * s * fi;
             float ez = bodyD > 0.1f ? Mathf.Max(ribHalfD + 0.01f, bodyD * 0.5f * fi - 0.015f) : 0.115f * s * fi;
+            // 1.2.91.19: the shaped meat: the body's own surface as a hollow wall of meat (MeatMesh); no lining or egg needed
+            if (MeatMesh.OnTorso && MeatMesh.Ensure(p, b) is MeatMesh.Body shaped)
+            {
+                o.Shaped = shaped;
+                MeatMesh.Mark(shaped);
+                return o;
+            }
             var lin = new GameObject("Gore torso lining");
             lin.transform.SetParent(spine2, false);
             lin.transform.SetPositionAndRotation(ribC + fwd * 0.005f, rot);
@@ -538,6 +546,7 @@ namespace Atsuko.Gore
         static readonly List<(Vector3 a, Vector3 b, float r)> fillTun = new List<(Vector3, Vector3, float)>();
 
         // every rib piece, organ piece and the lining near a pit gets the pits in its own space
+        static readonly List<MeatMesh.Wound> dents = new List<MeatMesh.Wound>();
         static void ApplyCuts(Open o)
         {
             tunnels.Clear();
@@ -555,6 +564,20 @@ namespace Atsuko.Gore
                 foreach (var r in o.Cuttable) { if (r == null) continue; if (r == o.Lining || (r == o.Muscle && !o.Solid)) lin1.Add(r); else if (r != o.Muscle) inner.Add(r); }
                 Clip.Apply(inner, none);
                 Clip.Apply(lin1, tunnels);
+                if (o.Shaped != null)
+                {
+                    // 1.2.91.19: each wound opens the wall of meat, a little smaller than the skin (a torn fringe of meat round the ribs and guts)
+                    dents.Clear();
+                    foreach (var t in o.Pits)
+                    {
+                        if (t.Bone == null) continue;
+                        Vector3 inw = InW(t).normalized;
+                        dents.Add(MeatMesh.At(t.Bone, t.CentreW, inw, Mathf.Max(t.R, t.SkinR) * 0.93f, t.Depth, true));
+                        foreach (var l in t.Lobes) dents.Add(MeatMesh.At(t.Bone, t.Bone.TransformPoint(l.Centre), inw, Mathf.Max(l.R, l.SkinR) * 0.93f, l.Depth, true));
+                        if (t.BackR > 0f) dents.Add(MeatMesh.At(t.Bone, t.HasBack ? t.Bone.TransformPoint(t.BackL) : t.EndW, -inw, t.BackR, 0.05f, true));
+                    }
+                    MeatMesh.Set(o.Shaped, o, dents);
+                }
                 if (o.Solid && o.Muscle != null)
                 {
                     // 1.2.77: the solid meat: each wound is a pit at least 4 cm + its radius deep from the first hit (else a fresh opening

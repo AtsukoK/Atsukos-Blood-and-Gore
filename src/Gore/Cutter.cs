@@ -17,6 +17,8 @@ namespace Atsuko.Gore
         public readonly Dictionary<SkinnedMeshRenderer, Mesh> Prepared = new Dictionary<SkinnedMeshRenderer, Mesh>();
         public readonly List<GameObject> Made = new List<GameObject>();
         public readonly HashSet<Transform> Cut = new HashSet<Transform>();
+        public bool InsideShown;   // 1.2.91.19: its skins and clothes draw their inside as flesh
+        public MeatMesh.Body Meat;   // 1.2.91.19: the shaped meat
         public bool Halved;   // 1.0.40: cut in half as two ragdolls
         public Transform HalfRoot;   // 1.2.87: the upper half's first ragdoll bone (a rebuilt ragdoll gets its waist joint freed again)
         public bool Through;   // 1.0.76: head shot clean through
@@ -246,6 +248,8 @@ namespace Atsuko.Gore
             // limb's triangles; this back-face copy has no shader cut, so it drew the whole limb again as flesh (made later, when a shot
             // measured another limb: Limb.Ensure -> LimbSkin -> Own). Such a skin gets no inside (BodyCopy.CanCut keeps the other order).
             if (BodyCopy.HasCuts(s)) { if (insideSkipped++ < 6) Plugin.Detail($"[Gore] {s.name}: no inside layer (a limb of it is cut by the shader)"); return; }
+            // 1.2.91.19: drawn by the body shader itself when it can (one skinned mesh less, and limbs can still come off by the shader)
+            if (!s.name.ToLowerInvariant().Contains("head") && BodyCopy.ShowInside(s, 2)) return;
             try
             {
                 var go = new GameObject(s.name + " (gore inside)");
@@ -269,6 +273,22 @@ namespace Atsuko.Gore
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] body inside: " + e.Message); }
         }
+        // 1.2.91.19 (user: opened bodies look transparent in places): shader holes make no mesh copy, so those bodies had no inside at
+        // all: past the meat you looked through the far side of the clothes. Every skin and garment of the body, not only the holed one
+        // (the trousers behind a belly opening); heads keep their own way (mouth and eyes would show red)
+        static void InsidesOf(Player p, GoreBody b)
+        {
+            if (b.InsideShown || !Plugin.InsidePaint.Value || !BodyCopy.HolesOn) return;
+            b.InsideShown = true;
+            int n = 0, not = 0;
+            foreach (var s in Skins(p))
+            {
+                if (s == null || s.name.ToLowerInvariant().Contains("head")) continue;
+                if (BodyCopy.ShowInside(s, 1)) n++; else not++;
+            }
+            Plugin.Detail($"[Gore] insides drawn on {p.Profile?.Nickname}: {n} skins / clothes by the body shader, {not} not");
+        }
+
         static Material insideMat; static int insideSkipped;
 
         // 1.0.55 (users: "SkinnedMeshRenderer: Rendering stopped ... mesh data size and vertex stride" still on 1.0.54): a skinned
@@ -325,6 +345,8 @@ namespace Atsuko.Gore
         // the renderer's vertices where they are drawn now (world)
         // 1.0.22: how deep (front to back) the body is at c, along fwd: the body / clothes meshes (no gear) in a thin strip down the middle
         // 1.0.30: the drawn skin of one limb (the cut bone and everything below it, by bone weights > 0.5), world points
+        internal static List<SkinnedMeshRenderer> MeatSkins(Player p) => Skins(p);   // 1.2.91.19 (MeatMesh)
+
         internal static List<Vector3> LimbSkin(Player p, Transform cut)
         {
             var outv = new List<Vector3>();
@@ -480,7 +502,7 @@ namespace Atsuko.Gore
                 // 1.1.11 prototype: a renderer drawn with the own body copy gets a shader hole instead of a mesh cut
                 if ((!headShot || Plugin.HeadShaderCuts.Value) && BodyCopy.TryHole(s, at, n, r, sDepth, open, shader))
                 {
-                    if (BodyCopy.LastMade && shown && !gear) Opened++;   // 1.2.91.11
+                    if (BodyCopy.LastMade && shown && !gear) { Opened++; if (open || r > 0.025f) InsidesOf(p, b); }   // 1.2.91.11
                     if (shown) report.Add($"{s.name} {(BodyCopy.LastMade ? "shader hole" : "shader hole out of reach")}"); return;
                 }   // 1.1.24: heads not by the shader unless "Shader holes: heads too"
                 // 1.0.91: baked and searched before the copy is made (a missed mesh no longer gets copied)
@@ -1044,6 +1066,7 @@ namespace Atsuko.Gore
             if (shaderQuiet.Count > 0) report.Add($"{shaderQuiet.Count} hidden lod(s) shader cut");
             if (!hasBounds) { UnityEngine.Object.Destroy(piece); Plugin.Detail($"[Gore] cut at {cut.name}: no skin there [{string.Join(", ", report)}]"); return false; }
             b.Cut.Add(cut);
+            MeatMesh.Mark(b.Meat);   // 1.2.91.19: that limb's meat goes
             msPiece = swSever.Elapsed.TotalMilliseconds - msSkins;
             // 1.0.96: the hidden levels, a step each in the next frames (positions held on the cut bone: the body may move meanwhile)
             if (hiddenLater.Count > 0)

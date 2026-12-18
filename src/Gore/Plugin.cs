@@ -21,7 +21,7 @@ namespace Atsuko.Gore
         internal static HarmonyLib.Harmony H;
         internal static ConfigEntry<bool> CutEdgePaint, HeadExplodeSkull;
         internal static ConfigEntry<float> HeadExplodePieces, InsideFar, WobbleAmt, WobbleTime, WobbleSpeed;
-        internal static ConfigEntry<float> CutRunLength, CutEdgeWidth, RimBurst;
+        internal static ConfigEntry<float> CutRunLength, CutEdgeWidth, RimBurst, RimBright;
         internal static ConfigEntry<bool> RimPicture;
         internal static ConfigEntry<float> SyncRate, SyncDelay, SyncBlend;   // 1.2.58; SyncBlend 1.2.91.10
         internal static ConfigEntry<float> LimbSpotHits, LimbSpotSize, BigCutPunch, BigCutChance, BlastLimbChance;
@@ -47,7 +47,7 @@ namespace Atsuko.Gore
         internal static ConfigEntry<bool> ReadAhead;   // perf branch
         internal static ConfigEntry<bool> KeepCutData;
         internal static ConfigEntry<float> GearReach;
-        internal static ConfigEntry<bool> FullInsides, FromShots, Dismember, SolidHead, HoleRim, InsidePaint, InsidesWhole, MoreGuts, RibMeat, SolidInsides, SolidDebug, CleanCuts, HeadFull, SyncGore, HelmetShootOff, SyncRagdolls, SyncDeathFalls, SyncBlood, HalfOn, HalfRagdoll, UpperOn, WeaponsFall, DeadBlasts, LimbInsides, LimbGashes, BlastOpens, BlastGibs, HeadPop, CutThrough;
+        internal static ConfigEntry<bool> FullInsides, FromShots, Dismember, SolidHead, HoleRim, InsidePaint, InsidesWhole, MoreGuts, RibMeat, ShapedMeat, ShapedLimbs, SolidInsides, SolidDebug, CleanCuts, HeadFull, SyncGore, HelmetShootOff, SyncRagdolls, SyncDeathFalls, SyncBlood, HalfOn, HalfRagdoll, UpperOn, WeaponsFall, DeadBlasts, LimbInsides, LimbGashes, BlastOpens, BlastGibs, HeadPop, CutThrough;
         internal static ConfigEntry<int> LimbGashMax, ChestOpenings, LobeMax, HoleExtMax;
         internal static ConfigEntry<bool> WoundLobes;
         internal static ConfigEntry<float> LobeEdge;
@@ -153,7 +153,7 @@ namespace Atsuko.Gore
             CutEase = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Cutting ease (cut mode)"), "Cutting ease (cut mode)", 1f, new ConfigDescription("1.0.9: how easily bodies open up in cut mode (Cut holes in bodies on). 2 = chests / bellies open with half the hits and half the strength, wounds grow twice as fast per hit; 0.5 = twice as hard.", new AcceptableValueRange<float>(0.25f, 4f)));
             CutThrough = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Chest / belly wounds go all the way through"), "Chest / belly wounds go all the way through", true, "1.0.9 (cut mode): every hit into an opened chest / belly shoots the wound wider AND deeper (as the head bowl), until it comes out of the back and you can see through. Off: it stops as a pit before the back.");
             HoleRim = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Torn flesh rim round holes (cut mode)"), "Torn flesh rim round holes (cut mode)", false, "1.0.15: On = each hole has a wide torn flesh lip lying out over the skin and clothes round it (the older look). Off = the flesh only just covers the cut edge.");
-            InsidePaint = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Body insides are flesh (cut mode)"), "Body insides are flesh (cut mode)", true, "1.0.16: looking into a cut body you see flesh-red insides instead of through it (the body is drawn again inside out). Applies to bodies cut after it is turned on; turning it off hides it at once.");
+            InsidePaint = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Body insides are flesh (cut mode)"), "Body insides are flesh (cut mode)", true, "1.0.16: looking into a cut body you see flesh-red insides instead of through it (the inside of the skin and clothes is drawn too; 1.2.91.19: with shader holes as well, and on the clothes behind an opening). Applies to bodies cut after it is turned on; turning it off hides it at once.");
             PiecesEvery = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Pieces out every (hits into a wound)"), "Pieces out every (hits into a wound)", 3f, new ConfigDescription("1.0.37 (with Ribs and guts stay whole off): a wound throws a real rib / organ piece out every this many hits that widen it (one piece, two for the biggest rounds). Divided by Cutting ease.", new AcceptableValueRange<float>(1f, 8f)));
             PiecesMax = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Pieces out at most (share of the body)"), "Pieces out at most (share of the body)", 0.3f, new ConfigDescription("1.0.37 (with Ribs and guts stay whole off): at most this share of a body's rib / organ pieces can be shot out; the rest always stays.", new AcceptableValueRange<float>(0.05f, 1f)));
             BlastPiecesMax = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion: pieces out at most (share of the body)"), "Explosion: pieces out at most (share of the body)", 0.7f, new ConfigDescription("1.0.38 (with Ribs and guts stay whole off): a grenade / blast that tears the chest open blows the real rib and organ pieces behind the opening out (each opening a fifth to a third of them, more when close), up to this share of the body's pieces in all.", new AcceptableValueRange<float>(0.05f, 1f)));
@@ -188,6 +188,10 @@ namespace Atsuko.Gore
             BlastGibCount = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion pieces amount"), "Explosion pieces amount", 1f, new ConfigDescription("1.0.23: how many pieces a blast opening throws (1 = about 16 to 30 per opening, two openings per blast kill; they count against Pieces at most).", new AcceptableValueRange<float>(0f, 3f)));
             GoreFrameMs = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion gore: work per frame (ms)"), "Explosion gore: work per frame (ms)", 4f, new ConfigDescription("1.0.51 (small stutters on explosions): the heavy steps of a blast kill (openings, limbs off, cut in half, head + chest top) are spread over the next frames: after a step, the next one waits for a new frame once this much time is used. Each step itself still takes about 10-25 ms. Higher = all at once (bigger hitch), lower = more spread.", new AcceptableValueRange<float>(0f, 100f)));
             RibMeat = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Meat round the ribcage (cut mode)"), "Meat round the ribcage (cut mode)", true, "1.0.29: a thick layer of muscle between the skin and the ribs, the ribs half buried in it: the sides of a chest / belly opening show meat instead of an empty gap. Off: as before. New openings only.");
+            ShapedMeat = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Shaped meat (simple mesh)"), "Shaped meat (simple mesh)", false, "1.2.91.19 (user): a third way to draw the meat inside bodies: the body's own shape a little smaller, bending with it (also at the groin, hips and knees). The chest and belly are hollow: a wall of meat round the ribs and guts. Cheaper up close than Solid insides (no heavy work per pixel). While it is on, Solid insides and Meat round the ribcage are not used. Bodies opened from now on.");
+            ShapedLimbs = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Shaped meat: arms and legs too"), "Shaped meat: arms and legs too", true, "1.2.91.19: with Shaped meat on, arms and legs get it as well. Off: they keep Solid insides, or the old meat shell with that off too. Bodies opened from now on.");
+            RimBright = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Torn rim brightness"), "Torn rim brightness", 1f, new ConfigDescription("1.2.91.19 (user: the rim edges a bit too dark): how bright the torn flesh round an opening is. 1 = normal, higher = fresher and redder, lower = darker. Live.", new AcceptableValueRange<float>(0.4f, 2.5f)));
+            RimBright.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.FleshLook(); } catch { } };
             SolidInsides = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Solid insides (experimental)"), "Solid insides (experimental)", false, "1.2.77 EXPERIMENTAL (user: chests, arms and legs look hollow through a wound): the meat round chest / belly openings and in arms and legs is drawn as SOLID meat: each wound is a torn tunnel with thick wet walls and a dug-in bottom, the ribs, guts and bone show only where the wound reaches them. Done by the flesh shader (no meshes rebuilt, nothing extra per hit). Off = the thin meat shells as before. Applies to bodies whose insides are made after it is turned on.");
             SolidDebug = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Solid insides: debug colours"), "Solid insides: debug colours", false, "1.2.78 test aid: the solid meat in flat colours: green = tunnel wall, yellow = the band under the skin hole, blue = the meat shell away from wounds, cyan = its inside seen, magenta = a wall thrown away as past the meat. Live. Leave off for play.");
             SolidDebug.SettingChanged += (_, __) => Shader.SetGlobalFloat("_GoreFillDebug", SolidDebug.Value ? 1f : 0f);
@@ -337,6 +341,9 @@ namespace Atsuko.Gore
                 var b = Atsuko.BloodFlow.Plugin.Bundle;
                 if (b == null) { Log.LogWarning("[Gore] the shared bundle (Atsuko.BloodAndGore.bundle) is not loaded"); return; }
                 Flesh = b?.LoadAsset<Shader>("Assets/Gore/GoreFlesh.shader");
+                MeatMesh.Shader = b?.LoadAsset<Shader>("Assets/Gore/GoreMeat.shader");   // 1.2.91.19
+                if (MeatMesh.Shader != null && !MeatMesh.Shader.isSupported) MeatMesh.Shader = null;
+                Log.LogInfo($"[Gore] shaped meat shader {(MeatMesh.Shader == null ? "NOT loaded" : "loaded")}");
                 BoneShader = b?.LoadAsset<Shader>("Assets/Gore/GoreBone.shader");
                 HeadShader = b?.LoadAsset<Shader>("Assets/Gore/GoreHead.shader");
                 BodyShader = b?.LoadAsset<Shader>("Assets/Gore/GoreBodyCopy.shader");
@@ -400,7 +407,7 @@ namespace Atsuko.Gore
         {
             ("laser", Laser.Tick), ("background cuts", ThreadCuts.Tick) /* 1.0.92 */, ("shots", Shots.Tick), ("hidden gear", HiddenGear.Tick), ("ragdolls", Ragdolls.Tick), ("ragdoll sync", BodySync.Tick), ("gore ops", GoreOps.Tick) /* 1.2.47 */, ("guts wobble", Wobble.Tick) /* 1.2.48 */,
             ("explosion gore", VcLink.Tick), ("head bursts", Head.TickBlow), ("dynamic heads", HeadMorph.Tick) /* 1.2.49 */, ("limb fling", Atsuko.Gore.LimbFling.Tick) /* 1.0.67 */,
-            ("rig", Rig.Learn), ("body copy", BodyCopy.Tick) /* 1.1.11 */, ("cleanup", Cutter.Tick), ("prepare bodies", Cutter.TickPrepare) /* 1.0.91 */, ("limb pieces", LimbBody.TickPlayers) /* 1.0.58 */,
+            ("rig", Rig.Learn), ("body copy", BodyCopy.Tick) /* 1.1.11 */, ("cleanup", Cutter.Tick), ("shaped meat", MeatMesh.Tick) /* 1.2.91.19 */, ("prepare bodies", Cutter.TickPrepare) /* 1.0.91 */, ("limb pieces", LimbBody.TickPlayers) /* 1.0.58 */,
         };
 
         static readonly System.Collections.Generic.Dictionary<string, int> runFaults = new System.Collections.Generic.Dictionary<string, int>();

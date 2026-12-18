@@ -44,6 +44,7 @@ namespace Atsuko.Gore
             public readonly List<LimbCut> Cuts = new List<LimbCut>();
             public List<Seg> Segs;
             public readonly float[] Mask = new float[MaxSegs];
+            public int Inside;  // 1.2.91.19: its inside faces drawn: 1 flesh near the holes, 2 flesh everywhere
             public int Mode;   // 1 the body (limb side left out), 2 a falling piece (only the limb side drawn)
             public Material[] Own;   // 1.1.21: this renderer's own material instances (the holes are written into them too)
             public int LastHoles = -1;
@@ -64,7 +65,8 @@ namespace Atsuko.Gore
             _HoleA = Shader.PropertyToID("_HoleA"), _HoleB = Shader.PropertyToID("_HoleB"), _HoleC = Shader.PropertyToID("_HoleC"), _HoleCount = Shader.PropertyToID("_HoleCount"),
             _SegA = Shader.PropertyToID("_SegA"), _SegB = Shader.PropertyToID("_SegB"), _SegCount = Shader.PropertyToID("_SegCount"),
             _CutP = Shader.PropertyToID("_CutP"), _CutX = Shader.PropertyToID("_CutX"), _CutE = Shader.PropertyToID("_CutE"),
-            _CutCount = Shader.PropertyToID("_CutCount"), _CutMode = Shader.PropertyToID("_CutMode");
+            _CutCount = Shader.PropertyToID("_CutCount"), _CutMode = Shader.PropertyToID("_CutMode"),
+            _GoreCull = Shader.PropertyToID("_GoreCull"), _GoreInside = Shader.PropertyToID("_GoreInside");
         internal static int Swapped => original.Count;
         internal static int HoleCount, SwappedOnHit, LimbCuts, MergedHoles, AbsorbedHoles;
 
@@ -152,7 +154,7 @@ namespace Atsuko.Gore
             if (!Active || states.Count == 0 || Time.time < nextKeep) return;
             nextKeep = Time.time + 0.25f;
             keepTmp.Clear();
-            foreach (var kv in states) if (kv.Key != null && (kv.Value.Holes.Count > 0 || kv.Value.Cuts.Count > 0)) keepTmp.Add(kv.Key);
+            foreach (var kv in states) if (kv.Key != null && (kv.Value.Holes.Count > 0 || kv.Value.Cuts.Count > 0 || kv.Value.Inside > 0)) keepTmp.Add(kv.Key);
             if (Time.time >= nextKeepLog && keepTmp.Count > 0)
             {
                 nextKeepLog = Time.time + 30f;
@@ -228,7 +230,7 @@ namespace Atsuko.Gore
                 var r = kv.Key;
                 if (r == null) { done.Add(r); continue; }
                 // 1.1.14: what has holes or cuts stays drawn by the copy (switching the look check off must not bring a cut limb back)
-                if (states.TryGetValue(r, out var st) && (st.Holes.Count > 0 || st.Cuts.Count > 0)) { kept++; continue; }
+                if (states.TryGetValue(r, out var st) && (st.Holes.Count > 0 || st.Cuts.Count > 0 || st.Inside > 0)) { kept++; continue; }
                 var cur = r.sharedMaterials;
                 var back = (Material[])kv.Value.Clone();
                 for (int i = 0; i < back.Length && i < cur.Length; i++)
@@ -267,6 +269,19 @@ namespace Atsuko.Gore
             original.Remove(r);
             if (!Swap(r)) return false;
             SwappedOnHit++;
+            return true;
+        }
+
+        // 1.2.91.19 (user: a widely opened body looks transparent in places): draw this skin's / garment's inside faces as flesh, in the
+        // same pass (no second skinned mesh; holes and limb cuts count for them too). false = not on our shader, the caller's old way
+        internal static int InsidesOn;
+        internal static bool ShowInside(SkinnedMeshRenderer s, int how)
+        {
+            if (!Active || s == null || s.transform.Find(s.name + " (gore inside)") != null) return false;
+            if (!EnsureSwapped(s) || !AllOurs(s)) return false;
+            var st = StateOf(s);
+            if (st.Inside == 0) InsidesOn++;
+            if (how > st.Inside) st.Inside = how;
             return true;
         }
 
@@ -708,7 +723,8 @@ namespace Atsuko.Gore
                 st.Segs.Add(new Seg { TA = t, TB = t, LA = t.InverseTransformPoint(g.TA.TransformPoint(g.LA)), LB = t.InverseTransformPoint(g.TB.TransformPoint(g.LB)), R = g.R, Bone = null });
             }
             st.Cuts.Add(new LimbCut { T = t, C = t.InverseTransformPoint(Cw), Ax = t.InverseTransformDirection(ax), E1 = t.InverseTransformDirection(e1), R0 = r0, Seed = seed, All = false });
-            if (states.TryGetValue(from, out var fs))
+            if (states.TryGetValue(from, out var fs)) st.Inside = fs.Inside;
+            if (fs != null)
                 foreach (var h in fs.Holes)
                 {
                     if (h.Bone == null || st.Holes.Count >= MaxHoles) continue;
@@ -819,7 +835,8 @@ namespace Atsuko.Gore
                 }
                 // 1.2.91.14 (CPU): a body lying still gives the same values every frame; then nothing is written (the property block
                 // and the own materials keep last frame's). Written again when anything moved, the block was replaced, or new materials
-                double sig = n * 7.0 + nc * 131.0 + ns * 1031.0 + st.Mode * 9973.0;
+                int inside = Plugin.InsidePaint != null && Plugin.InsidePaint.Value ? st.Inside : 0;   // 1.2.91.19
+                double sig = inside * 50021.0 + n * 7.0 + nc * 131.0 + ns * 1031.0 + st.Mode * 9973.0;
                 for (int i = 0; i < n; i++) sig += Sig4(A[i], i * 3 + 1) + Sig4(B[i], i * 3 + 2) + Sig4(C[i], i * 3 + 3);
                 for (int i = 0; i < nc; i++) sig += Sig4(CP[i], 101 + i) + Sig4(CX[i], 131 + i) + Sig4(CE[i], 161 + i);
                 for (int i = 0; i < ns; i++) sig += Sig4(SA[i], 211 + i) + Sig4(SB[i], 271 + i);
@@ -841,6 +858,7 @@ namespace Atsuko.Gore
                     foreach (var m in st.Own)
                     {
                         if (m == null || m.shader != Plugin.BodyShader) continue;
+                        m.SetFloat(_GoreCull, inside > 0 ? 0f : 2f); m.SetFloat(_GoreInside, inside);   // 1.2.91.19
                         m.SetVectorArray(_HoleA, A); m.SetVectorArray(_HoleB, B); m.SetVectorArray(_HoleC, C); m.SetFloat(_HoleCount, n);
                         if (nc > 0) { m.SetVectorArray(_CutP, CP); m.SetVectorArray(_CutX, CX); m.SetVectorArray(_CutE, CE); m.SetVectorArray(_SegA, SA); m.SetVectorArray(_SegB, SB); }
                         m.SetFloat(_CutCount, nc); m.SetFloat(_SegCount, ns); m.SetFloat(_CutMode, st.Mode);

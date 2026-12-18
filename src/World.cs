@@ -89,6 +89,7 @@ namespace Atsuko.BloodFlow
                 if (RimTex != null) m.SetTexture("_RimTex", RimTex);
                 if (muscle != null) m.SetTexture("_RimFlesh", muscle);
                 m.SetVector("_MuscleBoost", boost); m.SetVector("_FleshTint", tint);
+                m.SetFloat("_RimBright", Atsuko.Gore.Plugin.RimBright != null ? Atsuko.Gore.Plugin.RimBright.Value : 1f);   // 1.2.91.19
                 m.SetFloat("_RimBurst", Atsuko.Gore.Plugin.RimBurst != null ? Atsuko.Gore.Plugin.RimBurst.Value : 0f);
             }
             // 1.2.91.18 (user: running blood on bodies starts darker than on walls): the bodies' own blood colours toward the walls'
