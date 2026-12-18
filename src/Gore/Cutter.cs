@@ -374,8 +374,25 @@ namespace Atsuko.Gore
         }
         internal static float TorsoMid;   // the middle between front and back, along fwd from c (last TorsoDepth)
 
+        // 1.2.91.15 (user: hitches when a round lands): within one hit (Shots.Apply) a skin is baked once and the vertices reused
+        // (the exit search, the hole cut and the gash all baked the same skins again: a full bake and a new 40 KB array each). The pose
+        // cannot change inside one call. A skin whose vertex count changed since (a clean cut in the same hit) is baked again. Nothing
+        // writes into the array (GoreMesh reads it only).
+        static readonly Dictionary<SkinnedMeshRenderer, Vector3[]> bakeScope = new Dictionary<SkinnedMeshRenderer, Vector3[]>();
+        static int bakeDepth;
+        internal static int BakesSaved, BakesMade;
+        internal static void BakeScopeBegin() { bakeDepth++; }
+        internal static void BakeScopeEnd() { if (--bakeDepth <= 0) { bakeDepth = 0; bakeScope.Clear(); } }
         static Vector3[] Baked(SkinnedMeshRenderer s)
         {
+            if (bakeDepth > 0 && bakeScope.TryGetValue(s, out var cv) && cv != null && s.sharedMesh != null && cv.Length == s.sharedMesh.vertexCount) { BakesSaved++; return cv; }
+            var fresh = BakedNow(s);
+            if (bakeDepth > 0) bakeScope[s] = fresh;
+            return fresh;
+        }
+        static Vector3[] BakedNow(SkinnedMeshRenderer s)
+        {
+            BakesMade++;
             if (bake == null) bake = new Mesh();
             s.BakeMesh(bake, true);
             var v = bake.vertices;

@@ -318,8 +318,10 @@ namespace Atsuko.Gore
             if (d.Seed == 0) d.Seed = UnityEngine.Random.Range(1, int.MaxValue);
             var st = UnityEngine.Random.state;
             UnityEngine.Random.InitState(d.Seed);
+            // 1.2.91.15: one hit = one pose: each skin is baked once for the whole hit (exit search, holes, gashes)
+            Cutter.BakeScopeBegin();
             try { Atsuko.BloodFlow.CalMods.Enter(d.Cal); ApplyInner(d); }   // 1.2.20: under the round's calibre
-            finally { UnityEngine.Random.state = st; Atsuko.BloodFlow.CalMods.Done(); }
+            finally { UnityEngine.Random.state = st; Atsuko.BloodFlow.CalMods.Done(); Cutter.BakeScopeEnd(); }
         }
 
         // a decision from another player's machine (GoreNet): the same hit, applied here

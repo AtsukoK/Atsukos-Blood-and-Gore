@@ -120,7 +120,7 @@ namespace Atsuko.Gore
                         $"main thread {mainSum[k] / count[k]:0.0} ms avg, worst {mainWorst[k]:0.0}: {worstWhat[k]}");
                     count[k] = 0; bgSum[k] = bgWorst[k] = mainWorst[k] = mainSum[k] = 0; worstWhat[k] = null;
                 }
-                Plugin.Log.LogInfo($"[Gore] background cuts: cut again {Stale}, still running {pend.Count}, bowls waiting {waits.Count}");
+                Plugin.Log.LogInfo($"[Gore] background cuts: cut again {Stale}, still running {pend.Count}, bowls waiting {waits.Count}; skin bakes {Cutter.BakesMade}, reused within a hit {Cutter.BakesSaved}");
                 Stale = 0;
             }
         }

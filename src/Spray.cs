@@ -2323,8 +2323,31 @@ namespace Atsuko.BloodFlow
         internal static int Spread;   // 1.0.52: frames where flights / landings were left for the next frame by the time budget
         static bool LightFarAt(Vector3 p) => Plugin.LightMode.Value && (p - camNow).sqrMagnitude > Plugin.LightFar.Value * Plugin.LightFar.Value && !TestRoom.In(p);
 
+        // 1.2.91.15 (user: find the spray garbage): memory made on this thread only (the [Alloc] meter reads the whole heap, so the
+        // game's other threads land in whatever part runs). Steps of Tick; landings by kind. One line every 30 s, only when > 0.
+        static readonly string[] gNames = { "bursts", "flights", "curtains", "landings: stains", "landings: drops", "landings: spatter", "landings: streams", "edge checks", "drips", "runs", "pools", "ray batch" };
+        static readonly long[] gSum = new long[12];
+        static bool gBroken; static float gNext = -1f;
+        static long GNow() { if (gBroken) return 0; try { return System.GC.GetAllocatedBytesForCurrentThread(); } catch (System.Exception e) { gBroken = true; Plugin.Log.LogInfo("[BloodFlow] spray garbage meter not available here: " + e.GetType().Name); return 0; } }
+        static long gAt;
+        static void G(int part) { long n = GNow(); if (n == 0) return; if (part >= 0 && gAt != 0 && n > gAt) gSum[part] += n - gAt; gAt = n; }
+        static void GReport()
+        {
+            float t = Time.realtimeSinceStartup;
+            if (gNext < 0f) { gNext = t + 30f; return; }
+            if (t < gNext) return;
+            gNext = t + 30f;
+            long all = 0; foreach (var x in gSum) all += x;
+            if (all <= 0) return;
+            var sb = new System.Text.StringBuilder("[BloodFlow] spray garbage last 30 s (main thread only): ").Append((all / 1048576.0).ToString("0.00")).Append(" MB");
+            for (int i = 0; i < gSum.Length; i++) if (gSum[i] >= 1024) sb.Append(", ").Append(gNames[i]).Append(' ').Append((gSum[i] / 1024.0).ToString("0")).Append(" KB");
+            Plugin.Log.LogInfo(sb.ToString());
+            System.Array.Clear(gSum, 0, gSum.Length);
+        }
+
         internal static void Tick(Vector3 cam)
         {
+            GReport(); G(-1);
             if (flyPending) Late();   // perf branch: last frame's batch was not read (no LateUpdate): read it now
             camNow = cam;
             bool light = Plugin.LightMode.Value;
@@ -2335,6 +2358,7 @@ namespace Atsuko.BloodFlow
                 if (ScopeReach.Allowed(b.o, cam, max2)) { burstHead = b.head; var hb0 = HitBody; int hn0 = HitNo; HitBody = b.hb; HitNo = b.hn; try { CalMods.Enter(b.cal); DoBurst(b.o, b.d, b.e, b.c, b.ign); } finally { burstHead = false; HitBody = hb0; HitNo = hn0; CalMods.Done(); } }
             }
             TickKillWait();   // 1.1.23
+            G(0);
             // flights are traced a few dozen a frame (the drops land a frame or two later than they would - not seen)
             // 1.0.52 (user: spread the big bursts): besides the count, a time budget per frame ("Spray: work per frame (ms)", split
             // half to flights, half to landings); at least 20 of each still go every frame so nothing piles up for long
@@ -2350,8 +2374,10 @@ namespace Atsuko.BloodFlow
                 flown++;
             }
             CalMods.Done();
+            G(1);
             if (curtainsDue.Count > 0) TickCurtains(now);
             if (flights.Count > 3000) flights.Clear();
+            G(2);
             int done = 0;
             sprayWatch.Restart();
             for (int i = landings.Count - 1, nl = light ? 150 : 300; i >= 0 && done < nl; i--)
@@ -2362,22 +2388,29 @@ namespace Atsuko.BloodFlow
                 landings.RemoveAt(i);
                 done++;
                 if (ScopeReach.Allowed(l.P, cam, max2)) try { CalMods.Enter(CalNameOf(l.Burst)); Land(l); } catch { CalMods.Done(); throw; }
+                G(3 + Mathf.Clamp(l.Kind, 0, 3));
             }
             CalMods.Done();
             if (landings.Count > 3000) landings.RemoveRange(0, landings.Count - 3000);
+            G(3);
             for (int i = 0; i < 2 && edgeChecks.Count > 0; i++) { var ec = edgeChecks.Dequeue(); if (ScopeReach.Allowed(ec.p, cam, max2)) EdgeCheck(ec.p, ec.n, ec.r); }
+            G(7);
             TickDrips(now);
+            G(8);
             if (now >= nextRuns)
             {
                 nextRuns = now + 0.04f;
                 for (int i = runs.Count - 1; i >= 0; i--) if (!UpdateRun(runs[i], now)) runs.RemoveAt(i);
             }
+            G(9);
             if (now >= nextPools)
             {
                 nextPools = now + 0.07f;
                 for (int i = pools.Count - 1; i >= 0; i--) if (!UpdatePool(pools[i], now)) pools.RemoveAt(i);
             }
+            G(10);
             FlySend();   // perf branch
+            G(11);
         }
 
         internal static string Summary() => $"sprays {Bursts}, edge drips {DripsStarted} ({EdgesFound} edges, side runs at {EdgeRuns}, edge curtains {Curtains}, {drippers.Count} dripping), stains {Stains}, spatters {Spatters}, drops {Drops}, runs {RunsMade} ({ShortRunsMade} short, {Forks} forks, {Slashes} slashes, {runs.Count} running), leftover stains {World.LeftoversMade}, blood left out on soaked spots {World.CrowdSkipped} (combined into older layers {World.CrowdCombined}, slots given back {World.GivenBack}, small drops instead {World.SmallDropsLeft}) so far, smears {Smears}, pool arms {Fingers} (stopped uphill {ArmsStoppedUphill}), slopes measured {SlopesMeasured} (corrected {SlopesCorrected}), pools growing {pools.Count}, raycasts {Raycasts}, head fountains {Fountains}, head sprays {HeadSprays}, splash satellites {Satellites}, big floor splats {BigSplats} (under hits {UnderDrops}, open floor behind {OpenSplats}, head straight drops {BigDrops}, hit a wall first {WallBlobs}), lower wall sprays {LowerSprays}, head hit floor {HeadFloors}, strands {StrandsMade}, splash pools {SplashPoolsMade} (drops taken in {Absorbed}), spread to next frame {Spread}, drops traced in batches {FlightsBatched} ({BatchesSent} batches, {BatchRays} rays){(flyBroken ? " BATCH OFF (error)" : "")}, held for the killing blow {KillWaits}";
