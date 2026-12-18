@@ -20,6 +20,8 @@ Shader "Atsuko/BloodFlow/Flesh"
         _BoneCol ("Bone", Color) = (0.74, 0.64, 0.52, 1)
         _Gut ("Gut", Color) = (0.62, 0.3, 0.28, 1)
         _Brightness ("Brightness", Float) = 1
+        _MuscleBoost ("Muscle picture gain (rgb, 1.2.91.16)", Vector) = (1, 1, 1, 0)
+        _FleshTint ("Flesh look tint (rgb, 1.2.91.16)", Vector) = (1, 1, 1, 0)
         _DryTime ("Seconds to dry", Float) = 240
         _Unit ("Layer step (m)", Float) = 0.022
         _GutTex ("Gut (rgb) + height (a), tiling", 2D) = "grey" {}
@@ -64,6 +66,7 @@ Shader "Atsuko/BloodFlow/Flesh"
             float _BFMaxLevel;                                        // global, 1.0.31
             sampler2D _GutTex, _MuscleTex, _RibTex, _LungTex;
             float4 _GutTex_TexelSize, _MuscleTex_TexelSize, _RibTex_TexelSize, _LungTex_TexelSize;
+            float4 _MuscleBoost, _FleshTint;   // 1.2.91.16 flesh look
             float _MuscleOn, _RibsOn, _LungOn, _MuscleScale, _RibScale, _LungScale, _PicBump;
             static float2 dpx, dpy;                                   // screen slopes of the pattern position (mips in branches)
 
@@ -148,6 +151,7 @@ Shader "Atsuko/BloodFlow/Flesh"
                     float3 muscle = _Muscle.rgb * (0.7 + 0.55 * fib) * (0.85 + 0.3 * vnoise2(q * 5 + seed));
                     float2 mg = 0;
                     if (_MuscleOn > 0.5) muscle = pic(_MuscleTex, _MuscleTex_TexelSize, pp, seed * 1.7, _MuscleScale, float2(seed * 0.23, seed * 0.61), mg).rgb;
+                    muscle *= _MuscleBoost.rgb;
                     // clotted blood lying in the wound: dark wet patches over every layer
                     float clot = saturate((vnoise2(q * 2.5 + seed * 1.7) * 0.65 + vnoise2(q * 7 + seed) * 0.35 - 0.45) * 4);
                     if (F < 0.22)
@@ -251,7 +255,7 @@ Shader "Atsuko/BloodFlow/Flesh"
                                 float b2 = saturate((F - 1.8) / 0.3);
                                 float2 tg2 = 0;
                                 float3 torn = muscle * 0.75;
-                                if (_MuscleOn > 0.5) torn = pic(_MuscleTex, _MuscleTex_TexelSize, pp, seed * 3.3 + 1.1, _MuscleScale * 0.8, float2(seed * 0.53, seed * 0.29), tg2).rgb * 0.8;
+                                if (_MuscleOn > 0.5) torn = pic(_MuscleTex, _MuscleTex_TexelSize, pp, seed * 3.3 + 1.1, _MuscleScale * 0.8, float2(seed * 0.53, seed * 0.29), tg2).rgb * 0.8 * _MuscleBoost.rgb;
                                 torn = lerp(torn, _Fresh.rgb * 1.2, saturate((vnoise2(q * 3 + seed * 2) - 0.5) * 3) * 0.6);
                                 col = lerp(col, torn, deep);
                                 tgrad = lerp(tgrad, tg2 * _PicBump, deep);
@@ -291,7 +295,7 @@ Shader "Atsuko/BloodFlow/Flesh"
                 float2 grad = F > 0 ? -float2(hx, hz) / (2 * e) * 0.6 - tgrad : 0;
                 float3 bn = normalize(sf.n + (i.r.xyz * grad.x + i.f.xyz * grad.y));
 
-                col *= _Brightness;
+                col *= _Brightness * _FleshTint.rgb;
                 fo o;
                 o.g0 = half4(saturate(col), cov);
                 o.g1 = half4((0.045).xxx, cov * sqrt(gloss));

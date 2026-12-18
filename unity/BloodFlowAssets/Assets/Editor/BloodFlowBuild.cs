@@ -17,6 +17,7 @@ public static class BloodFlowBuild
     static readonly (string path, string prop, string on)[] Pics = {
         ("Assets/Textures/FleshGut.png", "_GutTex", null), ("Assets/Textures/FleshMuscle.png", "_MuscleTex", "_MuscleOn"),
         ("Assets/Textures/FleshRibs.png", "_RibTex", "_RibsOn"), ("Assets/Textures/FleshLung.png", "_LungTex", "_LungOn") };
+    static readonly (string path, bool srgb)[] Extra = { ("Assets/Textures/FleshMuscleDark.png", true), ("Assets/Textures/RimTorn.png", false) };
     static readonly List<(string prop, string on, Texture2D tex)> pics = new List<(string, string, Texture2D)>();
 
     static void PreparePics()
@@ -34,6 +35,21 @@ public static class BloodFlowBuild
             ti.SaveAndReimport();
             var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             pics.Add((prop, on, tex)); props.Add(prop); texs.Add(tex);
+            Debug.Log($"[BloodFlowBuild] picture {path} {tex.width}x{tex.height} {tex.format}");
+        }
+        // 1.2.91.16: the dark flesh look's muscle picture (colour sRGB + height, like the others) and the torn rim (data, not sRGB:
+        // r shade, g blood, b wet shine, a cover; unwrapped round its hole, so it repeats across and clamps up)
+        foreach (var (path, srgb) in Extra)
+        {
+            if (!File.Exists(path)) { Debug.Log("[BloodFlowBuild] missing " + path); continue; }
+            var ti = (TextureImporter)AssetImporter.GetAtPath(path);
+            ti.textureType = TextureImporterType.Default; ti.alphaSource = TextureImporterAlphaSource.FromInput; ti.alphaIsTransparency = false;
+            ti.sRGBTexture = srgb; ti.mipmapEnabled = true; ti.filterMode = FilterMode.Trilinear; ti.anisoLevel = 8;
+            ti.wrapModeU = TextureWrapMode.Repeat; ti.wrapModeV = srgb ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
+            ti.maxTextureSize = 2048;
+            var ps = ti.GetDefaultPlatformTextureSettings(); ps.format = TextureImporterFormat.BC7; ps.textureCompression = TextureImporterCompression.CompressedHQ; ti.SetPlatformTextureSettings(ps);
+            ti.SaveAndReimport();
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             Debug.Log($"[BloodFlowBuild] picture {path} {tex.width}x{tex.height} {tex.format}");
         }
         var si = (ShaderImporter)AssetImporter.GetAtPath(Shaders[4]);
@@ -79,6 +95,7 @@ public static class BloodFlowBuild
         if (File.Exists(Impacts)) names.Add(Impacts);
         if (File.Exists(Drips)) names.Add(Drips);
         foreach (var (path, _, _) in Pics) if (File.Exists(path)) names.Add(path);
+        foreach (var (path, _) in Extra) if (File.Exists(path)) names.Add(path);
         // 1.0.0 (Blood & Gore): the gore shaders + models in the same bundle (was gore.bundle, GoreBuild.Bundle)
         GoreBuild.PrepareModels();
         foreach (var a in GoreBuild.Assets) if (File.Exists(a) && !names.Contains(a)) names.Add(a); else if (!File.Exists(a)) Debug.Log("[BloodFlowBuild] gore asset missing: " + a);

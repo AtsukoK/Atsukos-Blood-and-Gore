@@ -55,6 +55,47 @@ namespace Atsuko.BloodFlow
             Shader.SetGlobalFloat("_BFMaxLevel", cap);
         }
 
+        // 1.2.91.16 (user): the flesh look (normal / dark + darkness) and the torn rim picture on the flesh, wound and torn edge shaders.
+        // Dark: everything x darkness, greens / blues pulled down (older blood, maroon); the dark muscle picture is already dark, so its
+        // gain cancels that at 0.7 (shown as it is there)
+        static readonly string[] woundCols = { "_Fresh", "_Dark", "_Dry", "_Ambient" };
+        static Color[] woundBase;
+        internal static Vector4 FleshTint()
+        {
+            if (!Plugin.DarkFlesh.Value) return Vector4.one;
+            float k = Plugin.DarkFleshAmount.Value;
+            return new Vector4(k, k * 0.78f, k * 0.72f, 1f);
+        }
+        internal static void FleshLook()
+        {
+            bool dark = Plugin.DarkFlesh.Value;
+            Vector4 tint = FleshTint();
+            var muscle = dark && MuscleDarkTex != null ? MuscleDarkTex : MuscleTex;
+            Vector4 boost = dark && MuscleDarkTex != null ? new Vector4(1f / 0.7f, 1f / (0.7f * 0.78f), 1f / (0.7f * 0.72f), 1f) : Vector4.one;
+            if (Flesh != null) foreach (var m in Flesh.Mats)
+            {
+                if (m == null) continue;
+                if (muscle != null) m.SetTexture("_MuscleTex", muscle);
+                m.SetVector("_MuscleBoost", boost); m.SetVector("_FleshTint", tint);
+            }
+            if (CutEdges != null) foreach (var m in CutEdges.Mats)
+            {
+                if (m == null) continue;
+                bool rim = RimTex != null && muscle != null && (Atsuko.Gore.Plugin.RimPicture == null || Atsuko.Gore.Plugin.RimPicture.Value);
+                m.SetFloat("_RimOn", rim ? 1f : 0f);
+                if (RimTex != null) m.SetTexture("_RimTex", RimTex);
+                if (muscle != null) m.SetTexture("_RimFlesh", muscle);
+                m.SetVector("_MuscleBoost", boost); m.SetVector("_FleshTint", tint);
+                m.SetFloat("_RimBurst", Atsuko.Gore.Plugin.RimBurst != null ? Atsuko.Gore.Plugin.RimBurst.Value : 0f);
+            }
+            if (Wounds != null && Wounds.Mats.Length > 0 && Wounds.Mats[0] != null)
+            {
+                if (woundBase == null) { woundBase = new Color[woundCols.Length]; for (int i = 0; i < woundCols.Length; i++) woundBase[i] = Wounds.Mats[0].GetColor(woundCols[i]); }
+                foreach (var m in Wounds.Mats)
+                    if (m != null) for (int i = 0; i < woundCols.Length; i++) { var c = woundBase[i]; m.SetColor(woundCols[i], new Color(c.r * tint.x, c.g * tint.y, c.b * tint.z, c.a)); }
+            }
+        }
+
         internal static void EdgeWidth()
         {
             if (CutEdges == null) return;
@@ -65,7 +106,7 @@ namespace Atsuko.BloodFlow
         // shaders from Atsuko.BloodFlow.bundle (built with Unity 2022.3.43f1, unity/BloodFlowAssets): one decal per run / pool / drop,
         // shape and growth worked out on the GPU
         internal static Shader RunShader, PoolShader, SplatShader, WoundShader, FleshShader, StampShader, CutEdgeShader, DragShader;
-        internal static Texture2D GutTex, MuscleTex, RibTex, LungTex;   // the flesh shader's pictures (Textures/Flesh*.png in the bundle)
+        internal static Texture2D GutTex, MuscleTex, RibTex, LungTex, MuscleDarkTex, RimTex;   // the flesh shader's pictures (Textures/Flesh*.png in the bundle)
         internal static Texture2D StampAtlas;     // 0.14.0: the splat sheets (Textures/StampAtlas.png): 4 groups of 16 cells, see World.Stamp
         internal static Texture2D DripAtlas;      // 0.14.23: wall splats with painted drips (Textures/DripAtlas.png, 4 x 4), see World.Stamp
         internal static Texture2D ImpactAtlas;    // 0.14.6: what a landing drop leaves (Textures/ImpactAtlas.png): 32 round + 32 angled, see World.Stamp
@@ -198,6 +239,7 @@ namespace Atsuko.BloodFlow
             }
             if (CutEdgeShader != null) CutEdges = MakeOwn("cutedges", CutEdgeShader, 96, 0f, 32);
             EdgeWidth();
+            FleshLook();
             PaintCap();
             Flows = MakeKind("flows", bleed, Tex.Blob, Tex.BlobRows, 2, 1500, 0.07f);
             // 1.0.105 (user: in long raids the splats vanish while their streaks stay; places you come back to should still look bloody):

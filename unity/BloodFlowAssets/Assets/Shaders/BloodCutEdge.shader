@@ -20,6 +20,12 @@ Shader "Atsuko/BloodFlow/CutEdge"
         _DryTime ("Seconds to dry", Float) = 240
         _Soak ("Soak width (m)", Float) = 0.035
         _RunTime ("Seconds the runs flow", Float) = 7
+        _RimOn ("Torn rim picture on (1.2.91.16)", Float) = 0
+        _RimTex ("Torn rim, unwrapped round its hole (r shade, g blood, b wet shine, a cover)", 2D) = "black" {}
+        _RimFlesh ("Flesh picture for the rim", 2D) = "grey" {}
+        _MuscleBoost ("Flesh picture gain (rgb)", Vector) = (1, 1, 1, 0)
+        _FleshTint ("Flesh look tint (rgb)", Vector) = (1, 1, 1, 0)
+        _RimBurst ("Torn rim burst outward look (0 off .. 1)", Float) = 0
     }
     SubShader
     {
@@ -45,6 +51,8 @@ Shader "Atsuko/BloodFlow/CutEdge"
             #include "BloodCommon.cginc"
             half4 _Skin, _Fat, _Raw;
             float _Soak, _RunTime, _Edge;
+            float _RimOn, _RimBurst; float4 _MuscleBoost, _FleshTint;
+            sampler2D _RimTex, _RimFlesh;
 
             // signed distance to the union of the openings (m): < 0 inside one
             float edgeDist(float2 p, v2f i)
@@ -107,6 +115,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                 if (d < 0 && (depth > 0.018 || d < -0.014 * max(_Edge, 1))) clip(-1);
 
                 float3 col = 0; float cov = 0; float gloss = 0.5;
+                float2 bendG = 0;                                              // 1.2.91.16 burst look: normal bend (m per m along right / along)
                 float2 q = p / 0.03;
                 float fib = vnoise2(p * 300 + seed) * 0.6 + vnoise2(p * 900 + seed) * 0.4;
                 float clot = saturate((vnoise2(q * 2.5 + seed) * 0.7 + vnoise2(q * 7 + seed * 2) * 0.3 - 0.45) * 3);
@@ -136,36 +145,84 @@ Shader "Atsuko/BloodFlow/CutEdge"
                 float E = max(_Edge, 0.25);
                 // 1.0.56 (user: the edge read as a clean whitish ring): darker bruised skin, a ragged band (finer noise), more blood over it,
                 // the fat only in broken bits
-                float skinW = (0.011 + 0.008 * vnoise2(q * 3 + seed * 6) + 0.007 * (vnoise2(q * 9 + seed * 4) - 0.5)) * E;
-                if (d < skinW)
+                if (_RimOn > 0.5)
                 {
-                    float sm = saturate((vnoise2(q * 4 + seed * 3) - 0.3) * 2.2);
-                    float3 skin = _Skin.rgb * (0.75 + 0.35 * vnoise2(q * 11 + seed));
-                    skin = lerp(skin, _Fresh.rgb * 1.5, max(sm * 0.7, clot * 0.5));
-                    float a = saturate((skinW - d) / (0.003 * E) + (fib - 0.5) * 1.2);
-                    col = lerp(col, skin, a); cov = max(cov, a);
-                    gloss = lerp(gloss, lerp(0.3, 0.75, sm), a);
+                    // 1.2.91.16 (user picture): a torn rim of flesh flaps round the hole - star tears, flaps folded in, frayed strands, blood
+                    // in the tears. Its shape and shading come from Textures/RimTorn.png (unwrapped round its hole: x = turn, y = radius),
+                    // its colour from the flesh picture of the flesh look. Each opening turns it, mirrors it and wobbles it its own way.
+                    float W = min(0.045 * E / 1.3, max(i.d3.z, 0.01) * 3.2);   // rim width (m) past the cut
+                    float2 o = p - i.d3.xy;
+                    float ang = atan2(o.y, o.x) / 6.2831853;
+                    float h1 = hash1(seed * 3.7 + 1.3), h2 = hash1(seed * 5.1 + 2.9), h3 = hash1(seed * 7.9 + 0.7);
+                    ang = (h2 > 0.5 ? -ang : ang) + h1;
+                    float k = 1 + floor(h3 * 3);                                // 1-3 wobbles round the turn (keeps it seamless)
+                    ang += 0.05 * sin(6.2831853 * (ang * k + h3));
+                    float rr = d / W * (1 + 0.18 * (vnoise(ang * 9 + seed) - 0.5));
+                    // burst look: the flaps pushed out from the hole (the picture read nearer the hole, so it lies further out)
+                    float lift = _RimBurst * (1 - saturate(rr));
+                    rr -= lift * 0.14;
+                    float2 ruv = float2(ang, 0.1235 + rr * 0.877);
+                    float2 gx = ddx(ruv), gy = ddy(ruv);
+                    gx.x -= round(gx.x); gy.x -= round(gy.x);                   // the turn's seam: no jump in the slopes there
+                    float4 rim = (ruv.y > 0 && ruv.y < 1) ? tex2Dgrad(_RimTex, ruv, gx, gy) : 0;
+                    float3 fl = tex2D(_RimFlesh, p / 0.11 + seed * 0.37).rgb * _MuscleBoost.rgb;
+                    float3 rcol = fl * 0.6 * rim.r * 1.6;
+                    float3 bl = lerp(_Dark.rgb, _Fresh.rgb * 1.4, rim.b);
+                    rcol = lerp(rcol, bl, rim.g);
+                    // at the cut itself (and the walls just in) wet dark flesh, as before
+                    float raw = saturate(-d / (0.004 * E));
+                    rcol = lerp(rcol, lerp(fl * 0.45, _Dark.rgb * 1.2, 0.4 + clot * 0.3), raw);
+                    float a = max(rim.a, raw);
+                    if (_RimBurst > 0.001)
+                    {
+                        // the flaps stand up at the cut and peel outward: the surface leans out (normal tipped away from the hole),
+                        // ridges and folds from the picture's shading, a shadow on the cloth under the flap tips, lit lips at the cut
+                        float2 dir = o / max(length(o), 1e-4), tng = float2(-dir.y, dir.x);
+                        float sA = tex2Dgrad(_RimTex, ruv + float2(0.0015, 0), gx, gy).r - tex2Dgrad(_RimTex, ruv - float2(0.0015, 0), gx, gy).r;
+                        float sR = tex2Dgrad(_RimTex, ruv + float2(0, 0.006), gx, gy).r - tex2Dgrad(_RimTex, ruv - float2(0, 0.006), gx, gy).r;
+                        bendG = (dir * (1.1 * lift) + (tng * sA * 2.5 - dir * sR * 1.2) * _RimBurst) * rim.a;
+                        float under = tex2Dgrad(_RimTex, ruv - float2(0, 0.07 * _RimBurst), gx, gy).a;
+                        float shadow = saturate(under - rim.a) * _RimBurst;
+                        col *= 1 - 0.55 * shadow; cov = max(cov, shadow * 0.6);
+                        rcol *= lerp(1, 0.7 + 0.6 * rim.r, lift * rim.a);         // lit tops, dark folds
+                    }
+                    col = lerp(col, rcol, a); cov = max(cov, a);
+                    gloss = lerp(gloss, lerp(0.55, 0.92, max(rim.g, raw)), a);
+                }
+                else
+                {
+                    float skinW = (0.011 + 0.008 * vnoise2(q * 3 + seed * 6) + 0.007 * (vnoise2(q * 9 + seed * 4) - 0.5)) * E;
+                    if (d < skinW)
+                    {
+                        float sm = saturate((vnoise2(q * 4 + seed * 3) - 0.3) * 2.2);
+                        float3 skin = _Skin.rgb * (0.75 + 0.35 * vnoise2(q * 11 + seed));
+                        skin = lerp(skin, _Fresh.rgb * 1.5, max(sm * 0.7, clot * 0.5));
+                        float a = saturate((skinW - d) / (0.003 * E) + (fib - 0.5) * 1.2);
+                        col = lerp(col, skin, a); cov = max(cov, a);
+                        gloss = lerp(gloss, lerp(0.3, 0.75, sm), a);
 
-                    float fatAt = (0.0045 + 0.002 * vnoise2(q * 5 + seed * 8)) * E;
-                    float fat = saturate((0.0018 * E - abs(d - fatAt)) / (0.0008 * E)) * saturate((vnoise2(q * 6 + seed * 9) - 0.45) * 4);
-                    col = lerp(col, _Fat.rgb * (0.85 + 0.3 * fib), fat * 0.55);
-                    gloss = lerp(gloss, 0.7, fat);
+                        float fatAt = (0.0045 + 0.002 * vnoise2(q * 5 + seed * 8)) * E;
+                        float fat = saturate((0.0018 * E - abs(d - fatAt)) / (0.0008 * E)) * saturate((vnoise2(q * 6 + seed * 9) - 0.45) * 4);
+                        col = lerp(col, _Fat.rgb * (0.85 + 0.3 * fib), fat * 0.55);
+                        gloss = lerp(gloss, 0.7, fat);
 
-                    float raw = saturate((0.0035 * E - d) / (0.0015 * E));
-                    float3 flesh = lerp(_Raw.rgb * (0.75 + 0.5 * fib), _Dark.rgb * 1.2, saturate(-d / (0.012 * E)) * 0.6 + clot * 0.25);
-                    col = lerp(col, flesh, raw);
-                    gloss = lerp(gloss, 0.9, raw);
-                    cov = max(cov, raw);
+                        float raw = saturate((0.0035 * E - d) / (0.0015 * E));
+                        float3 flesh = lerp(_Raw.rgb * (0.75 + 0.5 * fib), _Dark.rgb * 1.2, saturate(-d / (0.012 * E)) * 0.6 + clot * 0.25);
+                        col = lerp(col, flesh, raw);
+                        gloss = lerp(gloss, 0.9, raw);
+                        cov = max(cov, raw);
+                    }
                 }
                 if (cov < 0.003) clip(-1);
                 col = lerp(col, _Dry.rgb * 1.25, dry * 0.6 * saturate(d / 0.004 + 1)); col = BFLighten(col);
                 gloss = lerp(gloss, 0.45, dry);
-                col *= _Brightness;
+                col *= _Brightness * _FleshTint.rgb;
 
                 fo o;
                 o.g0 = half4(saturate(col), cov);
                 o.g1 = half4((0.045).xxx, cov * sqrt(gloss));
-                o.g2 = half4(sf.n * 0.5 + 0.5, cov);
+                float3 bn = normalize(sf.n + i.r.xyz * bendG.x + i.f.xyz * bendG.y);
+                o.g2 = half4(bn * 0.5 + 0.5, cov);
                 float code = i.data.x;
                 float3 lightAmb;
                 if (code >= 1)

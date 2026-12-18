@@ -24,7 +24,7 @@ namespace Atsuko.BloodFlow
                 "Light mode", "Flow speed", "Blood dries and darkens", "Drying time (x)", "Old blood turns lighter");
             byOldAndKey["Blood 1. General\nWeakest round counts as"] = "1. General";
             Put("2. Wounds and bleeding", "Wounds on bodies", "Wet wounds (own shader)", "Keep painted wounds round openings", "Paint left out of a shader hole (share)", "Layered flesh wounds", "Layered flesh wounds: how fast they open",
-                "Wound size", "Blood runs down bodies", "Exit on every hit", "Exit chance (x)", "Exit wounds always cut a hole", "Wounds follow the round energy", "Head wounds in layers", "Head wounds: brain under the scalp (no skull layer)", "Wound squirts",
+                "Wound size", "Dark flesh look", "Dark flesh: darkness", "Blood runs down bodies", "Exit on every hit", "Exit chance (x)", "Exit wounds always cut a hole", "Wounds follow the round energy", "Head wounds in layers", "Head wounds: brain under the scalp (no skull layer)", "Wound squirts",
                 "Bleeding time", "Flesh wound ambient light", "Wound bursts", "Wound burst size");
             Put("3. Arterial sprays and gushes", "Arterial sprays", "Arterial chance", "Arterial power", "Gushes", "Gush length (s)",
                 "Smooth liquid streams", "Slow pour after a gush", "Slow pour length (s)");
@@ -59,7 +59,7 @@ namespace Atsuko.BloodFlow
                 "Chest / belly opens after (hits in one place)", "Wound grows after (hits in one place)", "Wound grows per hit (m)",
                 "Chest / belly wounds go all the way through", "Torn flesh rim round holes (cut mode)", "Body insides are flesh (cut mode)",
                 "Pieces out every (hits into a wound)", "Pieces out at most (share of the body)", "Ribs and guts stay whole (cut mode)", "Full ribcage / guts destruction (cut mode)", "Guts wobble", "Guts wobble: how long (s)", "Guts wobble: speed",
-                "Painted torn edge round openings (cut mode)", "Torn edge width", "Opening blood run length", "Meat round the ribcage (cut mode)", "Solid insides (experimental)", "Solid insides: debug colours",
+                "Painted torn edge round openings (cut mode)", "Torn edge width", "Torn flesh rim (picture)", "Torn flesh rim: burst outward look", "Opening blood run length", "Meat round the ribcage (cut mode)", "Solid insides (experimental)", "Solid insides: debug colours",
                 "Fuller insides (cut mode)", "First opening size (m)", "Paint then cut: opens at depth", "Paint then cut: limbs open at depth", "Paint then cut: limb paint counted within (m)", "Paint then cut: paint stops at",
                 "Paint then cut: big rounds cut at once from", "Big rounds cut living targets at once", "Chest openings per body",
                 "Wounds reach toward hits", "Wound reach: off-centre share", "Wound reach: lobes per wound", "Plain holes: extensions per hole",

@@ -21,7 +21,8 @@ namespace Atsuko.Gore
         internal static HarmonyLib.Harmony H;
         internal static ConfigEntry<bool> CutEdgePaint, HeadExplodeSkull;
         internal static ConfigEntry<float> HeadExplodePieces, InsideFar, WobbleAmt, WobbleTime, WobbleSpeed;
-        internal static ConfigEntry<float> CutRunLength, CutEdgeWidth;
+        internal static ConfigEntry<float> CutRunLength, CutEdgeWidth, RimBurst;
+        internal static ConfigEntry<bool> RimPicture;
         internal static ConfigEntry<float> SyncRate, SyncDelay, SyncBlend;   // 1.2.58; SyncBlend 1.2.91.10
         internal static ConfigEntry<float> LimbSpotHits, LimbSpotSize, BigCutPunch, BigCutChance, BlastLimbChance;
         internal static ConfigEntry<int> BlastLimbMax;
@@ -178,7 +179,11 @@ namespace Atsuko.Gore
             CutEdgePaint = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Painted torn edge round openings (cut mode)"), "Painted torn edge round openings (cut mode)", true, "1.0.27: each chest / belly opening gets a painted edge (raw flesh, a fat line, torn skin), blood soaked into the clothes round it and runs of blood down from it. Openings close together share one edge. Applies to openings made after it is turned on.");
             CutEdgeWidth = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Torn edge width"), "Torn edge width", 1.3f, new ConfigDescription("1.0.29 (1.0.56: default 1.3, was 2): how wide the painted torn edge round an opening is (torn skin, fat line, raw flesh). 1 = the 1.0.27 width (thin, read as a blood stain from a distance). Live.", new AcceptableValueRange<float>(0.5f, 4f)));
             CutRunLength = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Opening blood run length"), "Opening blood run length", 1f, new ConfigDescription("1.0.27: how far the blood runs down from an opening (1 = up to about 0.3 m; explosion openings 1.3 times that).", new AcceptableValueRange<float>(0f, 2f)));
+            RimPicture = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Torn flesh rim (picture)"), "Torn flesh rim (picture)", true, "1.2.91.16 (user picture): the torn edge round an opening is a ring of torn flesh flaps - star-shaped tears, flaps folded into the hole, frayed strands, blood in the tears - in the flesh colour of the flesh look. Each opening turns and wobbles it its own way. Off: the older painted edge (torn skin, fat line, raw flesh). Live.");
+            RimBurst = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Torn flesh rim: burst outward look"), "Torn flesh rim: burst outward look", 0f, new ConfigDescription("1.2.91.16 (user): the flaps of the torn rim look ripped outward: pushed out from the hole, standing up at the cut and peeling back (they catch the light, folds go dark), with a shadow on the clothes under their tips. Drawn by the shader only (the body is not changed). 0 = off, 1 = full. Live.", new AcceptableValueRange<float>(0f, 1f)));
             CutEdgeWidth.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.EdgeWidth(); } catch { } };
+            RimPicture.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.FleshLook(); } catch { } };
+            RimBurst.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.FleshLook(); } catch { } };
             BlastGibs = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion openings throw pieces"), "Explosion openings throw pieces", true, "1.0.18: rib pieces, gut pieces, bone shards and meat fly out of a blast opening (cut mode).");
             BlastGibCount = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion pieces amount"), "Explosion pieces amount", 1f, new ConfigDescription("1.0.23: how many pieces a blast opening throws (1 = about 16 to 30 per opening, two openings per blast kill; they count against Pieces at most).", new AcceptableValueRange<float>(0f, 3f)));
             GoreFrameMs = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion gore: work per frame (ms)"), "Explosion gore: work per frame (ms)", 4f, new ConfigDescription("1.0.51 (small stutters on explosions): the heavy steps of a blast kill (openings, limbs off, cut in half, head + chest top) are spread over the next frames: after a step, the next one waits for a new frame once this much time is used. Each step itself still takes about 10-25 ms. Higher = all at once (bigger hitch), lower = more spread.", new AcceptableValueRange<float>(0f, 100f)));

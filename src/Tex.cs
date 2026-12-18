@@ -58,6 +58,8 @@ namespace Atsuko.BloodFlow
             bodyMade = true;
             Color c = new Color(0.28f, 0.015f, 0.01f);
             BodyUsable = Sample(gameTex, "body blood", ref c);
+            var ft = World.FleshTint();                      // 1.2.91.16: the dark flesh look darkens the painted wounds too
+            c = new Color(c.r * ft.x, c.g * ft.y, c.b * ft.z, c.a);
             Entry = Make(128, 128, c, 400, (u, v, s) =>
             {
                 float d = Vector2.Distance(new Vector2(u, v), new Vector2(0.5f, 0.5f));
