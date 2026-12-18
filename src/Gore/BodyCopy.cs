@@ -78,6 +78,9 @@ namespace Atsuko.Gore
 
         // 1.2.85 performance check: every swapped renderer on its game materials for a moment (paused meanwhile), then exactly back
         internal static bool Paused;
+        // 1.2.91.13: the body blood paint stays (it lives in our materials' _DecalsTex): the game material gets a short-lived instance
+        // with the same blood layer, so this step measures only the hole shader, not the paint as well
+        static readonly List<Material> checkTemps = new List<Material>();
         internal static List<(Renderer, Material[])> ToGameShader()
         {
             var saved = new List<(Renderer, Material[])>();
@@ -85,8 +88,22 @@ namespace Atsuko.Gore
             {
                 var r = kv.Key;
                 if (r == null || kv.Value == null) continue;
-                saved.Add((r, r.sharedMaterials));
-                r.sharedMaterials = kv.Value;
+                var cur = r.sharedMaterials;
+                saved.Add((r, cur));
+                var back = (Material[])kv.Value.Clone();
+                for (int i = 0; i < back.Length && i < cur.Length; i++)
+                {
+                    var c = cur[i];
+                    if (c == null || back[i] == null || !c.HasProperty(_DecalsTex) || !back[i].HasProperty(_DecalsTex)) continue;
+                    var layer = c.GetTexture(_DecalsTex);
+                    if (layer == null || layer == back[i].GetTexture(_DecalsTex)) continue;
+                    var t = new Material(back[i]) { name = back[i].name + " (check)" };
+                    t.SetTexture(_DecalsTex, layer);
+                    t.SetFloat(_DecalPower, c.GetFloat(_DecalPower));
+                    checkTemps.Add(t);
+                    back[i] = t;
+                }
+                r.sharedMaterials = back;
             }
             Paused = true;
             return saved;
@@ -94,6 +111,8 @@ namespace Atsuko.Gore
         internal static void BackFromGameShader(List<(Renderer, Material[])> saved)
         {
             foreach (var (r, m) in saved) if (r != null) r.sharedMaterials = m;
+            foreach (var t in checkTemps) if (t != null) UnityEngine.Object.Destroy(t);
+            checkTemps.Clear();
             Paused = false;
         }
 

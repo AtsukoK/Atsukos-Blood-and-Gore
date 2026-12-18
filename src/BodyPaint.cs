@@ -132,9 +132,39 @@ namespace Atsuko.BloodFlow
             foreach (var r in deadTmp) { if (inst[r] != null) UnityEngine.Object.Destroy(inst[r]); inst.Remove(r); }
         }
 
+        // 1.2.91.13 performance check step "no blood paint on bodies": no new painting (the queue waits) and every painted layer shown
+        // at power 0, put back exactly after
+        internal static bool Paused;
+        static readonly List<(Material m, float power)> hiddenPower = new List<(Material, float)>();
+        internal static int HideLayers()
+        {
+            ShowLayers();
+            Paused = true;
+            if (layers == null) return 0;
+            var seen = new HashSet<Material>();
+            foreach (var kv in layers)
+            {
+                var r = kv.Key;
+                if (r == null || kv.Value == null) continue;
+                foreach (var m in r.sharedMaterials)
+                {
+                    if (m == null || !m.HasProperty(_DecalsTex) || m.GetTexture(_DecalsTex) != kv.Value || !seen.Add(m)) continue;
+                    hiddenPower.Add((m, m.GetFloat(_DecalPower)));
+                    m.SetFloat(_DecalPower, 0f);
+                }
+            }
+            return hiddenPower.Count;
+        }
+        internal static void ShowLayers()
+        {
+            foreach (var (m, pw) in hiddenPower) if (m != null) m.SetFloat(_DecalPower, pw);
+            hiddenPower.Clear();
+            Paused = false;
+        }
+
         internal static void Pump()
         {
-            if (!Ready) return;
+            if (!Ready || Paused) return;
             try { Sweep(); } catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] body layer sweep: " + e.Message); nextSweep = Time.time + 60f; }
             int n = Plugin.StampsPerFrame.Value;
             double budget = Plugin.PaintFrameMs.Value;

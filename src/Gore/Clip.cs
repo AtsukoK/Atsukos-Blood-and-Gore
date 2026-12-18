@@ -66,6 +66,11 @@ namespace Atsuko.Gore
             fillOne.Clear(); fillOne.Add(rr);
             Apply(fillOne, fillAll);
         }
+        // 1.2.91.13 performance check step "no solid insides": the solid meat renderers drawn now
+        internal static void FillRenderers(List<Renderer> into)
+        {
+            foreach (var kv in fills) if (kv.Key != null && kv.Key.enabled) into.Add(kv.Key);
+        }
         internal static void RefreshFills(Transform root)
         {
             if (root == null || fills.Count == 0) return;
