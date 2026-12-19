@@ -13,6 +13,7 @@ Shader "Atsuko/Gore/Bone"
         _RoughMap ("Roughness", 2D) = "gray" {}
         _Part ("0 outer, 1 inner wall, 2 bone break, 3 soft tissue break (brain)", Float) = 0
         _Blood ("Blood coat 0..1", Float) = 0.5
+        _Film ("Blood as a thin see-through film 0..1 (1.2.91.20, ribs)", Float) = 0
         _Seed ("Seed", Float) = 1
         _Scale ("Pattern size (m)", Float) = 0.03
         _Tint ("Bone tint", Color) = (0.72, 0.64, 0.54, 1)
@@ -46,7 +47,7 @@ Shader "Atsuko/Gore/Bone"
         }
 
         sampler2D _MainTex, _BumpMap, _RoughMap;
-        float _Part, _Blood, _Seed, _Scale, _Bump;
+        float _Part, _Film, _Blood, _Seed, _Scale, _Bump;
         fixed4 _Tint, _BloodCol, _BloodDark, _Sponge;
 
         float h3(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7)) + _Seed * 17.13) * 43758.5453); }
@@ -128,6 +129,15 @@ Shader "Atsuko/Gore/Bone"
                 smooth = lerp(0.35, 0.8, pit);
                 hgt = -pit * 0.3 + fbm(q * 6) * 0.3;
                 bl *= 0.7;
+            }
+            // 1.2.91.20 (user: the ribs too red to see): a thin film: the bone's own colour and shading through light red, darker only in
+            // small clots where the blood is thick
+            if (_Film > 0.001)
+            {
+                float clot = saturate((thick - 0.4) * 2.2) * saturate((n3(q * 3.1) - 0.38) * 4);
+                float3 film = col * lerp(float3(0.96, 0.46, 0.42), float3(0.84, 0.13, 0.11), saturate(thick * 0.8 + n3(q * 5) * 0.4 - 0.1));
+                film = lerp(film, _BloodCol.rgb * 1.8, clot * 0.75);
+                blood = lerp(blood, film, _Film);
             }
             col = lerp(col, blood, bl);
             smooth = lerp(smooth, 0.88, bl);

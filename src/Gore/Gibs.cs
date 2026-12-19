@@ -98,6 +98,7 @@ namespace Atsuko.Gore
             torsoM = Mats(b, M + "Torso/torso", new Color(0.72f, 0.64f, 0.55f), 0.55f, 0f);
             RibBlood();   // 1.0.24
             Plugin.RibBloodAmt.SettingChanged += (_, __) => RibBlood();
+            Plugin.RibFilm.SettingChanged += (_, __) => RibBlood();   // 1.2.91.20
             gutsM = Mats(b, M + "Guts/guts", new Color(0.85f, 0.7f, 0.68f), 0.4f, 0f, 1f, 3f);
             Plugin.Log.LogInfo($"[Gore] models: skull {Skull != null}, brain {Brain != null}, brain chunks {BrainPieces != null}, meat {Meat != null}, bone {BoneModel != null}, ribcage {Torso != null}, organs {Guts != null}");
         }
@@ -129,8 +130,9 @@ namespace Atsuko.Gore
         {
             if (torsoM == null) return;
             float a = Mathf.Clamp01(Plugin.RibBloodAmt.Value);
-            var tint = Color.Lerp(new Color(0.72f, 0.64f, 0.55f), new Color(0.5f, 0.17f, 0.14f), a * 0.75f);
-            foreach (var m in torsoM) { if (m == null) continue; m.SetFloat("_Blood", Mathf.Lerp(0.55f, 1.05f, a)); m.SetColor("_Tint", tint); }
+            float film = Mathf.Clamp01(Plugin.RibFilm.Value);   // 1.2.91.20: see-through blood, and the bone under it keeps its colour
+            var tint = Color.Lerp(new Color(0.72f, 0.64f, 0.55f), new Color(0.5f, 0.17f, 0.14f), a * 0.75f * (1f - 0.9f * film));
+            foreach (var m in torsoM) { if (m == null) continue; m.SetFloat("_Blood", Mathf.Lerp(0.55f, 1.05f, a)); m.SetColor("_Tint", tint); m.SetFloat("_Film", film); }
         }
 
         internal enum Kind { Skull, Brain, Meat, Bone, Torso, Guts }
