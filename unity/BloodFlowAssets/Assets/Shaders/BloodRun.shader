@@ -162,7 +162,7 @@ Shader "Atsuko/BloodFlow/Run"
                 float thick = saturate(-dist / (W * 0.45));
                 // 1.2.83: the bump is (1 - thick) x ..., nothing in the thick middle: its 4 extra run shapes only where it shows
                 float dx = 0, dz = 0;
-                [branch] if (thick < 0.999)
+                [branch] if (thick < 0.999 && cov > 0.002)   // 1.2.91.27: not for the empty part of the box (most of it)
                 {
                     dx = runDist(x + e, s, W, L, tip, seed, bead) - runDist(x - e, s, W, L, tip, seed, bead);
                     dz = runDist(x, s + e, W, L, tip, seed, bead) - runDist(x, s - e, W, L, tip, seed, bead);

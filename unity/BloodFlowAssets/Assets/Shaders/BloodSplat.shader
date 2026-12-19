@@ -79,7 +79,7 @@ Shader "Atsuko/BloodFlow/Splat"
                 clip(cov - 0.002);
                 // 1.2.83: the bump is (1 - thick) x ..., nothing in the thick middle: its 4 extra picture reads only where it shows
                 float2 grad = 0;
-                [branch] if (thick < 0.999)
+                [branch] if (thick < 0.999 && cov > 0.002)   // 1.2.91.27: not where there is no blood
                 {
                     float e = 1.5 / (256.0 * SPLAT_GRID);
                     float dx = cellDist(uv + float2(e, 0), cell) - cellDist(uv - float2(e, 0), cell);

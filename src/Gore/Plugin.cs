@@ -412,7 +412,7 @@ namespace Atsuko.Gore
 
         static readonly (string what, Action run)[] parts =
         {
-            ("laser", Laser.Tick), ("background cuts", ThreadCuts.Tick) /* 1.0.92 */, ("shots", Shots.Tick), ("hidden gear", HiddenGear.Tick), ("ragdolls", Ragdolls.Tick), ("ragdoll sync", BodySync.Tick), ("gore ops", GoreOps.Tick) /* 1.2.47 */, ("guts wobble", Wobble.Tick) /* 1.2.48 */,
+            ("laser", Laser.Tick), ("stumps", Stump.Tick) /* 1.2.91.27 */, ("background cuts", ThreadCuts.Tick) /* 1.0.92 */, ("shots", Shots.Tick), ("hidden gear", HiddenGear.Tick), ("ragdolls", Ragdolls.Tick), ("ragdoll sync", BodySync.Tick), ("gore ops", GoreOps.Tick) /* 1.2.47 */, ("guts wobble", Wobble.Tick) /* 1.2.48 */,
             ("explosion gore", VcLink.Tick), ("head bursts", Head.TickBlow), ("dynamic heads", HeadMorph.Tick) /* 1.2.49 */, ("limb fling", Atsuko.Gore.LimbFling.Tick) /* 1.0.67 */,
             ("rig", Rig.Learn), ("body copy", BodyCopy.Tick) /* 1.1.11 */, ("cleanup", Cutter.Tick), ("shaped meat", MeatMesh.Tick) /* 1.2.91.19 */, ("prepare bodies", Cutter.TickPrepare) /* 1.0.91 */, ("limb pieces", LimbBody.TickPlayers) /* 1.0.58 */,
         };

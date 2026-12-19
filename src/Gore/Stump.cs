@@ -65,35 +65,76 @@ namespace Atsuko.Gore
         internal static void Warm()
         {
             var g = new GameObject("Gore stump warm-up"); g.SetActive(false);
+            Wait = true;
             try { Build("warm", g.transform, new List<Vector3>(), Vector3.zero, Vector3.up, 0.06f, 5f, out _); }
-            finally { UnityEngine.Object.Destroy(g); }
+            finally { Wait = false; UnityEngine.Object.Destroy(g); }
         }
 
         // 1.2.91.21: the torn look (StumpTorn.cs)
+        // 1.2.91.27 (user's log: every limb cut cost 6-7 ms more since then): its shape is worked out on a background thread (2-3 ms for
+        // each of the two ends), the mesh is put in when it is done, normally the next frame. The object is there at once.
+        sealed class TornJob
+        {
+            public StumpTorn T; public GameObject Go; public Matrix4x4 ToL; public Vector3 Bc, Z; public float Rm, Rb, Hb, BoneLen, Seed;
+            public volatile bool Done; public System.Exception Err;
+        }
+        static readonly List<TornJob> jobs = new List<TornJob>();
+        internal static bool Wait;   // true: made at once (the warm-up, the test project)
+
         static GameObject BuildTorn(string name, Transform parent, Vector3 O, Vector3 Bc, Vector3 z, Vector3 e1, Vector3 e2, float[] Rs, float[] Lo, float[] Hi, float rm, float rb, float boneLen, float seed)
         {
-            var t = new StumpTorn();
-            t.Make(O, Bc, z, e1, e2, Rs, Lo, Hi, rm, rb, seed, out float hb);
-            var toL = parent.worldToLocalMatrix;
-            for (int i = 0; i < t.V.Count; i++) t.V[i] = toL.MultiplyPoint3x4(t.V[i]);
-            var m = new Mesh { name = name };
-            m.SetVertices(t.V); m.SetUVs(0, t.UV); m.SetTriangles(t.Tri, 0);
-            m.RecalculateNormals();
-            var nm = m.normals;
-            foreach (var (a, b) in t.Weld) { var n = (nm[a] + nm[b]).normalized; nm[a] = n; nm[b] = n; }
-            m.normals = nm; m.RecalculateBounds();
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
-            go.AddComponent<MeshFilter>().sharedMesh = m;
+            go.AddComponent<MeshFilter>();
             var mat = Cutter.FleshMat(1, rm);
             mat.SetFloat("_Torn", 1f); mat.SetFloat("_BoneR", 0.1f);
             var pic = Atsuko.BloodFlow.World.StumpMuscle(out var gain, out var tint);
             if (pic != null) { mat.SetTexture("_MusTex", pic); mat.SetVector("_MusGain", gain); mat.SetVector("_LookTint", tint); mat.SetFloat("_MusOn", 1f); }
             go.AddComponent<MeshRenderer>().sharedMaterial = mat;
-            OwnedMesh.OwnRenderer(go);
-            if (Gibs.BoneModel != null) { try { BoneIn(go.transform, Bc, z, rb, hb, boneLen + rb * 1.5f, seed); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] stump bone: " + e.Message); } }
-            Plugin.Detail($"[Gore] {name} (torn): radius {rm:0.000}, {t.V.Count} points, {t.Tri.Count / 3} triangles");
+            // the limb moves on while the shape is worked out: everything is kept in the parent's space as it was now
+            var j = new TornJob { T = new StumpTorn(), Go = go, ToL = parent.worldToLocalMatrix, Rm = rm, Rb = rb, BoneLen = boneLen, Seed = seed };
+            j.Bc = j.ToL.MultiplyPoint3x4(Bc); j.Z = j.ToL.MultiplyVector(z);
+            void Work()
+            {
+                try
+                {
+                    j.T.Make(O, Bc, z, e1, e2, Rs, Lo, Hi, rm, rb, seed, out j.Hb);
+                    var v = j.T.V; for (int i = 0; i < v.Count; i++) v[i] = j.ToL.MultiplyPoint3x4(v[i]);
+                }
+                catch (System.Exception e) { j.Err = e; }
+                j.Done = true;
+            }
+            if (Wait || !System.Threading.ThreadPool.QueueUserWorkItem(_ => Work())) { Work(); Finish(j); }
+            else jobs.Add(j);
             return go;
+        }
+
+        internal static void Tick()
+        {
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                if (!jobs[i].Done) continue;
+                var j = jobs[i]; jobs.RemoveAt(i);
+                try { Finish(j); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] torn stump: " + e); }
+                return;   // one a frame
+            }
+        }
+
+        static void Finish(TornJob j)
+        {
+            if (j.Go == null) return;   // the body was cleaned up meanwhile
+            if (j.Err != null) throw j.Err;
+            var t = j.T; var go = j.Go;
+            var m = new Mesh { name = go.name };
+            m.SetVertices(t.V); m.SetUVs(0, t.UV); m.SetTriangles(t.Tri, 0);
+            m.RecalculateNormals();
+            var nm = m.normals;
+            foreach (var (a, b) in t.Weld) { var n = (nm[a] + nm[b]).normalized; nm[a] = n; nm[b] = n; }
+            m.normals = nm; m.RecalculateBounds();
+            go.GetComponent<MeshFilter>().sharedMesh = m;
+            OwnedMesh.OwnRenderer(go);
+            if (Gibs.BoneModel != null) { try { BoneIn(go.transform, go.transform.TransformPoint(j.Bc), go.transform.TransformDirection(j.Z).normalized, j.Rb, j.Hb, j.BoneLen + j.Rb * 1.5f, j.Seed); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] stump bone: " + e.Message); } }
+            Plugin.Detail($"[Gore] {go.name} (torn): radius {j.Rm:0.000}, {t.V.Count} points, {t.Tri.Count / 3} triangles");
         }
 
         // edge: the torn skin edge (world); C: where the bone is cut (world); z: out of this end (towards where the rest went);

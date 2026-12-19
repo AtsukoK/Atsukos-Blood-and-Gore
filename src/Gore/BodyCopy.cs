@@ -159,7 +159,7 @@ namespace Atsuko.Gore
             {
                 nextKeepLog = Time.time + 30f;
                 int vis = 0, sw = 0, en = 0; foreach (var r in keepTmp) { if (r.isVisible) vis++; if (IsSwapped(r)) sw++; if (r.enabled && r.gameObject.activeInHierarchy) en++; }
-                Plugin.Log.LogInfo($"[Gore] shader holes check: {keepTmp.Count} renderers with holes, {sw} still on our shader, {en} enabled, {vis} visible; swapped back {ReSwapped} in all; own materials {OwnMade} (freed {OwnFreed}), insides freed with their objects {OwnedMesh.Freed}, property blocks found replaced {MpbLost}; writes skipped on still bodies {StillSkipped}");
+                Plugin.Log.LogInfo($"[Gore] shader holes check: {keepTmp.Count} renderers with holes, {sw} still on our shader, {en} enabled, {vis} visible; swapped back {ReSwapped} in all; own materials {OwnMade} (freed {OwnFreed}, kept {OwnKept}), insides freed with their objects {OwnedMesh.Freed}, property blocks found replaced {MpbLost}; writes skipped on still bodies {StillSkipped}");
             }
             foreach (var r in keepTmp)
             {
@@ -747,14 +747,39 @@ namespace Atsuko.Gore
         // material, so holes could only live in the property block)
         static bool OwnMaterials(Renderer r, State st)
         {
-            if (st.Own != null && st.Own.Length > 0 && r.sharedMaterials.Length == st.Own.Length && ReferenceEquals(r.sharedMaterials[0], st.Own[0])) return false;
-            var mats = r.sharedMaterials;
+            // 1.2.91.27: read into one reused list (r.sharedMaterials makes a new array every time: garbage, every frame, every body)
+            r.GetSharedMaterials(matTmp);
+            bool same = st.Own != null && st.Own.Length > 0 && matTmp.Count == st.Own.Length;
+            if (same && ReferenceEquals(matTmp[0], st.Own[0])) return false;
+            // 1.2.91.27 (user's log: 1,240 sets made in 30 s, one every frame): something reads r.material on a holed body; Unity then
+            // gives the renderer an instance of our material, we saw a strange one and made new ones, and so on every frame. Such an
+            // instance is a copy of ours that only this renderer has: kept, as its own from now on (r.material then returns it as it is)
+            if (same)
+            {
+                bool all = true;
+                for (int i = 0; i < matTmp.Count && all; i++)
+                {
+                    var m = matTmp[i];
+                    if (ReferenceEquals(m, st.Own[i])) continue;
+                    all = m != null && m.shader == Plugin.BodyShader && !ours.Contains(m) && m.name.EndsWith("(gore own) (Instance)");
+                }
+                if (all)
+                {
+                    var kept = matTmp.ToArray();
+                    foreach (var m in kept) if (m != null && m.shader == Plugin.BodyShader) ours.Add(m);
+                    FreeOwn(st, kept);
+                    st.Own = kept;
+                    OwnKept++;
+                    return true;
+                }
+            }
+            var mats = matTmp.ToArray();
             var own = new Material[mats.Length];
             bool any = false;
             for (int i = 0; i < mats.Length; i++)
             {
                 var m = mats[i];
-                if (m != null && m.shader == Plugin.BodyShader) { own[i] = new Material(m) { name = m.name.Replace(" (gore copy)", "") + " (gore own)" }; ours.Add(own[i]); any = true; }
+                if (m != null && m.shader == Plugin.BodyShader) { own[i] = new Material(m) { name = m.name.Replace(" (gore copy)", "").Replace(" (gore own)", "").Replace(" (Instance)", "") + " (gore own)" }; ours.Add(own[i]); any = true; }
                 else own[i] = m;
             }
             if (!any) { st.Own = null; return true; }
@@ -768,7 +793,10 @@ namespace Atsuko.Gore
 
         // 1.2.84 (user's PC: 10,267 own materials made in one session, none ever freed): a renderer's old own materials are
         // destroyed when it gets a new set, and all of them when the renderer is gone
-        internal static int OwnFreed;
+        internal static int OwnFreed, OwnKept;
+        static readonly List<Material> matTmp = new List<Material>();
+        // 1.2.91.27: a material we look after (freed here, or never when a flying piece wears it): nobody else may destroy it
+        internal static bool Keeps(Material m) => m != null && ours.Contains(m);
         // 1.2.86 (user screenshot: a pink flying piece): cut pieces and flying gear copies are given the body's materials as they
         // are at that moment; a material handed out like that is never freed (the piece would draw pink)
         static readonly HashSet<Material> lent = new HashSet<Material>();

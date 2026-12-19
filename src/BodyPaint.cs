@@ -129,7 +129,7 @@ namespace Atsuko.BloodFlow
             }
             deadTmp.Clear();
             foreach (var kv in inst) if (kv.Key == null) deadTmp.Add(kv.Key);
-            foreach (var r in deadTmp) { if (inst[r] != null) UnityEngine.Object.Destroy(inst[r]); inst.Remove(r); }
+            foreach (var r in deadTmp) { if (inst[r] != null && !Atsuko.Gore.BodyCopy.Keeps(inst[r])) UnityEngine.Object.Destroy(inst[r]); inst.Remove(r); }
         }
 
         // 1.2.91.13 performance check step "no blood paint on bodies": no new painting (the queue waits) and every painted layer shown
