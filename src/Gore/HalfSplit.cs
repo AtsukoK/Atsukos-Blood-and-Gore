@@ -82,6 +82,18 @@ namespace Atsuko.Gore
             return freed;
         }
 
+        // 1.2.91.25: the upper half's first bone when t is part of a halved body (either half), else null
+        internal static Transform HalfOf(Transform t)
+        {
+            foreach (var kv in bodies)
+            {
+                var b = kv.Value;
+                if (b == null || !b.Halved || b.HalfRoot == null || kv.Key == null) continue;
+                if (t.IsChildOf(b.HalfRoot) || t.IsChildOf(((Component)kv.Key).transform)) return b.HalfRoot;
+            }
+            return null;
+        }
+
         internal static int Refreed;   // 1.2.87: waist joints that came back with a rebuilt ragdoll and were freed again
 
         // 1.2.87 (tester: torsos of halved bodies teleported back to the legs, or stretched while still joined): after the game or

@@ -101,6 +101,9 @@ namespace Atsuko.Gore
                 var rs = rt != null ? AccessTools.DeclaredMethod(rt, "Start") : null;
                 if (rs != null) h.Patch(rs, postfix: new HarmonyMethod(typeof(Ragdolls), nameof(RagdollStartPost)));
                 else Plugin.Log.LogWarning("[Gore] ragdoll Start not found: a rebuilt ragdoll of a halved body may pull the halves together");
+                var gp = rt != null ? AccessTools.DeclaredMethod(rt, "GetPartsTogether") : null;
+                if (gp != null) h.Patch(gp, prefix: new HarmonyMethod(typeof(Ragdolls), nameof(TogetherPre)));
+                else Plugin.Log.LogWarning("[Gore] GetPartsTogether not found: the halves of a cut body may jump together when it comes to rest");
                 var sl = AccessTools.Method(typeof(EFT.AssetsManager.PlayerRigidbodySleepHierarchy), "TryPutToSleep");
                 if (sl != null) h.Patch(sl, prefix: new HarmonyMethod(typeof(Ragdolls), nameof(SleepPre)));
                 else Plugin.Log.LogWarning("[Gore] TryPutToSleep not found: parts of a falling body may stiffen early");
@@ -112,6 +115,33 @@ namespace Atsuko.Gore
             }
             catch (Exception e) { Plugin.Log.LogError("[Gore] ragdoll patches: " + e.Message); }
         }
+
+        // 1.2.91.25 (user: halves still teleported back to each other, also in the test range): when a body comes to rest (and out of
+        // sight, or frozen again by Tick) the game puts every part back on the part it was FIRST joined to, from its own list, not from
+        // the joint we freed. For a halved body the same is done here without the joint across the waist.
+        static bool TogetherPre(CorpseRagdoll __instance)
+        {
+            try
+            {
+                var js = __instance._jointSpawners;
+                if (js == null) return true;
+                Transform half = null;
+                foreach (var j in js) if (j != null && (half = Cutter.HalfOf(j.transform)) != null) break;
+                if (half == null) return true;
+                int left = 0;
+                foreach (var j in js)
+                {
+                    if (j == null || j.connectedBody == null) continue;
+                    var to = j.connectedBody.transform;
+                    if (j.transform.IsChildOf(half) != to.IsChildOf(half)) { left++; continue; }
+                    j.transform.position = to.TransformPoint(j.connectedAnchor);
+                }
+                if (halvesKept++ < 20) Plugin.Detail($"[Gore] cut in half: body came to rest, the halves stay apart ({left} waist joint(s) skipped)");
+                return false;
+            }
+            catch (Exception e) { Fail("parts together", e); return true; }
+        }
+        static int halvesKept;
 
         static void RagdollStartPost(object __instance)
         {
