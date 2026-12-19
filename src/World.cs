@@ -73,6 +73,14 @@ namespace Atsuko.BloodFlow
             float k = Plugin.DarkFleshAmount.Value;
             return new Vector4(k, k * 0.78f, k * 0.72f, 1f);
         }
+        // 1.2.91.21: the flesh picture for torn stumps (follows Dark flesh look)
+        internal static Texture2D StumpMuscle(out Vector4 gain, out Vector4 tint)
+        {
+            bool dark = Plugin.DarkFlesh.Value && MuscleDarkTex != null;
+            gain = dark ? new Vector4(1f / 0.7f, 1f / (0.7f * 0.78f), 1f / (0.7f * 0.72f), 1f) : Vector4.one;
+            tint = FleshTint();
+            return dark ? MuscleDarkTex : MuscleTex;
+        }
         internal static void FleshLook()
         {
             bool dark = Plugin.DarkFlesh.Value;

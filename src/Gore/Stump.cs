@@ -61,6 +61,41 @@ namespace Atsuko.Gore
             g.transform.position = tipAt - rot * (boneTip * scale);
         }
 
+        // one stump made and thrown away at raid start: the first real cut has no extra hitch
+        internal static void Warm()
+        {
+            var g = new GameObject("Gore stump warm-up"); g.SetActive(false);
+            try { Build("warm", g.transform, new List<Vector3>(), Vector3.zero, Vector3.up, 0.06f, 5f, out _); }
+            finally { UnityEngine.Object.Destroy(g); }
+        }
+
+        // 1.2.91.21: the torn look (StumpTorn.cs)
+        static GameObject BuildTorn(string name, Transform parent, Vector3 O, Vector3 Bc, Vector3 z, Vector3 e1, Vector3 e2, float[] Rs, float[] Lo, float[] Hi, float rm, float rb, float boneLen, float seed)
+        {
+            var t = new StumpTorn();
+            t.Make(O, Bc, z, e1, e2, Rs, Lo, Hi, rm, rb, seed, out float hb);
+            var toL = parent.worldToLocalMatrix;
+            for (int i = 0; i < t.V.Count; i++) t.V[i] = toL.MultiplyPoint3x4(t.V[i]);
+            var m = new Mesh { name = name };
+            m.SetVertices(t.V); m.SetUVs(0, t.UV); m.SetTriangles(t.Tri, 0);
+            m.RecalculateNormals();
+            var nm = m.normals;
+            foreach (var (a, b) in t.Weld) { var n = (nm[a] + nm[b]).normalized; nm[a] = n; nm[b] = n; }
+            m.normals = nm; m.RecalculateBounds();
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = m;
+            var mat = Cutter.FleshMat(1, rm);
+            mat.SetFloat("_Torn", 1f); mat.SetFloat("_BoneR", 0.1f);
+            var pic = Atsuko.BloodFlow.World.StumpMuscle(out var gain, out var tint);
+            if (pic != null) { mat.SetTexture("_MusTex", pic); mat.SetVector("_MusGain", gain); mat.SetVector("_LookTint", tint); mat.SetFloat("_MusOn", 1f); }
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            OwnedMesh.OwnRenderer(go);
+            if (Gibs.BoneModel != null) { try { BoneIn(go.transform, Bc, z, rb, hb, boneLen + rb * 1.5f, seed); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] stump bone: " + e.Message); } }
+            Plugin.Detail($"[Gore] {name} (torn): radius {rm:0.000}, {t.V.Count} points, {t.Tri.Count / 3} triangles");
+            return go;
+        }
+
         // edge: the torn skin edge (world); C: where the bone is cut (world); z: out of this end (towards where the rest went);
         // r0: the limb's radius there (guess); parent: what it hangs on (the stump's bone, or the falling piece)
         internal static GameObject Build(string name, Transform parent, List<Vector3> edge, Vector3 C, Vector3 z, float r0, float seed, out float rMean)
@@ -113,6 +148,11 @@ namespace Atsuko.Gore
             float boneLen = rb * Random.Range(1.6f, 3.2f);                   // how far the broken bone sticks out of the muscle
             Vector3 Bc = C + (O - C) * 0.15f;                                 // the bone: on the bone line
 
+            if (Plugin.TornStumps.Value)
+            {
+                try { return BuildTorn(name, parent, O, Bc, z, e1, e2, Rs, Lo, Hi, rm, rb, boneLen, seed); }
+                catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] torn stump (the old one is used): " + e); }
+            }
             var v = new List<Vector3>(); var uv = new List<Vector2>();
             int row = S + 1;
             float N(float x, float y) => Mathf.PerlinNoise(x + seed, y + seed * 0.37f);

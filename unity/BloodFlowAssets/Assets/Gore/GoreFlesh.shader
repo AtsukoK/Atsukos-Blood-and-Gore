@@ -17,6 +17,11 @@ Shader "Atsuko/Gore/Flesh"
         _AmbientFloor ("Least ambient", Float) = 0.04
         _Bump ("Bump height (m per unit)", Float) = 0.004
         _InnerOnly ("Inside faces only (torso lining)", Float) = 0
+        _Torn ("Torn stump (uv.y = light that gets in, 1.2.91.21)", Float) = 0
+        _MusOn ("Muscle picture on", Float) = 0
+        _MusTex ("Muscle picture", 2D) = "gray" {}
+        _MusGain ("Muscle picture gain", Vector) = (1, 1, 1, 0)
+        _LookTint ("Flesh look tint", Vector) = (1, 1, 1, 0)
     }
     SubShader
     {
@@ -36,6 +41,7 @@ Shader "Atsuko/Gore/Flesh"
         float _Kind, _BoneR, _Seed, _Scale, _Bump, _InnerOnly;
         fixed4 _Muscle, _MuscleDark, _Fat, _Bone, _Marrow, _Blood;
 
+        float _Torn, _MusOn; float4 _MusGain, _LookTint; sampler2D _MusTex;
         float h3(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7)) + _Seed * 17.13) * 43758.5453); }
         float n3(float3 p)
         {
@@ -258,6 +264,32 @@ Shader "Atsuko/Gore/Flesh"
                 col = lerp(col, _Marrow.rgb * (0.7 + 0.6 * n3(q * 30)), marrow);
                 // blood seeping over the face from the edge and the marrow
                 float seep = saturate((fbm(q * 2.5) - 0.62) * 5);
+                if (_Torn > 0.5)
+                {
+                    // 1.2.91.21: the flesh picture from three sides, the fat bloody and uneven, the splits deep red (not black)
+                    float3 lit = v.uv.y;
+                    // the blood soaked edge over the cloth / skin outside frays out (uv.x 0.985 .. 1 = the last bit)
+                    float out1 = saturate((t - 0.985) / 0.015);
+                    clip(1.02 - out1 - (n3(q * 3.3) * 0.5 + n3(q * 8) * 0.3 + n3(q * 19) * 0.2) * 1.15 * saturate(out1 * 8));
+                    if (_MusOn > 0.5)
+                    {
+                        float3 on = abs(normalize(mul((float3x3)unity_WorldToObject, v.wn))); on = on * on * on; on /= dot(on, 1);
+                        float3 p = v.lp * 6.5;
+                        float3 pic = tex2D(_MusTex, p.yz).rgb * on.x + tex2D(_MusTex, p.zx + 0.37).rgb * on.y + tex2D(_MusTex, p.xy + 0.71).rgb * on.z;
+                        pic *= _MusGain.rgb;
+                        col = lerp(col * 1.25, pic, 0.8 * (1 - fat) * (1 - skin));
+                        hgt = hgt * 0.4 + dot(pic, 0.12) * (1 - fat);
+                        // blood over the meat: the pale and orange parts of the picture go red
+                        pic = float3(pic.r * 0.68, min(pic.gb * 0.75, pic.r * float2(0.17, 0.14)));
+                        pic = lerp(pic, pic.r * float3(0.75, 0.05, 0.04), smoothstep(0.3, 0.62, fbm(q * 2.2 + 3.7)));
+                    }
+                    col = lerp(col, _Muscle.rgb * 0.9, fat * (0.25 + 0.75 * saturate((n3(q * 9) - 0.3) * 2.4)));
+                    col = lerp(col, _Muscle.rgb * (0.35 + 0.5 * n3(q * 16)), skin * 0.75);
+                    hgt *= lerp(1, 0.5, skin); gloss = 0.64;
+                    float3 deep = float3(0.16, 0.009, 0.007);
+                    col = lerp(deep, col, smoothstep(0.1, 0.75, lit.x)) * lerp(0.6, 1, lit.x) * _LookTint.rgb;
+                    seep *= 0.6;
+                }
                 col = lerp(col, _Blood.rgb, seep * (1 - bone));
                 gloss = lerp(0.72, 0.5, bone);
                 gloss = lerp(gloss, 0.88, seep);
@@ -267,7 +299,7 @@ Shader "Atsuko/Gore/Flesh"
             n = bumpFromHeight(v.wp, n, hgt * _Bump);
             // 1.0.25: the torso lining (inside faces only) is a dark flesh red, not near black (0.2)
             if (face < 0) { col *= (_InnerOnly > 0.5 ? 0.55 : 0.2); gloss *= (_InnerOnly > 0.5 ? 0.7 : 0.3); }
-            return gpack(col, gloss, n, 1);
+            return gpack(col, gloss, n, _Torn > 0.5 ? lerp(0.35, 1, saturate(v.uv.y)) : 1);
         }
 #endif
         ENDCG
