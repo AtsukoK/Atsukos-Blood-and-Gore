@@ -190,7 +190,8 @@ Shader "Atsuko/BloodFlow/CutEdge"
                     float rr = d / W * (1 + 0.18 * (vnoise(ang * 9 + seed) - 0.5));
                     // burst look: the flaps pushed out from the hole (the picture read nearer the hole, so it lies further out)
                     float lift = _RimBurst * (1 - saturate(rr));
-                    rr -= lift * 0.14;
+                    // 1.2.91.20: squeezed, not shifted: the shift read the empty inside of the picture next to the cut (a bare grey band there)
+                    rr = rr > 0 ? lerp(rr, rr * rr, 0.35 * _RimBurst * saturate(1 - rr)) : rr;
                     float2 ruv = float2(ang, 0.1235 + rr * 0.877);
                     float2 gx = ddx(ruv), gy = ddy(ruv);
                     gx.x -= round(gx.x); gy.x -= round(gy.x);                   // the turn's seam: no jump in the slopes there
@@ -200,6 +201,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                     // turned to muscle red here; the layered wounds keep their fat
                     float fatK = saturate((fl.g / max(fl.r, 1e-3) - 0.16) / 0.14);
                     fl = lerp(fl, float3(fl.r, fl.r * 0.04, fl.r * 0.035) * 0.6, fatK) * _MuscleBoost.rgb;
+                    fl.gb = min(fl.gb, fl.r * float2(0.07, 0.06));                // 1.2.91.20: no orange left
                     // 1.2.91.19 (user: the rim too dark): lit more, its blood in the colour of the running blood (it kept the old dark one, so the
                     // soaked cloth round it was brighter than the torn edge), fresh red flesh at the cut
                     float3 rcol = fl * 1.3 * rim.r;
@@ -209,6 +211,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                     float raw = saturate(-d / (0.004 * E));
                     rcol = lerp(rcol, lerp(fl * 0.75, _RunDark.rgb * 1.1, 0.35 + clot * 0.25), raw);
                     float a = max(max(rim.a, raw), left);
+                    a = max(a, saturate((0.4 - d / W) * 5));                       // 1.2.91.20: flesh right up to the cut (bare cloth showed in gaps of the picture)
                     if (left > 0) rcol = lerp(rcol, lerp(fl * 0.75, _RunDark.rgb * 1.1, 0.2 + clot * 0.4), left * (1 - rim.a));   // 1.2.91.18 cloth left inside
                     if (_RimBurst > 0.001)
                     {
@@ -217,13 +220,17 @@ Shader "Atsuko/BloodFlow/CutEdge"
                         float2 dir = o / max(length(o), 1e-4), tng = float2(-dir.y, dir.x);
                         float sA = tex2Dgrad(_RimTex, ruv + float2(0.0015, 0), gx, gy).r - tex2Dgrad(_RimTex, ruv - float2(0.0015, 0), gx, gy).r;
                         float sR = tex2Dgrad(_RimTex, ruv + float2(0, 0.006), gx, gy).r - tex2Dgrad(_RimTex, ruv - float2(0, 0.006), gx, gy).r;
-                        bendG = (dir * (1.1 * lift) + (tng * sA * 2.5 - dir * sR * 1.2) * _RimBurst) * rim.a;
+                        bendG = (dir * (0.6 * lift) + (tng * sA * 2.0 - dir * sR * 1.0) * _RimBurst) * rim.a;   // 1.2.91.20: leans less (the far side turned black)
                         float under = tex2Dgrad(_RimTex, ruv - float2(0, 0.07 * _RimBurst), gx, gy).a;
                         bendG = bfTurn(bendG, -i.d3.w);                            // back to the box's axes
                         float shadow = saturate(under - rim.a) * _RimBurst;
                         col *= 1 - 0.4 * shadow; cov = max(cov, shadow * 0.6);
                         rcol *= lerp(1, 0.7 + 0.6 * rim.r, lift * rim.a);         // lit tops, dark folds
                     }
+                    // 1.2.91.20 (user: black looking parts): the deepest folds are deep blood red, never black (the game's contrast crushed
+                    // them); kept out of the dark flesh look's dimming
+                    float3 low = _RunFresh.rgb * lerp(0.75, 1.1, rim.r) / max(_FleshTint.rgb, 0.3);
+                    rcol += low * saturate(1 - rcol.r / 0.28);
                     rcol *= _RimBright;
                     col = lerp(col, rcol, a); cov = max(cov, a);
                     gloss = lerp(gloss, lerp(0.55, 0.92, max(rim.g, raw)), a);

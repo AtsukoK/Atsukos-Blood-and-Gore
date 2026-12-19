@@ -230,6 +230,7 @@ namespace Atsuko.Gore
             if (!src.name.Contains("(gore)")) shapes[src] = sh;
             return sh;
         }
+        internal static bool KeepLayers;   // tests only: as before 1.2.91.20
         static void Build(Shape sh)
         {
             if (sh.Ready || sh.Bad) return;
@@ -272,6 +273,65 @@ namespace Atsuko.Gore
             }
             for (int i = 0; i < c; i++) N0[i] = (N0[i] * 1e4f).normalized;
             for (int it = 0; it < 3; it++) N0 = Blur(N0, T, 0.6f, true);
+            // 1.2.91.20 (user picture: flat red pieces through a vest and an open shirt): thin cloth with two sides (flaps, collars, hems,
+            // straps) is not a body: no meat from it. Found by the other side of the cloth lying within 2 cm behind a corner
+            var thin = new bool[c]; var cell = new Dictionary<Vector3Int, List<int>>(); const float G = 0.02f;
+            Vector3Int CellOf(Vector3 p) => new Vector3Int(Mathf.FloorToInt(p.x / G), Mathf.FloorToInt(p.y / G), Mathf.FloorToInt(p.z / G));
+            var used = new bool[c]; foreach (int i in T) used[i] = true;
+            for (int i = 0; i < c; i++) { if (!used[i]) continue; var ck = CellOf(P0[i]); if (!cell.TryGetValue(ck, out var cl)) cell[ck] = cl = new List<int>(); cl.Add(i); }
+            for (int i = 0; i < c; i++)
+            {
+                if (!used[i]) continue;
+                var ck = CellOf(P0[i]);
+                for (int x = -1; x <= 1 && !thin[i]; x++) for (int y = -1; y <= 1 && !thin[i]; y++) for (int z = -1; z <= 1 && !thin[i]; z++)
+                {
+                    if (!cell.TryGetValue(new Vector3Int(ck.x + x, ck.y + y, ck.z + z), out var cl)) continue;
+                    foreach (int j in cl)
+                    {
+                        if (j == i || Vector3.Dot(N0[i], N0[j]) > -0.5f) continue;
+                        Vector3 e = P0[j] - P0[i]; float into = -Vector3.Dot(e, N0[i]);
+                        if (into < -0.002f || into > 0.02f || (e + N0[i] * into).sqrMagnitude > 0.015f * 0.015f) continue;
+                        thin[i] = true; break;
+                    }
+                }
+            }
+            // 1.2.91.20: only under the innermost layer: meat made from a jacket over a shirt came out through the shirt. A layer facing the
+            // same way 1.5 - 7 cm further in = this one is clothing over it. Points: corners, edge middles, triangle middles
+            var pp = new List<Vector3>(); var pn = new List<Vector3>(); var pc = new Dictionary<Vector3Int, List<int>>();
+            void Point(Vector3 p, Vector3 n) { var ck = CellOf(p); if (!pc.TryGetValue(ck, out var cl)) pc[ck] = cl = new List<int>(); cl.Add(pp.Count); pp.Add(p); pn.Add(n); }
+            for (int i = 0; i < c; i++) if (used[i]) Point(P0[i], N0[i]);
+            for (int i = 0; i < T.Count; i += 3)
+            {
+                int a = T[i], b = T[i + 1], d = T[i + 2]; Vector3 fn = Vector3.Cross((P0[b] - P0[a]) * 100f, (P0[d] - P0[a]) * 100f).normalized;
+                Point((P0[a] + P0[b]) * 0.5f, fn); Point((P0[b] + P0[d]) * 0.5f, fn); Point((P0[d] + P0[a]) * 0.5f, fn); Point((P0[a] + P0[b] + P0[d]) / 3f, fn);
+            }
+            for (int i = 0; i < c && !KeepLayers; i++)
+            {
+                if (!used[i] || thin[i]) continue;
+                for (float s = 0.02f; s < 0.07f && !thin[i]; s += 0.015f)
+                {
+                    Vector3 at0 = P0[i] - N0[i] * s; var ck = CellOf(at0);
+                    for (int x = -1; x <= 1 && !thin[i]; x++) for (int y = -1; y <= 1 && !thin[i]; y++) for (int z = -1; z <= 1 && !thin[i]; z++)
+                    {
+                        if (!pc.TryGetValue(new Vector3Int(ck.x + x, ck.y + y, ck.z + z), out var cl)) continue;
+                        foreach (int j in cl)
+                        {
+                            if (Vector3.Dot(N0[i], pn[j]) < 0.6f) continue;
+                            Vector3 e = pp[j] - P0[i]; float into = -Vector3.Dot(e, N0[i]);
+                            if (into < 0.012f || (e + N0[i] * into).sqrMagnitude > 0.011f * 0.011f) continue;
+                            thin[i] = true; break;
+                        }
+                    }
+                }
+            }
+            int kept = 0;
+            for (int i = 0; i < T.Count; i += 3)
+            {
+                if ((thin[T[i]] ? 1 : 0) + (thin[T[i + 1]] ? 1 : 0) + (thin[T[i + 2]] ? 1 : 0) >= 2) continue;
+                T[kept] = T[i]; T[kept + 1] = T[i + 1]; T[kept + 2] = T[i + 2]; kept += 3;
+            }
+            T.RemoveRange(kept, T.Count - kept);
+            if (T.Count < 150) { sh.Bad = true; return; }
             // the middle line of the part a corner belongs to: the wall never reaches past it
             Vector3 Middle(int i)
             {
@@ -290,9 +350,10 @@ namespace Atsuko.Gore
             var O0 = new Vector3[c]; var I0 = new Vector3[c];
             for (int i = 0; i < c; i++)
             {
-                float room = (Middle(i) - P0[i]).magnitude;
+                Vector3 mid = Middle(i) - P0[i]; float room = mid.magnitude;
+                Vector3 inw = -N0[i]; if (room > 0.01f && !KeepLayers) inw = (inw + mid / room * (Vector3.Dot(inw, mid) > 0f ? 0.8f : 0f)).normalized;
                 O0[i] = P0[i] - N0[i] * Mathf.Min(0.004f, room * 0.25f);
-                I0[i] = P0[i] - N0[i] * Mathf.Max(0.007f, Mathf.Min(thick[i], room * 0.5f));
+                I0[i] = P0[i] + inw * Mathf.Max(0.007f, Mathf.Min(thick[i], room * 0.5f));
             }
             for (int it = 0; it < 3; it++) I0 = Blur(I0, T, 0.5f, false);   // the inside wall: soft, no cloth folds
             sh.P = P0.ToArray(); sh.N = N0; sh.O = O0; sh.I = I0; sh.W = W0.ToArray(); sh.T = T.ToArray(); sh.Torso = torso;
@@ -469,7 +530,7 @@ namespace Atsuko.Gore
                 int a = tA[i], b = tA[i + 1], d = tA[i + 2];
                 bool tor = To[a] + To[b] + To[d] > 1.5f;
                 if (open && tor && Opened((P[a] + P[b] + P[d]) / 3f, (N[a] + N[b] + N[d]) / 3f)) { torn.Add(Key(a, b)); torn.Add(Key(b, d)); torn.Add(Key(d, a)); continue; }
-                Tri(ot, Out(a), Out(b), Out(d));
+                if (Band((P[a] + P[b] + P[d]) / 3f)) Tri(ot, Out(a), Out(b), Out(d));   // 1.2.91.20: only close round a wound (big triangles reached far out under the clothes)
                 if (!open || !tor) continue;
                 Tri(ot, In(a), In(d), In(b));
                 Edge(a, b); Edge(b, d); Edge(d, a);
@@ -570,6 +631,11 @@ namespace Atsuko.Gore
         }
         // the outside is drawn there: the wound and a band round it (elsewhere it stays under the clothes)
         static bool Near(int a, int b) => Within(0.03f, 1.5f, (P[a] + P[b]) * 0.5f, (P[a] - P[b]).magnitude, false);
+        static bool Band(Vector3 p)
+        {
+            foreach (var d in dents) if (Gap(d, p) < d.R * 1.35f + 0.012f) return true;
+            return false;
+        }
         static int Mid(int a, int b)
         {
             long k = Key(a, b);
