@@ -77,7 +77,6 @@ Shader "Atsuko/BloodFlow/Wound"
             {
                 if (_BloodFlowDebug > 0.5 && _BloodFlowDebug < 1.5) { fo d; d.g0 = half4(1, 0, 1, 1); d.g1 = 0; d.g2 = half4(0.5, 0.5, 0.5, 0); d.g3 = 1; return d; }
                 Surf sf = surface(i);
-                bfOpenings(sf.w, sf.n);   // 1.1.12
                 if (_BloodFlowDebug > 2.5 && _BloodFlowDebug < 3.5) { fo d; d.g0 = half4(0, frac(sf.l.z * 20), sf.facing, 1); d.g1 = 0; d.g2 = half4(0.5, 0.5, 0.5, 0); d.g3 = 1; return d; }
                 float hitAt = i.data.x, R = i.data.y, seed = abs(i.data.z), bleedEnd = i.data.w;
                 bool exitW = i.data.z < 0;
@@ -124,6 +123,7 @@ Shader "Atsuko/BloodFlow/Wound"
                 float thick = max(saturate(-ds / (R * 0.6)), thickT);
                 float cov = max(soakCov * 0.97, trickCov) * sf.facing;
                 cov = max(cov, saturate(0.5 - hole / aa) * sf.facing);
+                [branch] if (cov >= 0.002 && bfLive(sf, i)) bfOpenings(sf.w, sf.n);   // 1.1.12; 1.2.91.26: only where there is blood
                 clip(cov - 0.002);
 
                 float e = max(R * 0.06, 4e-4);

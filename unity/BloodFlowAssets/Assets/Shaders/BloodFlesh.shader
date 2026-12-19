@@ -116,16 +116,26 @@ Shader "Atsuko/BloodFlow/Flesh"
             fo frag(v2f i)
             {
                 Surf sf = surface(i);
-                bfOpenings(sf.w, sf.n);   // 1.1.12
+                bool live = bfLive(sf, i);   // 1.2.91.26
                 float seed = i.data.z, kind = i.data.y, lastHit = i.data.w;
                 float2 p = sf.l.xz;
                 // parallax: the eye looks down into the sunk layers (one step)
                 float3 v = normalize(-i.ray);
                 float3 vl = float3(dot(v, i.r.xyz), dot(v, i.u.xyz), dot(v, i.f.xyz));
-                float F0 = field(p, i, seed);
+                // 1.2.91.26: the most the field can be here without its noise (the noise moves the point 2.7 cm at most, the soft joins add
+                // under 0.4): below the cut-off nothing is drawn, so the noise and the hole tests are skipped. Same picture
+                float most = -9;
+                if (i.d5.x > 0) most = max(most, i.d5.x - max(0, length(p - i.d3.xy) - 0.028) / _Unit);
+                if (i.d5.y > 0) most = max(most, i.d5.y - max(0, length(p - i.d3.zw) - 0.028) / _Unit);
+                if (i.d5.z > 0) most = max(most, i.d5.z - max(0, length(p - i.d4.xy) - 0.028) / _Unit);
+                if (i.d5.w > 0) most = max(most, i.d5.w - max(0, length(p - i.d4.zw) - 0.028) / _Unit);
+                float F0 = -9;
+                [branch] if (live && most + 0.4 >= -1.7) F0 = field(p, i, seed);
+                [branch] if (F0 >= -1.7) bfOpenings(sf.w, sf.n);   // 1.1.12
                 if (F0 < -1.7) { clip(-1); }
                 float2 pp = p - vl.xz / max(vl.y, 0.35) * sink(max(F0, 0));
-                float F = F0 > 0 ? field(pp, i, seed) : F0;
+                float F = F0;
+                [branch] if (F0 > 0) F = field(pp, i, seed);
 
                 float now = _BloodFlowTime;
                 float dry = saturate((now - lastHit) / BFDryTime(_DryTime));
@@ -293,9 +303,13 @@ Shader "Atsuko/BloodFlow/Flesh"
 
                 // the bump from the layer heights (screen-space slopes of hgt along the box's axes)
                 float e = 0.002;
+                float2 grad = 0;
+                [branch] if (F > 0)   // 1.2.91.26: was worked out for every pixel
+                {
                 float hx = -sink(max(field(pp + float2(e, 0), i, seed), 0)) + sink(max(field(pp - float2(e, 0), i, seed), 0));
                 float hz = -sink(max(field(pp + float2(0, e), i, seed), 0)) + sink(max(field(pp - float2(0, e), i, seed), 0));
-                float2 grad = F > 0 ? -float2(hx, hz) / (2 * e) * 0.6 - tgrad : 0;
+                grad = -float2(hx, hz) / (2 * e) * 0.6 - tgrad;
+                }
                 float3 bn = normalize(sf.n + (i.r.xyz * grad.x + i.f.xyz * grad.y));
 
                 col *= _Brightness * _FleshTint.rgb;

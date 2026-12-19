@@ -145,6 +145,7 @@ float bfHoleField(float3 wp, float3 n, float around)
         float d = max(length(float3(x / s, y, dot(o, w))), 1e-5);
         float m = length(float2(x, y)) / d;                 // oval measure -> metres along the line from the middle
         if (d < r * 0.69) { best = min(best, (d - r * 0.7) * m); continue; }
+        if ((d - r * 1.31) * m >= best) continue;           // 1.2.91.26: a nearer edge is known already: no noise needed (same result)
         // the edge noise read at this point near the edge (exactly what the cloth does), past it at the edge on the same line
         float3 q = float3(float2(x, y) * min(1, r * 1.31 / d), dot(wp - a, w));
         float seed = _BFHoleC[i].w;
@@ -153,18 +154,24 @@ float bfHoleField(float3 wp, float3 n, float around)
     }
     return best;
 }
+// 1.2.91.26 (user, VR: one shredded body up close costs 20-30 fps): the hole field was worked out again for EVERY opening this point lies
+// in (up to 32 x 40 holes with noise, for each decal on the pixel). It does not depend on the opening: once is enough, same result
 void bfOpenings(float3 wp, float3 n)
 {
-    if (_BFHolePaint > 0.5 && bfHoleField(wp, n, 0) < 0) clip(-1);
+    bool paint = _BFHolePaint > 0.5, inExact = false, gone = false;
     for (int i = 0; i < 32; i++)
     {
         if (i >= (int)_BFOpenCount) break;
         float3 a = _BFOpenA[i].xyz, ab = _BFOpenB[i].xyz - a;
         float t = saturate(dot(wp - a, ab) / max(dot(ab, ab), 1e-8));
-        float od = length(wp - (a + ab * t)) - _BFOpenA[i].w;
+        float3 q = wp - (a + ab * t);
+        if (dot(q, q) >= _BFOpenA[i].w * _BFOpenA[i].w) continue;
         // 1.2.91.18: shader holes (w 1): only where the cloth is gone, so cloth left in the opening keeps its blood
-        if (od < 0 && (_BFOpenB[i].w < 0.5 || bfHoleField(wp, n, 0) < 0)) clip(-1);
+        if (_BFOpenB[i].w < 0.5) { gone = true; break; }
+        inExact = true;
     }
+    [branch] if (!gone && (paint || inExact)) gone = bfHoleField(wp, n, 0) < 0;
+    if (gone) clip(-1);
 }
 
 // 1.2.83: surfacePos = the depth read and the box test only; bfNormal reads the G-buffer normal and the facing. A shader that calls them
@@ -195,6 +202,10 @@ Surf surface(v2f i)
     bfNormal(s, i);
     return s;
 }
+
+// 1.2.91.26: clip() only drops the result, the rest of the shader still runs. Up close most pixels of a box are outside it or face away:
+// the shaders ask this before their costly parts
+bool bfLive(Surf s, v2f i) { return all(abs(s.l) <= i.size) && s.facing > 0.01; }
 
 struct fo
 {

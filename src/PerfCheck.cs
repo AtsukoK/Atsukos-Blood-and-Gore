@@ -12,14 +12,19 @@ namespace Atsuko.BloodFlow
     internal static class PerfCheck
     {
         // 1.2.91.13 (user): + "no blood paint on bodies" and "no solid insides" (each on its own); the shader step keeps the paint now
-        static readonly string[] Names = { "as it is", "no wall / floor blood", "bodies on the game's own shader (no shader holes)", "no blood paint on bodies", "no solid insides", "no gore pieces or insides", "Blood & Gore draws nothing extra", "as it is again" };
-        const int Last = 7;
-        const float Settle = 1.5f, Measure = 5f;
+        // 1.2.91.26: wounds on bodies apart from wall / floor blood; "as it is" measured again before and after every step and each step
+        // compared with the two round it (one stutter in the first step made every saving wrong); a warm-up; the head's movement noted
+        static readonly string[] Names = { "no wounds on bodies (wounds, flesh, torn edges)", "no wall / floor blood", "bodies on the game's own shader (no shader holes)", "no blood paint on bodies", "no solid insides", "no gore pieces or insides", "Blood & Gore draws nothing extra" };
+        static readonly string[] Short = { "wounds", "wall blood", "shader holes", "body paint", "solid insides", "gore", "all" };
+        const float Warm = 3f, Settle = 1f, Measure = 2.5f;
+        // stage: even = as it is, odd = step (stage - 1) / 2
+        static readonly int Stages = Names.Length * 2 + 1;
         static int stage = -1;
         static float stageAt;
         static double sum; static int frames; static float worst;
-        static readonly double[] ms = new double[8];
-        static readonly float[] worstMs = new float[8];
+        static readonly double[] ms = new double[Names.Length * 2 + 1];
+        static readonly float[] worstMs = new float[Names.Length * 2 + 1];
+        static Vector3 camP, camF; static float movedM, turnedDeg;
         static List<(Renderer r, Material[] m)> bodySaved;
         static readonly List<Renderer> goreHidden = new List<Renderer>();
         internal static bool Running => stage >= 0;
@@ -33,28 +38,40 @@ namespace Atsuko.BloodFlow
                 if (!World.DecalsReady) { Plugin.Log.LogInfo("[Blood & Gore] performance check: only in a raid or the test range"); return; }
                 Plugin.Log.LogInfo("[Blood & Gore] performance check started: stand still and look the same way for about 55 s");
                 Note("Blood & Gore performance check: stand still, about 55 s");
+                camP = Vector3.zero; movedM = turnedDeg = 0f;
                 Go(0);
                 return;
             }
-            float t = Time.unscaledTime - stageAt;
-            if (t < Settle) return;
+            float t = Time.unscaledTime - stageAt, settle = stage == 0 ? Warm : Settle;
+            if (t < settle) return;
+            var cam = Camera.main;
+            if (cam != null)
+            {
+                var tr = cam.transform;
+                if (camP == Vector3.zero) { camP = tr.position; camF = tr.forward; }
+                movedM = Mathf.Max(movedM, (tr.position - camP).magnitude); turnedDeg = Mathf.Max(turnedDeg, Vector3.Angle(tr.forward, camF));
+            }
             float dt = Time.unscaledDeltaTime * 1000f;
             sum += dt; frames++; if (dt > worst) worst = dt;
-            if (t < Settle + Measure) return;
+            if (t < settle + Measure) return;
             ms[stage] = frames > 0 ? sum / frames : 0; worstMs[stage] = worst;
-            if (stage + 1 < Names.Length) Go(stage + 1);
+            if (stage + 1 < Stages) Go(stage + 1);
             else Finish();
         }
 
-        static void Go(int s)
+        static void Go(int st)
         {
             Undo();
-            stage = s; stageAt = Time.unscaledTime; sum = 0; frames = 0; worst = 0;
+            stage = st; stageAt = Time.unscaledTime; sum = 0; frames = 0; worst = 0;
+            if (st % 2 == 0) return;
+            int s = (st - 1) / 2;
             try
             {
                 bool all = s == 6;
-                bool decals = s == 1 || all, bodies = s == 2 || all, paint = s == 3 || all, fill = s == 4, gore = s == 5 || all;
-                if (decals) World.HideDecals(true);
+                bool bodies = s == 2 || all, paint = s == 3 || all, fill = s == 4, gore = s == 5 || all;
+                if (s == 0) World.HideDecals(true, 2);
+                if (s == 1) World.HideDecals(true, 1);
+                if (all) World.HideDecals(true);
                 if (bodies) bodySaved = Atsuko.Gore.BodyCopy.ToGameShader();
                 if (paint) lastPaint = BodyPaint.HideLayers();
                 if (fill) { var fl = new List<Renderer>(); Atsuko.Gore.Clip.FillRenderers(fl); foreach (var r in fl) { r.enabled = false; goreHidden.Add(r); } lastFill = fl.Count; }
@@ -95,13 +112,23 @@ namespace Atsuko.BloodFlow
         {
             Undo();
             stage = -1;
-            var sb = new StringBuilder("[Blood & Gore] performance check (avg frame ms / worst; lower = faster):");
-            double basis = (ms[0] + ms[Last]) * 0.5;
-            for (int i = 0; i < Names.Length; i++)
-                sb.Append($"\n  {Names[i]}: {ms[i]:0.0} ms ({(ms[i] > 0 ? 1000 / ms[i] : 0):0} fps), worst {worstMs[i]:0}" + (i > 0 && i < Last ? $", saves {basis - ms[i]:0.0} ms" : ""));
+            double low = double.MaxValue, high = 0, avg = 0; int n = 0;
+            for (int i = 0; i < Stages; i += 2) { low = Math.Min(low, ms[i]); high = Math.Max(high, ms[i]); avg += ms[i]; n++; }
+            avg /= n;
+            var sb = new StringBuilder("[Blood & Gore] performance check (avg frame ms / worst; each step against 'as it is' right before and after it):");
+            sb.Append($"\n  as it is: {avg:0.0} ms ({(avg > 0 ? 1000 / avg : 0):0} fps), between {low:0.0} and {high:0.0} over the check (savings smaller than that spread mean little)");
+            var note = new StringBuilder($"B&G check: as is {avg:0.0} ms");
+            for (int s = 0; s < Names.Length; s++)
+            {
+                int i = s * 2 + 1; double save = (ms[i - 1] + ms[i + 1]) * 0.5 - ms[i];
+                sb.Append($"\n  {Names[s]}: {ms[i]:0.0} ms ({(ms[i] > 0 ? 1000 / ms[i] : 0):0} fps), worst {worstMs[i]:0}, saves {save:0.0} ms");
+                note.Append($" | {Short[s]} -{save:0.0}");
+            }
+            bool moved = movedM > 0.15f || turnedDeg > 15f;
+            sb.Append($"\n  head moved {movedM * 100f:0} cm, turned {turnedDeg:0} degrees" + (moved ? ": TOO MUCH, the steps saw different views, run it again" : ""));
             sb.Append($"\n  drawn now: {World.DecalSummary()}; bodies on our shader {Atsuko.Gore.BodyCopy.Swapped}; gore renderers hidden in the check {lastGore}; solid insides {lastFill}; painted body materials {lastPaint}");
             Plugin.Log.LogInfo(sb.ToString());
-            Note($"B&G check: as is {basis:0.0} ms | wall blood -{basis - ms[1]:0.0} | shader holes -{basis - ms[2]:0.0} | body paint -{basis - ms[3]:0.0} | solid insides -{basis - ms[4]:0.0} | gore -{basis - ms[5]:0.0} | all -{basis - ms[6]:0.0} ms");
+            Note(note + " ms" + (moved ? " (you moved too much: run it again)" : ""));
         }
         static int lastGore, lastFill, lastPaint;
 

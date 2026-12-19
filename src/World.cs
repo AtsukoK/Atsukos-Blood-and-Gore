@@ -146,12 +146,13 @@ namespace Atsuko.BloodFlow
         // 1.2.85 performance check: this mod's decal meshes taken out of the game's decal renderer for a moment, and put back
         static readonly Dictionary<Material, ManagedMesh> stashed = new Dictionary<Material, ManagedMesh>();
         internal static bool DecalsReady => meshes != null;
-        internal static void HideDecals(bool hide)
+        // 1.2.91.26: which = 0 all, 1 only what lies on walls / floors, 2 only what is painted on bodies (wounds, flesh, torn edges)
+        internal static void HideDecals(bool hide, int which = 0)
         {
             if (meshes == null) { stashed.Clear(); return; }
             if (hide)
             {
-                foreach (var k in all) if (k?.Mats != null) foreach (var m in k.Mats)
+                foreach (var k in all) if (k?.Mats != null && (which == 0 || (k == Wounds || k == Flesh || k == CutEdges) == (which == 2))) foreach (var m in k.Mats)
                     if (m != null && meshes.TryGetValue(m, out var mm)) { stashed[m] = mm; meshes.Remove(m); }
             }
             else
@@ -1134,7 +1135,8 @@ namespace Atsuko.BloodFlow
             Shader.SetGlobalFloat(lightenId, Plugin.OldLighter.Value);
             if (!Ready) return;
             float now = Time.time;
-            if (now >= nextCheck)
+            // 1.2.91.26: not while the performance check has some taken out: they were "put back" empty (all blood gone, wrong numbers)
+            if (now >= nextCheck && stashed.Count == 0)
             {
                 nextCheck = now + 1f;
                 // the game's Clear() (raid end / reload) disposes every mesh in its list, ours too: put ours back
