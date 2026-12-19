@@ -92,7 +92,9 @@ Shader "Atsuko/BloodFlow/Wound"
                     1 - exp(-max(0, tr - 0.8) * speed),
                     1 - exp(-max(0, tr - 3.0) * speed * 0.8),
                     1 - exp(-max(0, tr - 6.0) * speed * 0.6));
-                float ds = soakDist(pf, soakR, seed);
+                bool live = bfLive(sf, i);   // 1.2.91.28: outside the box / facing away: no noise
+                float ds = 1;
+                [branch] if (live) ds = soakDist(pf, soakR, seed);
                 float dt = trickDist(p, R, lens, seed, exitW);
                 bool oldOne = false; float2 po = 0; float3 lensO = 0;
                 if (i.d4.w > 0)                                    // older trickles that ran another way before the body fell
@@ -107,7 +109,9 @@ Shader "Atsuko/BloodFlow/Wound"
                 // the hole: dark, its edge torn (an exit is bigger and opens outward)
                 float ang = atan2(pf.x, pf.y);
                 float2 ca = float2(cos(ang), sin(ang));
-                float holeR = R * (exitW ? 0.42 : 0.2) * (1 + (exitW ? 0.45 : 0.2) * (vnoise2(ca * 4 + seed) - 0.5) * 2);
+                float hn = 0.5;
+                [branch] if (live) hn = vnoise2(ca * 4 + seed);
+                float holeR = R * (exitW ? 0.42 : 0.2) * (1 + (exitW ? 0.45 : 0.2) * (hn - 0.5) * 2);
                 float hole = length(p) - holeR;
                 float ring = length(p) - holeR * 2.0;
 
@@ -116,29 +120,38 @@ Shader "Atsuko/BloodFlow/Wound"
                 bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
                 // the soak: a soft, fibrous edge (blood wicking into the weave), no raised rim
                 float2 fp = pf / max(R, 1e-4) * 9 + seed;
-                float fib = vnoise2(fp) * 0.6 + vnoise2(fp * 3.1) * 0.4;
+                float fib = 0;
+                [branch] if (live) fib = vnoise2(fp) * 0.6 + vnoise2(fp * 3.1) * 0.4;
                 float soakCov = saturate(-ds / (R * 0.35) + (fib - 0.5) * 0.9 + 0.35);
                 float trickCov = saturate(0.5 - dt / aa);
                 float thickT = saturate(-dt / (R * 0.2));
                 float thick = max(saturate(-ds / (R * 0.6)), thickT);
                 float cov = max(soakCov * 0.97, trickCov) * sf.facing;
                 cov = max(cov, saturate(0.5 - hole / aa) * sf.facing);
-                [branch] if (cov >= 0.002 && bfLive(sf, i)) bfOpenings(sf.w, sf.n);   // 1.1.12; 1.2.91.26: only where there is blood
+                [branch] if (cov >= 0.002 && live) bfOpenings(sf.w, sf.n);   // 1.1.12; 1.2.91.26: only where there is blood
                 clip(cov - 0.002);
 
+                // only the liquid trickles stand up a little; the soak lies flat in the cloth
+                float2 grad = 0;
+                float stand = (1 - thickT) * 0.6 * trickCov * (1 - soakCov * 0.7);
+                [branch] if (stand > 0 && live)   // 1.2.91.28: 12 more trickle shapes, now only on a trickle's sides
+                {
                 float e = max(R * 0.06, 4e-4);
                 float2 pt = oldOne ? po : p; float3 lt = oldOne ? lensO : lens;
                 float dx = trickDist(pt + float2(e, 0), R, lt, seed, exitW) - trickDist(pt - float2(e, 0), R, lt, seed, exitW);
                 float dz = trickDist(pt + float2(0, e), R, lt, seed, exitW) - trickDist(pt - float2(0, e), R, lt, seed, exitW);
                 if (oldOne) { float2 gb = bfTurn(float2(dx, dz), -i.d4.z); dx = gb.x; dz = gb.y; }
-                // only the liquid trickles stand up a little; the soak lies flat in the cloth
-                float2 grad = float2(dx, dz) / (2 * e) * (1 - thickT) * 0.6 * trickCov * (1 - soakCov * 0.7);
+                grad = float2(dx, dz) / (2 * e) * stand;
+                }
                 // the torn rim round the hole: rough, raised
                 float inRing = saturate(-ring / max(holeR, 1e-4)) * saturate(hole / max(holeR * 0.4, 1e-4));
+                [branch] if (inRing > 0)
+                {
                 float2 rp = p / max(R, 1e-4) * 6 + seed;
                 float r0 = vnoise2(rp);
                 grad += float2(vnoise2(rp + float2(0.2, 0)) - r0, vnoise2(rp + float2(0, 0.2)) - r0) / 0.2 * 0.25 * inRing;
                 grad += (p / max(length(p), 1e-4)) * 0.6 * inRing;
+                }
 
                 fo o = bloodOut(i, sf, cov, max(thick, inRing), grad, 1, dry);
 

@@ -70,25 +70,33 @@ Shader "Atsuko/BloodFlow/Drag"
                 float edge = saturate((hwz - abs(x + wob)) / (hw * 0.1));   // a crisper outer edge
                 // the piece's ends fade out over the overlap, so the pieces join without a seam
                 float ends = saturate((i.size.z - abs(z)) / (ov * 2));
+                // 1.2.91.28: nothing is drawn past the smear's edge: the lines only where they can show
+                bool on = edge * ends > 0 && all(abs(sf.l) <= i.size);
                 // drier = only the strongest lines are left, with gaps between them
                 // the lines wander a little sideways (not ruler straight)
-                float xw = x + (vnoise2(float2(zt * 2.2, seed + 3)) - 0.5) * 0.02 + (vnoise2(float2(x * 30 + seed, zt * 6)) - 0.5) * 0.005;   // each line its own small kinks
+                float xw = x;
+                [branch] if (on) xw = x + (vnoise2(float2(zt * 2.2, seed + 3)) - 0.5) * 0.02 + (vnoise2(float2(x * 30 + seed, zt * 6)) - 0.5) * 0.005;   // each line its own small kinks
                 float px = max(fwidth(x), fwidth(z));   // metres per pixel here
                 float fade1 = saturate(2.0 - px * 110 * 4), fade2 = saturate(2.0 - px * 300 * 4);
-                float str = streaks(xw, zt, seed, fade1, fade2);
+                float str = 0;
+                [branch] if (on) str = streaks(xw, zt, seed, fade1, fade2);
+                float aa = max(fwidth(str) * 2.0, 0.025);
+                float cov = 0;
+                [branch] if (on)
+                {
                 // drier: the lines break into dashes and gaps
                 float dash = smoothstep(0.3, 0.5, vnoise2(float2(xw * 55 + seed, zt * 3.5)) + wet * 0.35);   // lines start and stop, more so when dry
                 float each = lerp(0.4, 1.0, vnoise2(float2(xw * 70 + seed * 5, zt * 0.8)));                // every line its own strength
                 float gaps = smoothstep(0.2, 0.55, vnoise2(float2(x * 8 + seed, zt * 1.7)) + wet * 0.6);
                 float th = lerp(0.95, 0.38, wet);
-                float aa = max(fwidth(str) * 2.0, 0.025);
                 float lines = saturate((str - th) / aa) * dash * each;   // sharp edged (was a soft x4 ramp)
                 // a faint wash under the lines where it is still wet (a smear, not only scratches), blotchy
                 float wash = saturate(wet * 1.3 - 0.25) * smoothstep(0.3, 0.75, vnoise2(float2(x * 6 + seed * 2, zt * 2.0)))
                            * smoothstep(0.35, 0.65, vnoise2(float2(xw * 24 + seed * 3, zt * 0.6))) * 0.25;   // streaky too, under the lanes
-                float cov = saturate(max(lines, wash) + lines * wash) * edge * ends * gaps;
+                cov = saturate(max(lines, wash) + lines * wash) * edge * ends * gaps;
                 cov *= saturate(0.25 + 0.75 * wet) * strength;
                 cov = min(cov, 0.85);
+                }
                 clip(cov - 0.01);
                 bfNormal(sf, i);
                 cov *= sf.facing;
@@ -100,7 +108,8 @@ Shader "Atsuko/BloodFlow/Drag"
                 bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;
                 // a faint ridge along the lines (cheap: across only)
                 float e = 0.002;
-                float gx = (streaks(x + e, zt, seed, fade1, fade2) - streaks(x - e, zt, seed, fade1, fade2)) / (2 * e) * 0.004;
+                float gx = 0;
+                [branch] if (cov >= 0.01) gx = (streaks(x + e, zt, seed, fade1, fade2) - streaks(x - e, zt, seed, fade1, fade2)) / (2 * e) * 0.004;
                 return bloodOut(i, sf, cov, thick, float2(-gx, 0), 0.2 * (1 - dry), dry);
             }
             ENDCG

@@ -60,6 +60,14 @@ Shader "Atsuko/BloodFlow/Pool"
                 return min(body, front);
             }
 
+            // how far this point is from an arm's middle line (a.x = its direction, a.y = its length)
+            float armFar(float2 p, float2 a, float armG)
+            {
+                if (a.y <= 0 || armG <= 0) return 1e3;
+                float2 d = float2(cos(a.x), sin(a.x));
+                return length(p - d * clamp(dot(p, d), 0, a.y * armG));
+            }
+
             // 0.14.38: the edge - warped (little lobes and notches, not a smooth blob), a few seeded side lobes so it is not a star
             float poolDist(float2 p, float r, float maxR, float aspect, float4 arms01, float4 arms23, float armG, float w, float seed)
             {
@@ -80,10 +88,10 @@ Shader "Atsuko/BloodFlow/Pool"
                     d = smin(d, length(wp - c) - r * lerp(0.18, 0.34, hash1(seed + k * 2.3)), r * 0.12);
                 }
                 float km = max(w * 0.8, 0.01);
-                d = smin(d, armDist(wp, arms01.x, arms01.y, arms01.y * armG, w, seed + 1), km);
-                d = smin(d, armDist(wp, arms01.z, arms01.w, arms01.w * armG, w, seed + 2), km);
-                d = smin(d, armDist(wp, arms23.x, arms23.y, arms23.y * armG, w, seed + 3), km);
-                d = smin(d, armDist(wp, arms23.z, arms23.w, arms23.w * armG, w, seed + 4), km);
+                [branch] if (armFar(wp, arms01.xy, armG) - 2.3 * w < d + km) d = smin(d, armDist(wp, arms01.x, arms01.y, arms01.y * armG, w, seed + 1), km);
+                [branch] if (armFar(wp, arms01.zw, armG) - 2.3 * w < d + km) d = smin(d, armDist(wp, arms01.z, arms01.w, arms01.w * armG, w, seed + 2), km);
+                [branch] if (armFar(wp, arms23.xy, armG) - 2.3 * w < d + km) d = smin(d, armDist(wp, arms23.x, arms23.y, arms23.y * armG, w, seed + 3), km);
+                [branch] if (armFar(wp, arms23.zw, armG) - 2.3 * w < d + km) d = smin(d, armDist(wp, arms23.z, arms23.w, arms23.w * armG, w, seed + 4), km);
                 return d;
             }
 
@@ -131,10 +139,19 @@ Shader "Atsuko/BloodFlow/Pool"
                 clip(t - 0.001);
 
                 float2 p = sf.l.xz;
-                float dist = poolDist(p, r, maxR, aspect, i.d3, i.d4, armG, w, seed);
+                // 1.2.91.28: the box is about four times the pool. 'nearest' = the least its edge can be away (all noise, lobes and arms
+                // taken at their widest): clearly outside, the shape is not worked out. Same picture
+                float asp = max(aspect, 1), slop = r * 0.37 + max(w * 0.8, 0.01);
+                float nearest = (length(p) - (r * 1.3 * asp + slop)) / asp;
+                nearest = min(nearest, armFar(p, i.d3.xy, armG) - 2.3 * w - slop);
+                nearest = min(nearest, armFar(p, i.d3.zw, armG) - 2.3 * w - slop);
+                nearest = min(nearest, armFar(p, i.d4.xy, armG) - 2.3 * w - slop);
+                nearest = min(nearest, armFar(p, i.d4.zw, armG) - 2.3 * w - slop);
+                float dist = nearest;
+                [branch] if (nearest < 0.002) dist = poolDist(p, r, maxR, aspect, i.d3, i.d4, armG, w, seed);
                 float dSat = g > 0.35 ? satDist(p, maxR, seed) : 1e3;
-                float distAll = min(dist, dSat);
-                float aa = max(fwidth(distAll), 3e-4);
+                float aa = max(fwidth(dist), 3e-4);
+                float aaS = clamp(1.2 * max(length(ddx(p)), length(ddy(p))), 3e-4, 0.02);   // 1.2.91.28: the dots' own edge (a faint line showed between two of them)
                 float age = max(0, _BloodFlowTime - start - tau * 2);
                 // 0.14.38: how deep, over a quarter of the pool (was the outer 1.4 cm only, so a whole pool read as one flat red):
                 // a thin red film at the edge, deep and nearly black over the middle
@@ -144,7 +161,7 @@ Shader "Atsuko/BloodFlow/Pool"
                 float dt = age / BFDryTime(_DryTime);
                 float dry = saturate((dt - 0.55 * u) / 0.3);
                 bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
-                float cov = saturate(0.5 - distAll / aa) * saturate(0.8 + 0.2 * thickS + 0.2 * dry);
+                float cov = max(nearest < 0.002 ? saturate(0.5 - dist / aa) : 0, saturate(0.5 - dSat / aaS)) * saturate(0.8 + 0.2 * thickS + 0.2 * dry);
                 clip(cov - 0.002);
                 bfNormal(sf, i);
                 cov *= sf.facing;

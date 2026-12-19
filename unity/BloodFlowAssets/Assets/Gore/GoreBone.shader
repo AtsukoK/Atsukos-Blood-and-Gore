@@ -86,8 +86,6 @@ Shader "Atsuko/Gore/Bone"
             float3 col; float smooth; float hgt = 0;
             // blood: patches over everything, thicker where the noise is low; wet and glossy
             float bl = saturate((fbm(q * 0.8) - (0.78 - _Blood * 0.5)) * 5);
-            float thick = saturate((fbm(q * 0.8 + 3.1) - 0.5) * 3);
-            float3 blood = lerp(_BloodCol.rgb, _BloodDark.rgb, thick) * (0.8 + 0.4 * n3(q * 6));
 
             if (part < 0.5)
             {
@@ -135,6 +133,10 @@ Shader "Atsuko/Gore/Bone"
             }
             // 1.2.91.20 (user: the ribs too red to see): a thin film: the bone's own colour and shading through light red, darker only in
             // small clots where the blood is thick
+            [branch] if (bl > 0)   // 1.2.91.28: the blood's own look only where there is blood
+            {
+            float thick = saturate((fbm(q * 0.8 + 3.1) - 0.5) * 3);
+            float3 blood = lerp(_BloodCol.rgb, _BloodDark.rgb, thick) * (0.8 + 0.4 * n3(q * 6));
             if (_Film > 0.001)
             {
                 float clot = saturate((thick - 0.4) * 2.2) * saturate((n3(q * 3.1) - 0.38) * 4);
@@ -143,6 +145,7 @@ Shader "Atsuko/Gore/Bone"
                 blood = lerp(blood, film, _Film);
             }
             col = lerp(col, blood, bl);
+            }
             smooth = lerp(smooth, 0.88, bl);
             float3 n = hgt != 0 ? bumpFromHeight(v.wp, wn, hgt * _Bump) : nTex;
             return gpack(col, smooth, n, 1);

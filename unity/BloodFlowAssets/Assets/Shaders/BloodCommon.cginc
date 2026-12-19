@@ -154,6 +154,38 @@ float bfHoleField(float3 wp, float3 n, float around)
     }
     return best;
 }
+// 1.2.91.28: the same answer as bfHoleField(wp, n, 0) < 0, but it stops at the first hole this point is in and works out no distances
+bool bfInHole(float3 wp, float3 n)
+{
+    bool hit = false;
+    for (int i = 0; i < 40; i++)
+    {
+        if (hit || i >= (int)_BFHoleCount) break;
+        float3 a = _BFHoleA[i].xyz, ab = _BFHoleB[i].xyz - a;
+        float L2 = max(dot(ab, ab), 1e-8);
+        float t0 = dot(wp - a, ab) / L2;
+        float len = sqrt(L2);
+        if (t0 < -0.5 || t0 * len > 0.45) continue;
+        float s = max(_BFHoleB[i].w, 1);
+        float r = _BFHoleA[i].w * rsqrt(s);
+        float3 o = wp - (a + ab * max(t0, 0));
+        float far = 1.32 * r * s;
+        if (dot(o, o) >= far * far) continue;
+        float3 w = ab / len;
+        if (t0 > 1 && dot(n, w) > 0.2) continue;
+        float3 u = _BFHoleC[i].xyz; u = normalize(u - w * dot(u, w) + 1e-5);
+        float3 v = cross(w, u);
+        float x = dot(o, u), y = dot(o, v);
+        float d = max(length(float3(x / s, y, dot(o, w))), 1e-5);
+        if (d >= r * 1.31) continue;
+        if (d < r * 0.69) { hit = true; continue; }
+        float3 q = float3(float2(x, y) * min(1, r * 1.31 / d), dot(wp - a, w));
+        float seed = _BFHoleC[i].w;
+        float e = r * (0.7 + 0.4 * bfNoise3(q / max(r * 0.9, 1e-4) + seed) + 0.2 * bfNoise3(q / max(r * 0.25, 1e-4) + seed * 1.7 + 11));
+        if (d < e) hit = true;
+    }
+    return hit;
+}
 // 1.2.91.26 (user, VR: one shredded body up close costs 20-30 fps): the hole field was worked out again for EVERY opening this point lies
 // in (up to 32 x 40 holes with noise, for each decal on the pixel). It does not depend on the opening: once is enough, same result
 void bfOpenings(float3 wp, float3 n)
@@ -170,7 +202,7 @@ void bfOpenings(float3 wp, float3 n)
         if (_BFOpenB[i].w < 0.5) { gone = true; break; }
         inExact = true;
     }
-    [branch] if (!gone && (paint || inExact)) gone = bfHoleField(wp, n, 0) < 0;
+    [branch] if (!gone && (paint || inExact)) gone = bfInHole(wp, n);
     if (gone) clip(-1);
 }
 

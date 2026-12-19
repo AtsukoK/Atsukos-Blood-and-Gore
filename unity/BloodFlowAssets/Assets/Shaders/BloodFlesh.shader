@@ -160,10 +160,15 @@ Shader "Atsuko/BloodFlow/Flesh"
                 else
                 {
                     cov = 1;
-                    float fib = vnoise2(float2(q.x * 7, q.y * 1.6) + seed);
-                    float3 muscle = _Muscle.rgb * (0.7 + 0.55 * fib) * (0.85 + 0.3 * vnoise2(q * 5 + seed));
+                    float3 muscle = 0;
                     float2 mg = 0;
-                    if (_MuscleOn > 0.5) muscle = pic(_MuscleTex, _MuscleTex_TexelSize, pp, seed * 1.7, _MuscleScale, float2(seed * 0.23, seed * 0.61), mg).rgb;
+                    // 1.2.91.28: not read where something else covers it fully (torn skin; ribs, gut and torn limb muscle deeper down)
+                    [branch] if (_MuscleOn < 0.5)
+                    {
+                        float fib = vnoise2(float2(q.x * 7, q.y * 1.6) + seed);
+                        muscle = _Muscle.rgb * (0.7 + 0.55 * fib) * (0.85 + 0.3 * vnoise2(q * 5 + seed));
+                    }
+                    else if (F >= 0.22 && (F < 1.71 || kind > 3.5)) muscle = pic(_MuscleTex, _MuscleTex_TexelSize, pp, seed * 1.7, _MuscleScale, float2(seed * 0.23, seed * 0.61), mg).rgb;
                     muscle *= _MuscleBoost.rgb;
                     // clotted blood lying in the wound: dark wet patches over every layer
                     float clot = saturate((vnoise2(q * 2.5 + seed * 1.7) * 0.65 + vnoise2(q * 7 + seed) * 0.35 - 0.45) * 4);
@@ -215,9 +220,15 @@ Shader "Atsuko/BloodFlow/Flesh"
                             if (kind > 0.5 && kind < 1.5)
                             {
                                 float2 lg = 0;
-                                float pore = vnoise2(q * 14 + seed) * 0.6 + vnoise2(q * 40) * 0.4;
-                                float3 lung = float3(0.36, 0.12, 0.12) * (0.55 + 0.7 * pore);
-                                if (_LungOn > 0.5) lung = pic(_LungTex, _LungTex_TexelSize, pp, seed * 2.1, _LungScale, float2(seed * 0.41, seed * 0.19), lg).rgb;
+                                float3 lung = 0;
+                                // 1.2.91.28: only where the body is open deep enough to show it
+                                [branch] if (cav <= 0) lung = 0;
+                                else if (_LungOn < 0.5)
+                                {
+                                    float pore = vnoise2(q * 14 + seed) * 0.6 + vnoise2(q * 40) * 0.4;
+                                    lung = float3(0.36, 0.12, 0.12) * (0.55 + 0.7 * pore);
+                                }
+                                else lung = pic(_LungTex, _LungTex_TexelSize, pp, seed * 2.1, _LungScale, float2(seed * 0.41, seed * 0.19), lg).rgb;
                                 float broke = saturate((vnoise2(q * 1.7 + seed * 5) - 0.3) * 3);
                                 if (_RibsOn > 0.5)
                                 {

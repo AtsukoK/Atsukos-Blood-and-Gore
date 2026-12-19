@@ -76,6 +76,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                 float2 o = 0; float R = i.d3.z;                          // 1.2.91.18: p = from the opening's middle, +y the way they run
                 float u = p.x;
                 if (abs(u) > R * 1.05) return 0;
+                if (p.y < -0.004 || p.y > R + 0.28 * grow * i.data.w + 0.01) return 0;   // 1.2.91.28: above the rim or past the longest one
                 float colW = 0.014;
                 float k = floor(u / colW);
                 float best = 0;
@@ -207,6 +208,9 @@ Shader "Atsuko/BloodFlow/CutEdge"
                 // the fat only in broken bits
                 if (_RimOn > 0.5)
                 {
+                    // 1.2.91.28: past the rim picture and its shadow nothing of this shows: no picture reads there
+                    [branch] if (ruv.y < 1.03 + 0.07 * _RimBurst || left > 0 || d < 0)
+                    {
                     // 1.2.91.16 (user picture): a torn rim of flesh flaps round the hole - star tears, flaps folded in, frayed strands, blood
                     // in the tears. Its shape and shading come from Textures/RimTorn.png (unwrapped round its hole: x = turn, y = radius),
                     // its colour from the flesh picture of the flesh look. Each opening turns it, mirrors it and wobbles it its own way.
@@ -250,6 +254,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                     rcol *= _RimBright;
                     col = lerp(col, rcol, a); cov = max(cov, a);
                     gloss = lerp(gloss, lerp(0.55, 0.92, max(rim.g, raw)), a);
+                    }
                 }
                 else
                 {

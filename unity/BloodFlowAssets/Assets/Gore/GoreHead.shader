@@ -44,11 +44,11 @@ Shader "Atsuko/Gore/Head"
         void keep(float3 cp)
         {
             if (_KeepCount < 0) return;
-            float best = -1;
+            float best = -1, n = 0.9 + 0.2 * hn3(cp * 150);   // 1.2.91.28: once, not per ball
             for (int i = 0; i < 4; i++)
             {
                 if (i >= (int)_KeepCount) break;
-                float r = _Keep[i].w * (0.9 + 0.2 * hn3(cp * 150));
+                float r = _Keep[i].w * n;
                 best = max(best, r - length(cp - _Keep[i].xyz));
             }
             clip(best);
@@ -107,18 +107,16 @@ Shader "Atsuko/Gore/Head"
             // the skin anyway or, where the model's head is smaller than this one, it poked out over the face like a red helmet
             if (_KeepCount >= 0 && depth < _Shell)
             {
-                float sb = -1;
+                float sb = -1, sn = 0.92 + 0.16 * hn3(cp * 120);
                 for (int k = 0; k < 8; k++)
                 {
                     if (k >= (int)_SkinCount) break;
-                    sb = max(sb, _SkinCut[k].w * (0.92 + 0.16 * hn3(cp * 120)) - length(cp - _SkinCut[k].xyz));
+                    sb = max(sb, _SkinCut[k].w * sn - length(cp - _SkinCut[k].xyz));
                 }
                 clip(sb);
             }
             float3 col; float smooth; float hgt;
             float bl = saturate((fbm(q * 0.8) - (0.78 - _Blood * 0.5)) * 5);
-            float thick = saturate((fbm(q * 0.8 + 3.1) - 0.5) * 3);
-            float3 blood = lerp(_BloodCol.rgb, _BloodDark.rgb, thick) * (0.8 + 0.4 * hn3(q * 6));
 
             if (face < 0)
             {
@@ -170,7 +168,12 @@ Shader "Atsuko/Gore/Head"
                 col = lerp(col, _Fat.rgb * (0.85 + 0.3 * hn3(q * 14)), fat);
                 smooth = lerp(0.55, 0.7, fat); hgt = fib * 0.35 + fbm(q * 6) * 0.2; bl = max(bl * 0.8, 0.15);
             }
-            col = lerp(col, blood, bl);
+            [branch] if (bl > 0)   // 1.2.91.28: the blood's own look only where there is blood
+            {
+                float thick = saturate((fbm(q * 0.8 + 3.1) - 0.5) * 3);
+                float3 blood = lerp(_BloodCol.rgb, _BloodDark.rgb, thick) * (0.8 + 0.4 * hn3(q * 6));
+                col = lerp(col, blood, bl);
+            }
             smooth = lerp(smooth, 0.88, bl);
             float3 n = bumpFromHeight(v.wp, wn, hgt * _Bump);
             return gpack(col, smooth, n, 1);
