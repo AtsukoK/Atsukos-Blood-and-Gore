@@ -10,8 +10,9 @@ namespace Atsuko.Gore
     // Thrown pieces get a box collider + rigidbody; at most Plugin.MaxGibs at once (the oldest go first).
     internal static class Gibs
     {
-        internal static GameObject Skull, Brain, BrainPieces, Meat, BoneModel, Torso, Guts;
-        static Material[] skullM, brainM, meatM, boneM, torsoM, gutsM;
+        internal static GameObject Skull, Brain, BrainPieces, Meat, BoneModel, Torso, Guts, GutStrips;
+        static Material[] skullM, brainM, meatM, boneM, torsoM, gutsM, stripM;
+        internal static Material GutStripMat() => stripM != null ? stripM[0] : null;   // 1.2.91.23
         static readonly Queue<GameObject> thrown = new Queue<GameObject>();
 
         // 1.0.107: every thrown piece gone at once (GoreApi.ClearPieces, the Body Cleanup mod)
@@ -85,6 +86,7 @@ namespace Atsuko.Gore
             BoneModel = b.LoadAsset<GameObject>(M + "Bone/bone.fbx");
             Torso = b.LoadAsset<GameObject>(M + "Torso/torso_pieces.fbx");
             Guts = b.LoadAsset<GameObject>(M + "Guts/guts_pieces.fbx");
+            GutStrips = b.LoadAsset<GameObject>(M + "GutStrips/strips.fbx");   // 1.2.91.23
             HeadCore = b.LoadAsset<GameObject>(M + "Head/head_core.fbx");
             HeadField = b.LoadAsset<Texture3D>(M + "Head/head_field.asset");
             HeadMorph.SkullModel = b.LoadAsset<GameObject>(M + "Skull/skull.fbx"); HeadMorph.Wet = b.LoadAsset<Shader>("Assets/Gore/GoreSkinWet.shader");   // 1.2.49
@@ -100,6 +102,7 @@ namespace Atsuko.Gore
             Plugin.RibBloodAmt.SettingChanged += (_, __) => RibBlood();
             Plugin.RibFilm.SettingChanged += (_, __) => RibBlood();   // 1.2.91.20
             gutsM = Mats(b, M + "Guts/guts", new Color(0.85f, 0.7f, 0.68f), 0.4f, 0f, 1f, 3f);
+            if (GutStrips != null) { stripM = Mats(b, M + "GutStrips/strips", new Color(0.85f, 0.66f, 0.63f), 0.45f, 0f); stripM[0].SetFloat("_Rest", 1f); }
             Plugin.Log.LogInfo($"[Gore] models: skull {Skull != null}, brain {Brain != null}, brain chunks {BrainPieces != null}, meat {Meat != null}, bone {BoneModel != null}, ribcage {Torso != null}, organs {Guts != null}");
         }
 

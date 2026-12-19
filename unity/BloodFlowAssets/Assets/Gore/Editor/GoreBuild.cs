@@ -18,6 +18,7 @@ public static class GoreBuild
     const string Brain = "Assets/Gore/Models/Brain/";
     const string TorsoD = "Assets/Gore/Models/Torso/";
     const string GutsD = "Assets/Gore/Models/Guts/";
+    const string StripD = "Assets/Gore/Models/GutStrips/";
     const string HeadD = "Assets/Gore/Models/Head/";
     const string HeadShader = "Assets/Gore/GoreHead.shader";
     internal static readonly string[] Assets = {
@@ -27,13 +28,14 @@ public static class GoreBuild
         BoneM + "bone.fbx", BoneM + "bone_basecolor.png", BoneM + "bone_normal.png", BoneM + "bone_roughness.png",
         Brain + "brain.fbx", Brain + "brain_pieces.fbx", Brain + "brain_basecolor.png", Brain + "brain_normal.png", Brain + "brain_roughness.png",
         TorsoD + "torso_pieces.fbx", TorsoD + "torso_basecolor.png", TorsoD + "torso_normal.png", TorsoD + "torso_roughness.png",
-        GutsD + "guts_pieces.fbx", GutsD + "guts_basecolor.png", GutsD + "guts_normal.png", GutsD + "guts_roughness.png" };
+        GutsD + "guts_pieces.fbx", GutsD + "guts_basecolor.png", GutsD + "guts_normal.png", GutsD + "guts_roughness.png",
+        StripD + "strips.fbx", StripD + "strips_basecolor.png", StripD + "strips_normal.png", StripD + "strips_roughness.png" };
 
     // models: no materials of their own (the plugin makes them), meshes kept as they are; normal maps as normal maps, roughness linear
     internal static void PrepareModels()
     {
         MakeHeadField();
-        foreach (var dir in new[] { Skull, Meat, BoneM, Brain, TorsoD, GutsD, HeadD })
+        foreach (var dir in new[] { Skull, Meat, BoneM, Brain, TorsoD, GutsD, StripD, HeadD })
             foreach (var f in Directory.GetFiles(dir))
             {
                 string a = f.Replace('\\', '/');

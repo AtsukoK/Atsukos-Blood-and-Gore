@@ -139,6 +139,7 @@ namespace Atsuko.BloodFlow
             {
                 if (Atsuko.Gore.Plugin.Flesh != null) { var m = Atsuko.Gore.Cutter.FleshMat(0, 0.05f); UnityEngine.Object.Destroy(m); }
                 if (Atsuko.Gore.Plugin.Flesh != null && Atsuko.Gore.Plugin.TornStumps.Value) Atsuko.Gore.Stump.Warm();   // 1.2.91.21
+                if (Atsuko.Gore.Plugin.HangGuts.Value > 0) Atsuko.Gore.GutRope.Warm();   // 1.2.91.23
                 if (Atsuko.Gore.Gibs.HeadReady) Atsuko.Gore.Gibs.HeadMat(true);   // kept: the shared one
                 if (Atsuko.Gore.Gibs.HeadReady) Atsuko.Gore.Gibs.HeadBloodyMat();   // kept: the shared one
             }

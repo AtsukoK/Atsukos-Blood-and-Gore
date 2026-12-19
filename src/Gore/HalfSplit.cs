@@ -246,6 +246,17 @@ namespace Atsuko.Gore
             }
             foreach (var rb in ((Component)p).GetComponentsInChildren<Rigidbody>(true))
                 if (rb != null && !rb.isKinematic && !upper.Contains(rb.transform) && rb.GetComponent<JointAnchor>() == null) rb.velocity += -away * push * 0.25f;
+            // 1.2.91.23: guts hanging out of both halves
+            int guts = Plugin.HangGuts.Value;
+            if (guts > 0)
+            {
+                try
+                {
+                    GutRope.Spawn(pelvis, C, ax, rad, Random.Range(Mathf.Max(1, guts - 1), guts + 2), -away * push * 0.25f);
+                    GutRope.Spawn(s1, C, -ax, rad, Random.Range(Mathf.Max(1, guts - 1), guts + 2), vel);
+                }
+                catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] hanging guts: " + e.Message); }
+            }
             Plugin.Detail($"[Gore] ragdoll cut in half: joints freed {freed}, skins split {split} (+ {oneSide} on one side only), triangles out {dropped}, edges {lowEdge.Count}/{upEdge.Count}, radius {rad:0.000}, upper parts pushed {pushed}");
             return true;
         }

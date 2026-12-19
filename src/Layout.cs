@@ -80,7 +80,7 @@ namespace Atsuko.BloodFlow
                 "Killing shot takes the limb (chance)", "Limbs come off only once cut open", "Limb off: flung back first", "Limb off: fling time (s)", "Cut limbs use physics",
                 "Cut limbs keep physics (seconds)");
             Put("16. Gore: explosions", "Explosions tear limbs off", "Explosion: limb torn off (chance)", "Explosion: big ribcage opening chance", "Explosion: head blown open chance", "Explosion: limbs torn off at most",
-                "Explosion: pieces out at most (share of the body)", "Explosion: cut in half (experimental)",
+                "Explosion: pieces out at most (share of the body)", "Explosion: cut in half (experimental)", "Cut in half: hanging guts",
                 "Explosion: cut in half keeps both halves ragdolls", "Explosion: upper body blast", "Explosion: upper body blast within (m)",
                 "Explosion: upper body blast chance", "Explosion: cut in half chance", "Explosion: cut in half chance on a direct hit",
                 "Explosion: cut in half within (m)", "Explosions tear dead bodies further", "Explosions open the chest (cut mode)",

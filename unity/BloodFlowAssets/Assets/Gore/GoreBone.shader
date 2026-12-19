@@ -14,6 +14,7 @@ Shader "Atsuko/Gore/Bone"
         _Part ("0 outer, 1 inner wall, 2 bone break, 3 soft tissue break (brain)", Float) = 0
         _Blood ("Blood coat 0..1", Float) = 0.5
         _Film ("Blood as a thin see-through film 0..1 (1.2.91.20, ribs)", Float) = 0
+        _Rest ("Pattern by the place at rest in uv1 (1.2.91.23, skinned guts)", Float) = 0
         _Seed ("Seed", Float) = 1
         _Scale ("Pattern size (m)", Float) = 0.03
         _Tint ("Bone tint", Color) = (0.72, 0.64, 0.54, 1)
@@ -39,9 +40,11 @@ Shader "Atsuko/Gore/Bone"
         #include "GoreCut.cginc"
 
         #include "GoreWobble.cginc"
+        float _Rest;
         gv2f gvertw(appdata_full v)
         {
             gv2f o = gvert(v);
+            if (_Rest > 0.5) o.lp = v.texcoord1.xyz;
             if (_WobP.w > 0.5) { goreWobble(v.vertex.xyz, o.wp, o.wn); o.pos = mul(UNITY_MATRIX_VP, float4(o.wp, 1)); }
             return o;
         }
