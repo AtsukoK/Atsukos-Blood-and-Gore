@@ -101,6 +101,9 @@ namespace Atsuko.Gore
                 var rs = rt != null ? AccessTools.DeclaredMethod(rt, "Start") : null;
                 if (rs != null) h.Patch(rs, postfix: new HarmonyMethod(typeof(Ragdolls), nameof(RagdollStartPost)));
                 else Plugin.Log.LogWarning("[Gore] ragdoll Start not found: a rebuilt ragdoll of a halved body may pull the halves together");
+                var sl = AccessTools.Method(typeof(EFT.AssetsManager.PlayerRigidbodySleepHierarchy), "TryPutToSleep");
+                if (sl != null) h.Patch(sl, prefix: new HarmonyMethod(typeof(Ragdolls), nameof(SleepPre)));
+                else Plugin.Log.LogWarning("[Gore] TryPutToSleep not found: parts of a falling body may stiffen early");
                 var ex = System.Linq.Enumerable.FirstOrDefault(typeof(Grenade).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public), m => m.Name == nameof(Grenade.Explosion) && m.GetParameters().Length >= 3);   // 1.0.7: the static one (the instance overload has no parameters: patch failed)
                 if (ex != null) h.Patch(ex, postfix: new HarmonyMethod(typeof(Ragdolls), nameof(BlastPost)));
                 else Plugin.Log.LogWarning("[Gore] Grenade.Explosion not found: no blast pushes on bodies");
@@ -128,10 +131,62 @@ namespace Atsuko.Gore
                 NoteDeath(__instance);
                 if (!On) return;
                 if (__instance.Ragdoll != null) __instance.Ragdoll._keepRigidbody = true;
+                NoteParts(__instance);
                 Track(__instance);
                 BodySync.OnRagdoll(__instance);   // 1.2.47
             }
             catch { }
+        }
+
+        // 1.2.91.22 (user: ragdolls freeze shortly after death): from 1 s after death the game puts every part that is slow for one
+        // frame to sleep, and keeps it asleep for good, the pelvis first and then what hangs on it: a body tipping over, or slow for
+        // a moment, stiffened in that pose although "Body stays loose" held the body as a whole. Now no part is put to sleep
+        // before that time, within 3 s of a push, or before the whole body has been slow for 0.6 s on end.
+        sealed class CalmState { public Corpse C; public EFT.AssetsManager.PlayerRigidbodySleepHierarchy[] Parts; public float Since = -1f; public int Frame = -1; }
+        static readonly Dictionary<Corpse, CalmState> calms = new Dictionary<Corpse, CalmState>();
+        static readonly Dictionary<EFT.AssetsManager.PlayerRigidbodySleepHierarchy, CalmState> partOf = new Dictionary<EFT.AssetsManager.PlayerRigidbodySleepHierarchy, CalmState>();
+        internal static int SleepHeld;
+        static void NoteParts(Corpse c)
+        {
+            var l = c.Ragdoll?._rigidbodySleepHierarchy;
+            if (l == null) return;
+            if (calms.Count > 300)
+            {
+                var gone = new List<Corpse>();
+                foreach (var kv in calms) if (kv.Key == null) gone.Add(kv.Key);
+                foreach (var g in gone) { foreach (var x in calms[g].Parts) if (x != null) partOf.Remove(x); calms.Remove(g); }
+            }
+            var s = new CalmState { C = c, Parts = l.ToArray() };
+            calms[c] = s;
+            foreach (var x in s.Parts) if (x != null) { x.Reset(); partOf[x] = s; }
+        }
+        static bool Calm(CalmState s, float now)
+        {
+            if (s.Frame != Time.frameCount)
+            {
+                s.Frame = Time.frameCount;
+                float lim = Mathf.Max(EFTHardSettings.Instance.CorpseEnergyToSleep, 0.005f); bool slow = true;
+                foreach (var x in s.Parts)
+                {
+                    Rigidbody rb = null; try { rb = x != null && x.RigidbodySpawner != null ? x.RigidbodySpawner.Rigidbody : null; } catch { }
+                    if (rb != null && !rb.isKinematic && rb.GetMassNormalizedKineticEnergy() >= lim) { slow = false; break; }
+                }
+                if (!slow) s.Since = -1f; else if (s.Since < 0f) s.Since = now;
+            }
+            return s.Since >= 0f && now - s.Since > 0.6f;
+        }
+        static bool SleepPre(EFT.AssetsManager.PlayerRigidbodySleepHierarchy __instance, ref bool __result)
+        {
+            try
+            {
+                if (!On || __instance == null || !partOf.TryGetValue(__instance, out var s) || s.C == null || BodySync.Following(s.C)) return true;
+                float now = Time.time;
+                bool young = born.TryGetValue(s.C, out var b) && now - b < Plugin.RagdollAwake.Value;
+                bool pushed = lastPush.TryGetValue(s.C, out var p) && now - p < 3f;
+                if (!Calm(s, now) || young || pushed) { SleepHeld++; __result = false; return false; }
+            }
+            catch { }
+            return true;
         }
 
         // the game asks every frame whether the body lies still (then it is frozen): not while it is young or was just pushed
@@ -139,8 +194,9 @@ namespace Atsuko.Gore
         {
             if (!__result || !On || __instance == null) return;
             float now = Time.time;
-            if (!firstStill.TryGetValue(__instance, out var f)) { firstStill[__instance] = f = now; }
+            if (!born.TryGetValue(__instance, out var f) && !firstStill.TryGetValue(__instance, out f)) { firstStill[__instance] = f = now; }
             bool young = now - f < Plugin.RagdollAwake.Value;
+            if (!young && now - f < 25f && calms.TryGetValue(__instance, out var cm) && !Calm(cm, now)) { __result = false; return; }   // the game's 15 s limit: not while it still moves
             bool pushed = lastPush.TryGetValue(__instance, out var p) && now - p < 3f;
             if (young || pushed) __result = false;
         }
