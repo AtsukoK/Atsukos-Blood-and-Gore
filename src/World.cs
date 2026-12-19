@@ -65,7 +65,11 @@ namespace Atsuko.BloodFlow
         static readonly Color bodyFresh = new Color(0.11f, 0.005f, 0.003f, 1f), bodyDark = new Color(0.06f, 0.002f, 0.0015f, 1f);
         internal static Vector4 FleshTint()
         {
-            if (!Plugin.DarkFlesh.Value) return Vector4.one;
+            return LookTint(Plugin.DarkFlesh.Value);
+        }
+        static Vector4 LookTint(bool dark)
+        {
+            if (!dark) return Vector4.one;
             float k = Plugin.DarkFleshAmount.Value;
             return new Vector4(k, k * 0.78f, k * 0.72f, 1f);
         }
@@ -81,14 +85,19 @@ namespace Atsuko.BloodFlow
                 if (muscle != null) m.SetTexture("_MuscleTex", muscle);
                 m.SetVector("_MuscleBoost", boost); m.SetVector("_FleshTint", tint);
             }
+            // 1.2.91.20 (user): the rim has its own dark switch
+            bool darkRim = Atsuko.Gore.Plugin.RimDark != null && Atsuko.Gore.Plugin.RimDark.Value;
+            Vector4 rimTint = LookTint(darkRim);
+            var rimMuscle = darkRim && MuscleDarkTex != null ? MuscleDarkTex : MuscleTex;
+            Vector4 rimBoost = darkRim && MuscleDarkTex != null ? new Vector4(1f / 0.7f, 1f / (0.7f * 0.78f), 1f / (0.7f * 0.72f), 1f) : Vector4.one;
             if (CutEdges != null) foreach (var m in CutEdges.Mats)
             {
                 if (m == null) continue;
-                bool rim = RimTex != null && muscle != null && (Atsuko.Gore.Plugin.RimPicture == null || Atsuko.Gore.Plugin.RimPicture.Value);
+                bool rim = RimTex != null && rimMuscle != null && (Atsuko.Gore.Plugin.RimPicture == null || Atsuko.Gore.Plugin.RimPicture.Value);
                 m.SetFloat("_RimOn", rim ? 1f : 0f);
                 if (RimTex != null) m.SetTexture("_RimTex", RimTex);
-                if (muscle != null) m.SetTexture("_RimFlesh", muscle);
-                m.SetVector("_MuscleBoost", boost); m.SetVector("_FleshTint", tint);
+                if (rimMuscle != null) m.SetTexture("_RimFlesh", rimMuscle);
+                m.SetVector("_MuscleBoost", rimBoost); m.SetVector("_FleshTint", rimTint);
                 m.SetFloat("_RimBright", Atsuko.Gore.Plugin.RimBright != null ? Atsuko.Gore.Plugin.RimBright.Value : 1f);   // 1.2.91.19
                 m.SetFloat("_RimBurst", Atsuko.Gore.Plugin.RimBurst != null ? Atsuko.Gore.Plugin.RimBurst.Value : 0f);
             }
