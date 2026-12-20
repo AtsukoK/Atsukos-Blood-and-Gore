@@ -18,8 +18,9 @@ namespace Atsuko.Gore
             public Matrix4x4 M;            // localToWorld when last looked at
             public float StillSince;
             public Group G;                 // merged into (null = drawn itself)
+            public bool Child;              // a bone in a stump / face: moves only with it (1.2.91.39: not checked itself)
         }
-        sealed class Group { public readonly List<Piece> Pieces = new List<Piece>(); public readonly List<GameObject> Made = new List<GameObject>(); public bool Dead; }
+        sealed class Group { public readonly List<Piece> Pieces = new List<Piece>(); public readonly List<GameObject> Made = new List<GameObject>(); public bool Dead; public int Id; }
         sealed class Src { public Vector3[] V, N; public Vector4[] T; public Vector2[] U; public int[][] Tri; }
         sealed class Part { public Src S; public int Sub; public Matrix4x4 M; public float Seed, Scale; }
         sealed class Out { public Material Mat; public int Layer; public readonly List<Part> Parts = new List<Part>(); public Vector3[] V, N; public Vector4[] T, U1, U2; public Vector2[] U; public int[] I; }
@@ -31,7 +32,7 @@ namespace Atsuko.Gore
         static readonly List<Job> jobs = new List<Job>();
         static readonly Dictionary<Mesh, Src> shared = new Dictionary<Mesh, Src>();   // the bone model's mesh (one for all)
         static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
-        static float nextScan, nextClean; static int logs;
+        static float nextScan, nextClean; static int logs, groupIds;
         internal static int Merges, Splits, PiecesMerged;
         const float Cell = 4f, Quiet = 2f;
 
@@ -45,6 +46,7 @@ namespace Atsuko.Gore
             {
                 if (r == null || byR.ContainsKey(r)) continue;
                 var p = new Piece { R = r, T = r.transform, F = r.GetComponent<MeshFilter>(), StillSince = Time.time };
+                for (var up = p.T.parent; up != null && !p.Child; up = up.parent) if (up.name.StartsWith("Gore stump") || up.name.StartsWith("Gore cut face")) p.Child = true;
                 p.M = p.T.localToWorldMatrix; p.T.hasChanged = false;
                 pieces.Add(p); byR[r] = p;
             }
@@ -87,11 +89,18 @@ namespace Atsuko.Gore
         internal static void Tick()
         {
             // the merged pieces: one moved, went, or was switched on by someone else -> its cell's merge is undone
+            // 1.2.91.39 (82 bodies: 0.7 ms): each frame only the stumps / faces themselves (their bones move with them); whether a
+            // piece was switched on again by something else or removed, every 8th frame of a cell
+            int fc = Time.frameCount;
             for (int i = groups.Count - 1; i >= 0; i--)
             {
                 var g = groups[i];
+                bool full = (fc + g.Id) % 8 == 0;
                 foreach (var p in g.Pieces)
-                    if (p.R == null || p.T == null || p.R.enabled || Moved(p)) { Split(g); break; }
+                {
+                    if (p.Child && !full) continue;
+                    if (p.T == null || p.R == null || full && p.R.enabled || Moved(p)) { Split(g); break; }
+                }
             }
             if (!On) { if (groups.Count > 0) SplitAll(); return; }
             for (int i = jobs.Count - 1; i >= 0; i--)
@@ -166,7 +175,7 @@ namespace Atsuko.Gore
         static bool Begin(List<Piece> list, Vector3 origin)
         {
             var outs = new Dictionary<string, Out>();
-            var g = new Group();
+            var g = new Group { Id = ++groupIds };
             foreach (var p in list)
             {
                 var mesh = p.F.sharedMesh;

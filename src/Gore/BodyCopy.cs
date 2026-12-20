@@ -55,6 +55,7 @@ namespace Atsuko.Gore
             public Transform[] Bones = new Transform[0];
             public double LocalSig = double.NaN;
             public int Computed = -1, Id, SeenVer = -1;
+            public BodyBones BB;   // 1.2.91.39: the bones of its whole body, checked once a frame for all its renderers
             public readonly Vector4[] WA = new Vector4[MaxHoles], WB = new Vector4[MaxHoles], WC = new Vector4[MaxHoles];
             public int WN;
         }
@@ -168,7 +169,7 @@ namespace Atsuko.Gore
             {
                 nextKeepLog = Time.time + 30f;
                 int vis = 0, sw = 0, en = 0; foreach (var r in keepTmp) { if (r.isVisible) vis++; if (IsSwapped(r)) sw++; if (r.enabled && r.gameObject.activeInHierarchy) en++; }
-                Plugin.Log.LogInfo($"[Gore] shader holes check: {keepTmp.Count} renderers with holes, {sw} still on our shader, {en} enabled, {vis} visible; swapped back {ReSwapped} in all; own materials {OwnMade} (freed {OwnFreed}, kept {OwnKept}), insides freed with their objects {OwnedMesh.Freed}, property blocks found replaced {MpbLost}; writes skipped on still bodies {StillSkipped} (not worked out at all {FastSkipped}, bone checks {BoneChecks})");
+                Plugin.Log.LogInfo($"[Gore] shader holes check: {keepTmp.Count} renderers with holes, {sw} still on our shader, {en} enabled, {vis} visible; swapped back {ReSwapped} in all; own materials {OwnMade} (freed {OwnFreed}, kept {OwnKept}), insides freed with their objects {OwnedMesh.Freed}, property blocks found replaced {MpbLost}; writes skipped on still bodies {StillSkipped} (not worked out at all {FastSkipped}, bone checks {BoneChecks}, hole field reused {FieldReused})");
             }
             foreach (var r in keepTmp)
             {
@@ -432,8 +433,21 @@ namespace Atsuko.Gore
         static int lastField = -1, fieldN;
         internal static int FieldCount => fieldN;
         static readonly Dictionary<(float, int, int, int), int> fieldIdx = new Dictionary<(float, int, int, int), int>();
+        // 1.2.91.39: the field is built again only when a body's holes were worked out this frame, a hole was made, or the camera moved
+        // 25 cm / turned 5 degrees (which renderers are seen and which are nearest); else last frame's stays set
+        static int anyComputed = -1, fieldVer = -1; static Vector3 fieldCamP, fieldCamF; static bool fieldPaused;
+        internal static int FieldReused;
         internal static void PushField()
         {
+            var cam0 = Camera.main;
+            if (cam0 != null)
+            {
+                var ct = cam0.transform; Vector3 cpos = ct.position, cfwd = ct.forward;
+                bool same = anyComputed != Time.frameCount && fieldVer == dataVer && fieldPaused == Paused
+                    && (cpos - fieldCamP).sqrMagnitude < 0.25f * 0.25f && Vector3.Dot(cfwd, fieldCamF) > 0.9962f;
+                if (same) { FieldReused++; return; }
+                fieldCamP = cpos; fieldCamF = cfwd; fieldVer = dataVer; fieldPaused = Paused;
+            }
             field.Clear();
             if (states.Count > 0 && Plugin.BodyShader != null && !Paused)
             {
@@ -850,6 +864,31 @@ namespace Atsuko.Gore
             return s.Moved > since;
         }
         static readonly HashSet<Transform> boneTmp = new HashSet<Transform>();
+        // 1.2.91.39 (82 bodies: 30,000 bone checks a frame, every holed cloth piece checking the same bones of its body): the bones of
+        // all a body's holed renderers together, read once a frame; each renderer only asks when its body last moved
+        internal sealed class BodyBones { public readonly HashSet<Transform> Set = new HashSet<Transform>(); public Transform[] Arr = new Transform[0]; public bool Dirty; public int Checked = -1, LastMoved = -1; }
+        static readonly Dictionary<Transform, BodyBones> bodyBones = new Dictionary<Transform, BodyBones>();
+        static int LastMove(Transform t, int frame)
+        {
+            if (t == null) return -1;
+            if (!snaps.TryGetValue(t, out var s)) { snaps[t] = s = new Snap { P = t.position, Q = t.rotation, Seen = frame, Moved = frame }; return frame; }
+            if (s.Seen != frame)
+            {
+                s.Seen = frame;
+                Vector3 p = t.position; Quaternion q = t.rotation;
+                if (p != s.P || q != s.Q) { s.P = p; s.Q = q; s.Moved = frame; }
+            }
+            return s.Moved;
+        }
+        static int BodyMoved(BodyBones bb, int frame)
+        {
+            if (bb.Checked == frame) return bb.LastMoved;
+            bb.Checked = frame;
+            if (bb.Dirty) { bb.Dirty = false; bb.Set.RemoveWhere(t => t == null); bb.Arr = new Transform[bb.Set.Count]; bb.Set.CopyTo(bb.Arr); }
+            int last = bb.LastMoved;
+            for (int i = 0; i < bb.Arr.Length; i++) { BoneChecks++; int m = LastMove(bb.Arr[i], frame); if (m > last) last = m; }
+            return bb.LastMoved = last;
+        }
         static double V3(Vector3 v, double k) => (v.x * 1.000003 + v.y * 3.000017 + v.z * 7.000041) * k;
         // the hole / cut data in bone space (no engine calls): changes when a hole or cut is added, merged or changed
         static double LocalSigOf(State st)
@@ -874,13 +913,20 @@ namespace Atsuko.Gore
                 }
             return sig;
         }
-        static void CollectBones(State st)
+        static void CollectBones(State st, Renderer r)
         {
             boneTmp.Clear();
             foreach (var h in st.Holes) { if (h.Bone != null) boneTmp.Add(h.Bone); if (h.Bone2 != null && h.W > 0f) boneTmp.Add(h.Bone2); }
             foreach (var c in st.Cuts) if (c.T != null) boneTmp.Add(c.T);
             if (st.Cuts.Count > 0 && st.Segs != null) foreach (var g in st.Segs) { if (g.TA != null) boneTmp.Add(g.TA); if (g.TB != null) boneTmp.Add(g.TB); }
             st.Bones = new Transform[boneTmp.Count]; boneTmp.CopyTo(st.Bones);
+            if (st.BB == null)
+            {
+                Transform root = null;
+                try { var pl = r.GetComponentInParent<EFT.Player>(); root = pl != null ? ((Component)pl).transform : r.transform.root; } catch { root = r.transform.root; }
+                if (!bodyBones.TryGetValue(root, out st.BB)) bodyBones[root] = st.BB = new BodyBones();
+            }
+            foreach (var t in st.Bones) if (st.BB.Set.Add(t)) st.BB.Dirty = true;
         }
         internal static int BoneChecks, FastSkipped, SigsWorked;
         // 1.2.91.37 (80 bodies: this late update still 3 ms): the hole / cut data is only read again when something that changes it
@@ -897,6 +943,9 @@ namespace Atsuko.Gore
                 List<Transform> dead = null;
                 foreach (var k in snaps.Keys) if (k == null) (dead ?? (dead = new List<Transform>())).Add(k);
                 if (dead != null) foreach (var k in dead) snaps.Remove(k);
+                List<Transform> deadB = null;
+                foreach (var k in bodyBones.Keys) if (k == null) (deadB ?? (deadB = new List<Transform>())).Add(k);
+                if (deadB != null) foreach (var k in deadB) bodyBones.Remove(k);
             }
             List<Renderer> gone = null;
             foreach (var kv in states)
@@ -913,9 +962,9 @@ namespace Atsuko.Gore
                 double local;
                 if (st.SeenVer != dataVer || checkBlock) { local = LocalSigOf(st); st.SeenVer = dataVer; SigsWorked++; }
                 else local = st.LocalSig;
-                if (local != st.LocalSig) CollectBones(st);
+                if (local != st.LocalSig || st.BB == null) CollectBones(st, r);
                 bool moved = false;
-                for (int i = 0; i < st.Bones.Length && !moved; i++) { BoneChecks++; if (MovedSince(st.Bones[i], st.Computed, frame)) moved = true; }
+                moved = BodyMoved(st.BB, frame) > st.Computed;
                 if (!fresh && !moved && !checkBlock && local == st.LocalSig) { FastSkipped++; StillSkipped++; continue; }
                 r.GetPropertyBlock(Mpb);
                 // 1.1.21 (user: shots and even blast openings no longer cut clothes; log: the renderers keep our shader): is the
@@ -959,7 +1008,7 @@ namespace Atsuko.Gore
                 for (int i = 0; i < nc; i++) sig += Sig4(CP[i], 101 + i) + Sig4(CX[i], 131 + i) + Sig4(CE[i], 161 + i);
                 for (int i = 0; i < ns; i++) sig += Sig4(SA[i], 211 + i) + Sig4(SB[i], 271 + i);
                 bool blockOurs = Mathf.Approximately(Mpb.GetFloat(_HoleCount), n) && Mathf.Approximately(Mpb.GetFloat(_CutCount), nc);
-                st.Computed = frame; st.LocalSig = local;
+                st.Computed = frame; st.LocalSig = local; anyComputed = frame;
                 st.WN = n; for (int i = 0; i < n; i++) { st.WA[i] = A[i]; st.WB[i] = B[i]; st.WC[i] = C[i]; }
                 if (!fresh && blockOurs && sig == st.Sig) { StillSkipped++; continue; }
                 st.Sig = sig;
