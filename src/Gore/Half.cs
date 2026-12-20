@@ -14,9 +14,8 @@ namespace Atsuko.Gore
     {
         static readonly Dictionary<Player, float> blastDone = new Dictionary<Player, float>();
         static readonly Dictionary<Player, float> halfBonus = new Dictionary<Player, float>();   // 1.0.46
-        static readonly List<(Vector3 at, float reach, float when)> deadBlasts = new List<(Vector3, float, float)>();
 
-        internal static bool Half(Player p, Vector3 src, bool known, bool dead)
+        internal static bool Half(Player p, Vector3 src, bool known, bool dead, Vector3? from = null)
         {
             if (!Plugin.HalfOn.Value || !Plugin.Dismember.Value || p == null) return false;
             if (BodySync.Replay != null && !halfForce) return false;   // 1.2.91.29: a replay says itself who was cut in half
@@ -45,7 +44,8 @@ namespace Atsuko.Gore
                 }
             }
             catch { }
-            if (d > within && !halfForce) { Plugin.Detail($"[Gore] cut in half on {p.Profile?.Nickname}: blast too far from the torso ({d:0.00} m, needs {within:0.0})"); return false; }
+            // 1.2.91.30: a blast a little too far makes the next one likelier too (+0.08, half of a lost close one)
+            if (d > within && !halfForce) { if (known && d < within * 2f) { halfBonus.TryGetValue(p, out float nb); halfBonus[p] = Mathf.Max(nb, Mathf.Min(nb + 0.08f, 0.45f)); } Plugin.Detail($"[Gore] cut in half on {p.Profile?.Nickname}: blast too far from the torso ({d:0.00} m, needs {within:0.0})"); return false; }
             // a direct hit (impact grenade on the body) counts double; then less the farther it was, none past the limit
             // 1.0.42 (user: direct HEDP hits still did not split anyone; log: 0.32 m rolled 50 % and lost, 0.92 m only 10 %): a direct hit
             // (under 0.5 m) has its own high chance; out from there it falls from 1.6x to 0.5x the base chance at the limit
@@ -64,7 +64,7 @@ namespace Atsuko.Gore
                 return false;
             }
             halfBonus.Remove(p);
-            Vector3 away = waist - src; away.y = Mathf.Max(away.y, 0f);
+            Vector3 away = waist - (from ?? src); away.y = Mathf.Max(away.y, 0f);
             away = away.sqrMagnitude > 1e-4f ? away.normalized : UnityEngine.Random.onUnitSphere;
             float near = Mathf.Clamp01(1f - d / Mathf.Max(within, 0.1f));
             float push = Mathf.Lerp(3.5f, 6f, near) * Plugin.BlastThrow.Value;
@@ -215,13 +215,46 @@ namespace Atsuko.Gore
             return opened;
         }
 
-        // Ragdolls.BlastPost: every blast; the dead bodies near it are handled a moment later (the ones it killed go through OnDeath)
+        // Ragdolls.BlastPost: every blast; the dead bodies near it are handled a moment later (the ones it killed go through OnDeath).
+        // 1.2.91.30 (user: dead bodies hardly split from explosions, one took no explosion damage at all; recording of that raid: 42
+        // blasts within 1.7 m of a body, but only 21 when it was measured 0.35 s later, as the same blast had thrown the body away by
+        // then; within 1.2 m 21 and 5): where the blast was as seen from each body is noted at the blast itself, before the push, and
+        // everything after uses that. The bodies come from the list of corpses: the search for hit boxes round the blast stopped at 256
+        // things of any kind (walls, loot, gibs, parts of other bodies), so bodies lying among many others were often never found.
+        sealed class DeadHit { public Player P; public Vector3 Local; public float D; public bool Halved; }
+        sealed class DeadBlastJob { public Vector3 At; public float Reach, T, When; public List<DeadHit> Hits; }
+        static readonly List<DeadBlastJob> deadBlasts = new List<DeadBlastJob>();
+        static readonly Dictionary<Player, float> killDone = new Dictionary<Player, float>();   // when an explosion kill did this body
+        static readonly Dictionary<Player, float> deadDone = new Dictionary<Player, float>();   // when a blast on the dead body did it
+
         internal static void BlastAt(Vector3 at, float reach)
         {
-            if (deadBlasts.Count < 8) deadBlasts.Add((at, reach, Time.time + 0.35f));
+            if (!Plugin.DeadBlasts.Value || Plugin.Flesh == null || reach < 1.5f) return;   // explosive rounds' tiny blasts: no
+            if (GoreOps.Blasts && !BodySync.IAmLead) return;   // 1.2.47: in a synced Fika raid the lead decides and sends
+            if (deadBlasts.Count >= 32) { Plugin.Detail("[Gore] blast on dead bodies: 32 still waiting, this one left out"); return; }
+            try
+            {
+                float r = Mathf.Min(reach, 4f);
+                List<DeadHit> hits = null;
+                foreach (var c in Ragdolls.Corpses)
+                {
+                    if (c == null) continue;
+                    var p = BodySync.PlayerOf(c);
+                    if (p == null || p.IsYourPlayer) continue;
+                    // 1.0.41: where the body really lies (the ragdoll's pelvis): p.Position stays where he died
+                    var an = GoreOps.Anchor(p);
+                    float d = Vector3.Distance(an.position, at);
+                    bool halved = Cutter.IsHalved(p);
+                    // the upper half of a body cut in half lies somewhere else
+                    if (halved) { var hb = p.PlayerBones?.Head?.Original; if (hb != null && hb.parent != null) d = Mathf.Min(d, Vector3.Distance(hb.parent.position, at)); }
+                    if (d > r) continue;
+                    (hits ??= new List<DeadHit>()).Add(new DeadHit { P = p, D = d, Halved = halved, Local = an.InverseTransformPoint(at) });
+                }
+                if (hits != null) deadBlasts.Add(new DeadBlastJob { At = at, Reach = reach, T = Time.time, When = Time.time + 0.35f, Hits = hits });
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast on dead bodies (looking): " + e.Message); }
         }
 
-        static readonly Collider[] near = new Collider[256];
         internal static void DeadBlastTick()
         {
             HalfTick();
@@ -229,44 +262,45 @@ namespace Atsuko.Gore
             float now = Time.time;
             for (int i = deadBlasts.Count - 1; i >= 0; i--)
             {
-                var (at, reach, when) = deadBlasts[i];
-                if (now < when) continue;
+                var j = deadBlasts[i];
+                if (now < j.When) continue;
                 deadBlasts.RemoveAt(i);
-                try { DeadBlast(at, reach); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast on dead bodies: " + e.Message); }
+                try { DeadBlast(j); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast on dead bodies: " + e.Message); }
             }
         }
 
-        static void DeadBlast(Vector3 at, float reach)
+        static void DeadBlast(DeadBlastJob j)
         {
-            if (!Plugin.DeadBlasts.Value || Plugin.Flesh == null || reach < 1.5f) return;   // explosive rounds' tiny blasts: no
-            bool sync = GoreOps.Blasts;   // 1.2.47: in a synced Fika raid the lead decides and sends
+            bool sync = GoreOps.Blasts;
             if (sync && !BodySync.IAmLead) return;
-            float r = Mathf.Min(reach, 4f);
-            int n = Physics.OverlapSphereNonAlloc(at, r, near, ~0, QueryTriggerInteraction.Collide);
-            var seen = new HashSet<Player>();
-            for (int i = 0; i < n; i++)
+            int did = 0, killed = 0, just = 0;
+            foreach (var h in j.Hits)
             {
-                var col = near[i];
-                if (col == null || !(col.GetComponent<BodyPartCollider>() is BodyPartCollider)) continue;
-                var p = col.GetComponentInParent<Player>();
-                if (p == null || p.IsYourPlayer || !seen.Add(p)) continue;
-                bool alive; try { alive = p.HealthController == null || Shots.Living(p); } catch { alive = true; }
-                if (alive) continue;
-                if (blastDone.TryGetValue(p, out var t0) && Time.time - t0 < 1.5f) continue;   // killed by this blast: OnDeath did it
-                blastDone[p] = Time.time;
-                // 1.0.41: where the body really lies (the ragdoll's pelvis): p.Position stays where he died (log: '0.5 m from the dead
-                // body' for a blast 2.5 m from its chest)
-                var hb = p.PlayerBones?.Head?.Original; var pel = hb != null ? Rig.Up(hb, "Pelvis") : null;
-                Vector3 c = pel != null ? pel.position : col.bounds.center;
-                float d = Vector3.Distance(c, at);
-                if (d > r) continue;
-                Plugin.Detail($"[Gore] blast {d:0.0} m from the dead body of {p.Profile?.Nickname}");
+                var p = h.P;
+                if (p == null) continue;
+                // killed by this very blast: OnDeath did it. 1.2.91.30: a later grenade counts again (it was nothing for 1.5 s after any blast)
+                if (killDone.TryGetValue(p, out var k) && k >= j.T - 0.05f) { killed++; continue; }
+                if (deadDone.TryGetValue(p, out var t0) && Time.time - t0 < 0.2f) { just++; continue; }   // rapid fire weapons: not every frame
+                deadDone[p] = Time.time;
+                // the blast where it was as seen from the body (a body in two pieces: where it really was)
+                Vector3 src = h.Halved ? j.At : GoreOps.Anchor(p).TransformPoint(h.Local);
+                Plugin.Detail($"[Gore] blast {h.D:0.0} m from the dead body of {p.Profile?.Nickname}");
                 int seed = GoreOps.NewSeed();
-                if (sync) { GoreOps.SendBlast(p, at, true, true, d, seed); BodySync.Claim(p, "blast on a dead body"); }
-                BodyBlast(p, at, true, true, d, seed, true, sync);   // 1.2.47: the steps as before (1.0.51 jobs), seeded
+                if (sync) { GoreOps.SendBlast(p, src, true, true, h.D, seed, j.At); BodySync.Claim(p, "blast on a dead body"); }
+                BodyBlast(p, src, true, true, h.D, seed, true, sync, j.At);   // 1.2.47: the steps as before (1.0.51 jobs), seeded
+                did++;
             }
+            Plugin.Detail($"[Gore] blast on dead bodies: {j.Hits.Count} in reach, {did} done{(killed > 0 ? $", {killed} killed by this blast" : "")}{(just > 0 ? $", {just} hit by another blast just now" : "")}");
             if (halfBonus.Count > 200) { var hg = new List<Player>(); foreach (var k in halfBonus.Keys) if (k == null) hg.Add(k); foreach (var k in hg) halfBonus.Remove(k); }
-            if (blastDone.Count > 300) { var gone = new List<Player>(); foreach (var k in blastDone.Keys) if (k == null) gone.Add(k); foreach (var k in gone) blastDone.Remove(k); }
+            Forget(blastDone); Forget(killDone); Forget(deadDone);
+        }
+
+        static void Forget(Dictionary<Player, float> d)
+        {
+            if (d.Count <= 300) return;
+            var gone = new List<Player>();
+            foreach (var k in d.Keys) if (k == null) gone.Add(k);
+            foreach (var k in gone) d.Remove(k);
         }
     }
 }

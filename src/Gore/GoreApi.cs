@@ -467,13 +467,13 @@ namespace Atsuko.Gore
     internal static partial class VcLink
     {
         static bool halfForce;   // 1.2.91.29: told to (a synced op, a replay): no distance check
-        internal static bool HalfNow(Player p, Vector3 at, bool force = false)
+        internal static bool HalfNow(Player p, Vector3 at, bool force = false, Vector3? from = null)
         {
             if (p == null || p.IsYourPlayer) return false;
             bool dead = p.HealthController == null || !p.HealthController.IsAlive;
             halfBonus[p] = 2f;   // the roll always passes
             bool ok; bool was = halfForce; halfForce = force;
-            try { ok = Half(p, at, true, dead); } finally { halfForce = was; }
+            try { ok = Half(p, at, true, dead, from); } finally { halfForce = was; }
             if (!ok) halfBonus.Remove(p);
             Plugin.Detail($"[Gore] cut in half by a weapon on {p.Profile?.Nickname}: {(ok ? "yes" : "no (switched off, too far, or already)")}");
             return ok;

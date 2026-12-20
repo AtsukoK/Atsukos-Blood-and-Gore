@@ -29,6 +29,7 @@ namespace Atsuko.Gore
         static readonly Dictionary<Corpse, float> born = new Dictionary<Corpse, float>();
         // 1.0.74: every corpse of the raid, for blast pushes (the old overlap search filled its 256 slots with walls and props first)
         static readonly HashSet<Corpse> allCorpses = new HashSet<Corpse>();
+        internal static HashSet<Corpse> Corpses => allCorpses;
         // 1.0.71 (user: grenade kills felt ignored): ESP throws only bodies whose death it saw as a blast (damage type in its blast
         // mask). A man shot a moment before the grenade (still in his ESP death fall) or killed by a blast the game reported without a
         // damage type (log "Slump (0/Head ... dmg 0)") was thrown by nobody: we stepped aside for 3 s. Now explosion pushes skip only

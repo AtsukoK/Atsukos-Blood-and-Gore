@@ -133,23 +133,31 @@ namespace Atsuko.Gore
         // 1.2.91.29 (user: the halves of a body are not in step): whether a body is cut in half hung on distances measured on each machine
         // (the body lies a little different everywhere), so one had two halves and the other a whole body pulled to both places. Now only
         // the machine that decides the blast rolls it and, if it happens, says so (op 2); 'half' false = wait for that word.
-        internal static void BodyBlast(Player p, Vector3 src, bool known, bool dead, float d, int seed, bool half = true, bool tell = false)
+        internal static void BodyBlast(Player p, Vector3 src, bool known, bool dead, float d, int seed, bool half = true, bool tell = false, Vector3? thrownFrom = null)
         {
             if (p == null) return;
+            // 1.2.91.30: the steps run over the next frames while the body is thrown by the same blast: the blast goes along with the body
+            // (as it was seen from it), so distances and the side facing it stay right. Where things are thrown to: from the real place.
+            Vector3 real = thrownFrom ?? src, src0 = src;
+            var an = GoreOps.Anchor(p); bool whole = !Cutter.IsHalved(p);
+            Vector3 local = an.InverseTransformPoint(src);
+            Vector3 At() => whole && an != null && !Cutter.IsHalved(p) ? an.TransformPoint(local) : src0;
+            if (!dead) killDone[p] = Time.time;
             blastDone[p] = Time.time;   // 1.0.39: the dead-body blast pass leaves this one alone
             bool limbs = Plugin.Dismember.Value && Plugin.BlastLimbs.Value, chest = Plugin.Cutting && Plugin.BlastOpens.Value;
             // 1.0.51: as jobs, spread over the next frames (RunJobs)
             Later(dead ? "upper body blast (dead)" : "upper body blast", () => GoreOps.Seeded(seed, () =>
             {
                 if (p == null) return;
+                src = At();
                 bool upper = false;
                 try { upper = UpperBlast(p, src, known, dead); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] upper body blast: " + e.Message); }
                 if (upper) return;
                 if (chest && (!dead || d < 3f)) { try { BlastOpen(p, src, known); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast opening: " + e.Message); } }
-                if (Plugin.Dismember.Value && (!dead || d < 3f)) Later("head blast", () => GoreOps.Seeded(seed + 3, () => { try { if (p != null) HeadBlast(p, src, known); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] head blast: " + e.Message); } }));
-                if (Plugin.Dismember.Value) Later(dead ? "cut in half (dead)" : "cut in half", () => GoreOps.Seeded(seed + 1, () => { if (p != null && half && Half(p, src, known, dead) && tell) GoreOps.SendHalf(p, src, seed + 1); }));
+                if (Plugin.Dismember.Value && (!dead || d < 3f)) Later("head blast", () => GoreOps.Seeded(seed + 3, () => { try { if (p != null) HeadBlast(p, At(), known); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] head blast: " + e.Message); } }));
+                if (Plugin.Dismember.Value) Later(dead ? "cut in half (dead)" : "cut in half", () => GoreOps.Seeded(seed + 1, () => { if (p == null || !half) return; Vector3 s = At(); if (Half(p, s, known, dead, real) && tell) GoreOps.SendHalf(p, s, seed + 1, real); }));
             }));
-            if (limbs) GoreOps.Seeded(seed + 2, () => TearLimbs(p, src, known, dead ? "blast on a dead body" : "explosion kill"));
+            if (limbs) GoreOps.Seeded(seed + 2, () => TearLimbs(p, src0, known, dead ? "blast on a dead body" : "explosion kill", real));
         }
 
         // 1.2.91 (user: heads stayed whole in most explosions; the upper body blast needs the blast by the head, a grenade lies on the floor):
@@ -178,7 +186,7 @@ namespace Atsuko.Gore
             finally { Head.Punch = oldPunch; Head.BlowShare = oldShare; }
         }
 
-        static int TearLimbs(Player p, Vector3 src, bool known, string what)
+        static int TearLimbs(Player p, Vector3 src, bool known, string what, Vector3 from)
         {
             limbCols.Clear();
             foreach (var bpc in p.GetComponentsInChildren<BodyPartCollider>(false))
@@ -211,7 +219,7 @@ namespace Atsuko.Gore
                 {
                     if (p == null || col == null || !col.enabled) return;
                     Vector3 lc2 = col.bounds.center;
-                    Vector3 away = lc2 - src; away = away.sqrMagnitude > 1e-4f ? away.normalized : UnityEngine.Random.onUnitSphere;
+                    Vector3 away = lc2 - from; away = away.sqrMagnitude > 1e-4f ? away.normalized : UnityEngine.Random.onUnitSphere;
                     Cutter.Sever(p, col.transform, lc2, (away + Vector3.up * 0.35f).normalized, Mathf.Max(push, 0.5f), place);
                 });
             }

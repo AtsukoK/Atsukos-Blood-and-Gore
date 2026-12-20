@@ -85,6 +85,7 @@ namespace Atsuko.Gore
         }
 
         internal static GoreBody Find(Player p) => p != null && bodies.TryGetValue(p, out var b) ? b : null;
+        internal static bool IsHalved(Player p) => p != null && bodies.TryGetValue(p, out var hb) && hb.Halved;
         internal static GoreBody Get(Player p)
         {
             if (!bodies.TryGetValue(p, out var b)) { b = new GoreBody { P = p }; bodies[p] = b; }

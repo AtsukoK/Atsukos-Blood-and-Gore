@@ -120,7 +120,7 @@ namespace Atsuko.Gore
             return s;
         }
 
-        static Player PlayerOf(Corpse c)
+        internal static Player PlayerOf(Corpse c)
         {
             if (c == null) return null;
             var p = ((Component)c).GetComponent<Player>();
