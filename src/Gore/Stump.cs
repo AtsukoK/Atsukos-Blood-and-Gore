@@ -52,6 +52,9 @@ namespace Atsuko.Gore
             foreach (var c in g.GetComponentsInChildren<Collider>(true)) UnityEngine.Object.Destroy(c);
             foreach (var r in g.GetComponentsInChildren<Rigidbody>(true)) UnityEngine.Object.Destroy(r);
             Gibs.Paint(g, Gibs.Kind.Bone);
+            // 1.2.91.35 (perf check, 53 blown bodies: 520 stump bones, 262 stumps, 258 cut faces all casting shadows, about 2 ms and
+            // 24 million shadow vertices a frame): the bone sits in the stump and the stump in the body's own shadow: none of their own
+            foreach (var rr in g.GetComponentsInChildren<Renderer>(true)) rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             float scale = Mathf.Clamp(3.0f * rb / Mathf.Max(boneWidth, 0.005f), 0.15f, 2f);
             Quaternion rot = Quaternion.AngleAxis(Mathf.Repeat(seed * 47f, 360f), z) * Quaternion.FromToRotation(boneDir, z);
             Vector3 tipAt = Bc + z * (hb + boneLen * 1.1f);
@@ -90,7 +93,8 @@ namespace Atsuko.Gore
             mat.SetFloat("_Torn", 1f); mat.SetFloat("_BoneR", 0.1f);
             var pic = Atsuko.BloodFlow.World.StumpMuscle(out var gain, out var tint);
             if (pic != null) { mat.SetTexture("_MusTex", pic); mat.SetVector("_MusGain", gain); mat.SetVector("_LookTint", tint); mat.SetFloat("_MusOn", 1f); }
-            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            var tornR = go.AddComponent<MeshRenderer>(); tornR.sharedMaterial = mat;
+            tornR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 1.2.91.35
             // the limb moves on while the shape is worked out: everything is kept in the parent's space as it was now
             var j = new TornJob { T = new StumpTorn(), Go = go, ToL = parent.worldToLocalMatrix, Rm = rm, Rb = rb, BoneLen = boneLen, Seed = seed };
             j.Bc = j.ToL.MultiplyPoint3x4(Bc); j.Z = j.ToL.MultiplyVector(z);
@@ -271,7 +275,8 @@ namespace Atsuko.Gore
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = m;
-            go.AddComponent<MeshRenderer>().sharedMaterial = Cutter.FleshMat(1, rm);
+            var capR = go.AddComponent<MeshRenderer>(); capR.sharedMaterial = Cutter.FleshMat(1, rm);
+            capR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 1.2.91.35
             OwnedMesh.OwnRenderer(go);   // 1.2.84
             if (model) { try { BoneIn(go.transform, Bc, z, rb, hb, boneLen, seed); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] stump bone: " + e.Message); } }
             Plugin.Detail($"[Gore] {name}: torn edge found in {found}/{S} sectors ({edge.Count} points), radius {rm:0.000}, bone {rb:0.000} out {boneLen:0.000}");
