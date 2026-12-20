@@ -151,6 +151,7 @@ namespace Atsuko.Gore
                 for (int i = 0; i < n; i++) sm[i] = mats[Mathf.Min(i, mats.Length - 1)];
                 r.sharedMaterials = sm;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                ShadowSwitch.Add(r);   // 1.2.91.42
             }
         }
 
@@ -163,6 +164,7 @@ namespace Atsuko.Gore
         {
             piece.SetParent(null, true);
             var g = piece.gameObject;
+            foreach (var tr in g.GetComponentsInChildren<Renderer>(true)) ShadowSwitch.Add(tr);   // 1.2.91.42
             var mf = g.GetComponent<MeshFilter>();
             if (Plugin.SimpleGibs.Value)
             {   // 1.2.71: own light physics: no collider, no rigidbody, nothing to ignore

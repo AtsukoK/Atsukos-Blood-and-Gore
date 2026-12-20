@@ -10,8 +10,17 @@ namespace Atsuko.Gore
     internal static class ShadowSwitch
     {
         static readonly Dictionary<Renderer, ShadowCastingMode> gore = new Dictionary<Renderer, ShadowCastingMode>();
+        // 1.2.91.42 (user: stutter with the switch off; log: the look over the whole scene took 150-480 ms every 2 s): gore pieces
+        // are noted where they are made (guts, heads, chunks, flying pieces, severed limbs) and only those are switched
+        static readonly HashSet<Renderer> made = new HashSet<Renderer>();
+        static readonly List<Renderer> fresh = new List<Renderer>();
+        internal static void Add(Renderer r)
+        {
+            if (r == null || !made.Add(r)) return;
+            fresh.Add(r);
+        }
         static readonly Dictionary<Renderer, ShadowCastingMode> bodies = new Dictionary<Renderer, ShadowCastingMode>();
-        static float nextGore, nextBodies;
+        static float nextGore, nextBodies, nextClean; static bool goreApplied;
         internal static int GoreOff => gore.Count;
         internal static int BodiesOff => bodies.Count;
 
@@ -42,12 +51,20 @@ namespace Atsuko.Gore
                 nextBodies = now + 0.5f;
                 foreach (var r in BodyCopy.SwappedRenderers()) Off(r, bodies);
             }
-            // gore pieces are made in many places: a look over all renderers every 2 s while the switch is off (a short hitch)
-            if (goreOff && now >= nextGore)
+            // the gore pieces noted so far: all of them when switched off, then only new ones (every 0.25 s)
+            if (!goreOff) { goreApplied = false; fresh.Clear(); }
+            else if (now >= nextGore)
             {
-                nextGore = now + 2f;
-                foreach (var r in Atsuko.BloodFlow.PerfCheck.GoreRenderers()) Off(r, gore);
-                if (gore.Count > 4000) { var dead = new List<Renderer>(); foreach (var k in gore.Keys) if (k == null) dead.Add(k); foreach (var k in dead) gore.Remove(k); }
+                nextGore = now + 0.25f;
+                if (!goreApplied) { goreApplied = true; foreach (var r in made) Off(r, gore); }
+                else foreach (var r in fresh) Off(r, gore);
+                fresh.Clear();
+            }
+            if (made.Count > 6000 && now >= nextClean)
+            {
+                nextClean = now + 10f;
+                made.RemoveWhere(r => r == null);
+                var dead = new List<Renderer>(); foreach (var k in gore.Keys) if (k == null) dead.Add(k); foreach (var k in dead) gore.Remove(k);
             }
         }
     }

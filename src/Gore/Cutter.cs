@@ -1021,7 +1021,7 @@ namespace Atsuko.Gore
                     child.transform.SetParent(piece.transform, false);
                     child.AddComponent<MeshFilter>().sharedMesh = pm;
                     OwnedMesh.Own(child, pm);
-                    child.AddComponent<MeshRenderer>().sharedMaterials = w.s.sharedMaterials;
+                    var cr = child.AddComponent<MeshRenderer>(); cr.sharedMaterials = w.s.sharedMaterials; ShadowSwitch.Add(cr);   // 1.2.91.42
                     BodyCopy.Lend(w.s.sharedMaterials);   // 1.2.86
                     for (int i = 0; i < lv.Length; i++)
                     {
@@ -1064,6 +1064,7 @@ namespace Atsuko.Gore
                     OwnedMesh.Own(child, w.bake);
                     var pr = child.AddComponent<MeshRenderer>();
                     pr.sharedMaterials = w.s.sharedMaterials;
+                    ShadowSwitch.Add(pr);   // 1.2.91.42
                     BodyCopy.Lend(w.s.sharedMaterials);   // 1.2.86
                     pr.shadowCastingMode = w.s.shadowCastingMode;
                     BodyCopy.AddPiece(pr, w.s, rootT, below, C, ax, e1, r0, seed);

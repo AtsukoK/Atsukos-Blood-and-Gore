@@ -282,7 +282,7 @@ namespace Atsuko.Gore
                     st.Go.transform.localPosition = fromHead.GetColumn(3); st.Go.transform.localRotation = turn; st.Go.layer = st.Head.gameObject.layer;
                     st.Mesh = new Mesh { name = "Gore dynamic head" }; st.Mesh.MarkDynamic();
                     st.Go.AddComponent<MeshFilter>().sharedMesh = st.Mesh; st.Go.AddComponent<OwnMesh>().M = st.Mesh;
-                    var r = st.Go.AddComponent<MeshRenderer>(); r.sharedMaterials = Mats(); r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                    var r = st.Go.AddComponent<MeshRenderer>(); r.sharedMaterials = Mats(); r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On; ShadowSwitch.Add(r);
                     st.B.Made.Add(st.Go);
                 }
                 j.Inner.Fill(st.Mesh);

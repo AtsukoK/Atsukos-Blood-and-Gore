@@ -133,7 +133,7 @@ namespace Atsuko.Gore
                 var rg = new GameObject("gut"); rg.transform.SetParent(g.transform, false); o.Root = rg.transform;
                 o.Bones = new Transform[N];
                 for (int i = 0; i < N; i++) { var t = new GameObject("p").transform; t.SetParent(o.Root, false); t.localScale = o.Scale; o.Bones[i] = t; }
-                var sk = rg.AddComponent<SkinnedMeshRenderer>();
+                var sk = rg.AddComponent<SkinnedMeshRenderer>(); ShadowSwitch.Add(sk);   // 1.2.91.42
                 sk.sharedMesh = s.M; sk.bones = o.Bones; sk.rootBone = o.Root; sk.sharedMaterial = mat; sk.quality = SkinQuality.Bone4;
                 sk.skinnedMotionVectors = false; sk.updateWhenOffscreen = false;
                 sk.localBounds = new Bounds(Vector3.zero, Vector3.one * (o.Seg * (N - 1) * 1.3f));
