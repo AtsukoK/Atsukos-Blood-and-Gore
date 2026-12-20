@@ -165,7 +165,7 @@ namespace Atsuko.BloodFlow
         {
             int live = 0, cap = 0, chunks = 0;
             foreach (var k in all) { if (k == null) continue; live += k.Live; cap += k.Cap; chunks += k.Meshes?.Length ?? 0; }
-            return $"decal kinds {all.Count}, owned decals {live}, slots {cap}, meshes {chunks}";
+            return $"decal kinds {all.Count}, owned decals {live}, slots {cap}, meshes {chunks} (real ones made so far {ChunksUsed})";
         }
         static readonly Dictionary<Material, Color> gameColors = new Dictionary<Material, Color>();
         static DeferredDecalRenderer R;
@@ -289,7 +289,7 @@ namespace Atsuko.BloodFlow
             Dirty();
             foreach (var ok in new[] { Stains, Drops, Spatter, Stamped, Smears, Needles, Splats, Leftovers, Drags }) if (ok != null) ok.OneShot = true;
             foreach (var dk in new[] { Stains, Spatter, Stamped, Needles, Splats }) if (dk != null) dk.DropsWhenFull = true;
-            Plugin.Log.LogInfo($"[BloodFlow] world blood ready (stains / drops {cap} each, pools 128, runs {Runs.Cap}, spatter 512, needles {Needles.Cap}, smears 1024, flows 1500, shader runs {(Streaks != null ? Streaks.Cap.ToString() : (RunShader == null ? "off: no shader" : "off"))}, shader pools {(Puddles != null ? Puddles.Cap.ToString() : "off")}, shader drops {(Splats != null ? Splats.Cap.ToString() : "off")}, wet wounds {(Wounds != null ? Wounds.Cap.ToString() : "off")}), own shapes {(Tex.WorldUsable ? "usable" : "not usable: the game's are used")}");
+            Plugin.Log.LogInfo($"[BloodFlow] world blood ready (stains / drops {cap} each, pools 128, runs {Runs.Cap}, spatter 512, needles {Needles.Cap}, smears 1024, flows 1500, empty decal meshes cost nothing (1.2.91.32), shader runs {(Streaks != null ? Streaks.Cap.ToString() : (RunShader == null ? "off: no shader" : "off"))}, shader pools {(Puddles != null ? Puddles.Cap.ToString() : "off")}, shader drops {(Splats != null ? Splats.Cap.ToString() : "off")}, wet wounds {(Wounds != null ? Wounds.Cap.ToString() : "off")}), own shapes {(Tex.WorldUsable ? "usable" : "not usable: the game's are used")}");
             return true;
         }
 
@@ -304,7 +304,7 @@ namespace Atsuko.BloodFlow
                     if (meshes != null && meshes.TryGetValue(mat, out var m) && m == k.Meshes[c]) { meshes.Remove(mat); try { m.Dispose(); } catch { } }
                     UnityEngine.Object.Destroy(mat);
                 }
-            all.Clear(); crowd.Clear();
+            all.Clear(); crowd.Clear(); ChunksUsed = 0;
             try { Rain.Clear(); Footprints.Clear(); } catch { }   // 1.2.91.4
             Stains = Drops = Pools = Runs = Spatter = Smears = Flows = Needles = Streaks = Puddles = Splats = Wounds = Flesh = Stamped = CutEdges = Drags = null;
             R = null; meshes = null; cams = null;
@@ -374,7 +374,7 @@ namespace Atsuko.BloodFlow
             for (int c = 0; c < chunks; c++)
             {
                 k.Mats[c] = new Material(src.DecalMaterial) { name = "BloodFlow " + name + " " + c };
-                k.Meshes[c] = new ManagedMesh(Chunk);
+                k.Meshes[c] = NewChunk(Chunk);
                 meshes[k.Mats[c]] = k.Meshes[c];
             }
             MainTexture(k.Mats[0], out k.MainProp);
@@ -383,6 +383,39 @@ namespace Atsuko.BloodFlow
             all.Add(k);
             Shape(k);
             return k;
+        }
+
+        // 1.2.91.32 (testers: 200 -> 140 fps just from having the mod installed). The game draws every registered decal mesh in full every
+        // frame, for each camera and eye, also when nothing lies in it, and its ManagedMesh is MarkDynamic: the vertices then stay in the
+        // computer's own memory and the graphics card reads them over the bus every frame. Ours: ~120 meshes, 760,000 vertices, 8-13 ms a
+        // view in the bench (RTX 5080, PCIe 4 x8), 0.6 ms with ordinary meshes. So: an empty chunk is registered with one shared mesh that
+        // holds nothing (the place in the list, so the drawing order, stays the same); it gets its real mesh with its first blood, and that
+        // is an ordinary one (kept on the card). Only the small chunks painted on bodies, rewritten every frame, stay dynamic.
+        static Mesh nothing;
+        static readonly System.Reflection.FieldInfo meshField = AccessTools.Field(typeof(ManagedMesh), "Mesh");
+        static readonly Dictionary<int, int[]> trigs = new Dictionary<int, int[]>();
+        internal static int ChunksUsed;
+        static ManagedMesh NewChunk(int decals)
+        {
+            var mm = new ManagedMesh(decals);
+            if (nothing == null)   // also after the game's Clear(), which destroys every mesh in its list
+                nothing = new Mesh { name = "BloodFlow empty chunk", vertices = new Vector3[3], triangles = new[] { 0, 1, 2 }, bounds = new Bounds(Vector3.zero, Vector3.one * 10000f) };
+            var old = mm.Mesh;
+            try { meshField.SetValue(mm, nothing); }
+            catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] empty decal mesh not swapped (the old, slower way is used): " + e.Message); return mm; }
+            UnityEngine.Object.DestroyImmediate(old);
+            return mm;
+        }
+        static void Fill(ManagedMesh mm, int decals, bool dynamic)
+        {
+            if (!trigs.TryGetValue(decals, out var t)) { t = new int[decals * 36]; DeferredDecalMeshHelper.GenerateTrigs(t); trigs[decals] = t; }
+            var m = new Mesh { name = "BloodFlow decals" };
+            if (dynamic) m.MarkDynamic();
+            m.vertices = mm.Vertices;
+            m.triangles = t;
+            m.bounds = new Bounds(Vector3.zero, Vector3.one * 10000f);
+            meshField.SetValue(mm, m);
+            ChunksUsed++;
         }
 
         // a kind drawn with this mod's own shader (no game material, no pictures)
@@ -397,7 +430,7 @@ namespace Atsuko.BloodFlow
                 k.Uv3[c] = Zeros(chunk); k.Uv4[c] = Zeros(chunk); k.Uv5[c] = Zeros(chunk);
                 k.Mats[c] = new Material(shader) { name = "BloodFlow " + name + " " + c };
                 k.Mats[c].SetFloat("_Brightness", Plugin.Brightness.Value);
-                k.Meshes[c] = new ManagedMesh(chunk);
+                k.Meshes[c] = NewChunk(chunk);
                 meshes[k.Mats[c]] = k.Meshes[c];
             }
             all.Add(k);
@@ -1146,7 +1179,7 @@ namespace Atsuko.BloodFlow
                         if (k.Meshes[c] == null || k.Meshes[c].Mesh == null || !meshes.ContainsKey(k.Mats[c]))
                         {
                             int cs = k.ChunkSize;
-                            k.Meshes[c] = new ManagedMesh(cs);
+                            k.Meshes[c] = NewChunk(cs);
                             Array.Clear(k.Owner, c * cs, cs);
                             if (k.MH != null) Array.Clear(k.MH, c * cs, Mathf.Min(cs, k.MH.Length - c * cs));
                             if (k.Uv3 != null) { k.Uv3[c] = Zeros(cs); k.Uv4[c] = Zeros(cs); k.Uv5[c] = Zeros(cs); }
@@ -1171,6 +1204,7 @@ namespace Atsuko.BloodFlow
                         budget--;
                         k.ChunkDirty[c] = false;
                         var mm = k.Meshes[c];
+                        if (mm.Mesh == nothing) { Fill(mm, k.ChunkSize, k.ChunkSize < Chunk); Dirty(); }   // first blood in this chunk
                         mm.UpdateInnerMesh();
                         if (k.Uv3 != null) { mm.Mesh.SetUVs(3, k.Uv3[c]); mm.Mesh.SetUVs(4, k.Uv4[c]); mm.Mesh.SetUVs(5, k.Uv5[c]); }
                     }
