@@ -12,6 +12,7 @@ namespace Atsuko.Gore
     internal sealed class GoreBody
     {
         public Player P;
+        public InsideMerge.State Insides;   // 1.2.91.34: its ribs / organs drawn merged while left alone
         public readonly Dictionary<SkinnedMeshRenderer, Mesh> Copies = new Dictionary<SkinnedMeshRenderer, Mesh>();
         // 1.0.91: copies made ahead (before any hit), with the game's own mesh to give back if the body goes far away uncut
         public readonly Dictionary<SkinnedMeshRenderer, Mesh> Prepared = new Dictionary<SkinnedMeshRenderer, Mesh>();
@@ -42,6 +43,7 @@ namespace Atsuko.Gore
     internal static partial class Cutter
     {
         static readonly Dictionary<Player, GoreBody> bodies = new Dictionary<Player, GoreBody>();
+        internal static IEnumerable<GoreBody> AllBodies() => bodies.Values;   // 1.2.91.34
         static readonly List<BodyRenderer> brs = new List<BodyRenderer>(16);
         static Mesh bake;
         static float nextClean;
@@ -841,6 +843,7 @@ namespace Atsuko.Gore
             // 1.1.1: never on someone still alive (safety net for every caller)
             if (Shots.Living(p)) { Plugin.Detail($"[Gore] cut on {p.Profile?.Nickname}: skipped, still alive"); return false; }
             var b = Get(p);
+            InsideMerge.Touch(b);   // 1.2.91.34: the real pieces back (some may go with the limb)
             if (AlreadyOff(b, cut)) { Plugin.Detail("[Gore] cut: already off"); return false; }
             bool head = cut.name.Contains("Head");
             bool headCut = head || cut.name.Contains("Neck");   // 1.1.24

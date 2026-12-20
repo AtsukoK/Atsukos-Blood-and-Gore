@@ -175,6 +175,7 @@ namespace Atsuko.Gore
 
         internal static bool OpenAt(Player p, GoreBody b, Transform hitBone, Vector3 at, Vector3 outN, Vector3 dir, float power, float size = 1f)
         {
+            InsideMerge.Touch(b);   // 1.2.91.34: the real pieces back before anything changes them
             if (!Gibs.Ready || Gibs.Torso == null) return false;
             sw.Restart(); tBuild = 0;
             var head = p.PlayerBones?.Head?.Original;
@@ -238,6 +239,7 @@ namespace Atsuko.Gore
         // a shader clip, no whole ribcage pieces flying); small bone shards and bits of gut fly out, more gut the bigger it gets
         internal static bool Carve(Player p, GoreBody b, Transform hitBone, Vector3 at, Vector3 dir, float power)
         {
+            InsideMerge.Touch(b);   // 1.2.91.34
             var o = b.Torso;
             if (o == null) return false;
             float r = o.R > 0f ? o.R : Plugin.TorsoHole.Value;
@@ -479,6 +481,7 @@ namespace Atsuko.Gore
         // most" of the body's pieces in all
         internal static int BlastOut(GoreBody b, Vector3 outw, float near)
         {
+            InsideMerge.Touch(b);   // 1.2.91.34
             var o = b?.Torso;
             if (o == null || o.Pits.Count == 0 || Plugin.InsidesWhole.Value) return 0;
             var t = o.Pits[o.Pits.Count - 1];
@@ -656,6 +659,7 @@ namespace Atsuko.Gore
                 Vector3 pc = rr != null ? rr.bounds.center : t.position;
                 foreach (var bone in bones) { float d = (bone.position - pc).sqrMagnitude; if (d < bd) { bd = d; best = bone; } }
                 t.SetParent(best, true);
+                t.name = "Gore " + t.name;   // 1.2.91.34: counted as ours (the drawn count, the performance check, cuts)
                 into.Add(t);
                 b.Made.Add(t.gameObject);
             }

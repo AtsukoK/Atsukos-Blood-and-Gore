@@ -19,6 +19,7 @@ namespace Atsuko.Gore
         internal static int BodyKicks, PieceKicks;
 
         internal static bool On => Plugin.WobbleAmt != null && Plugin.WobbleAmt.Value > 0.001f;
+        internal static float Lasts => 6f / Fade;   // 1.2.91.34: how long a kick still moves (the shader stops it at 6 / fade)
         static float Fade => 3f / Mathf.Max(0.1f, Plugin.WobbleTime.Value);
 
         // the insides of a body were built (Torso.Build)
@@ -46,6 +47,8 @@ namespace Atsuko.Gore
         {
             float now = Time.time;
             if (now < t.Next || t.Bone == null || t.B.Torso == null || !Close(t.Bone.position)) return false;
+            // 1.2.91.34: merged insides: only when they are seen, and the real pieces back first (they wobble)
+            if (InsideMerge.Merged(t.B, out bool seen)) { if (!fresh && !seen) return false; InsideMerge.Touch(t.B); fresh = true; }
             bool any = false;
             foreach (var tr in t.B.Torso.Organs)
             {

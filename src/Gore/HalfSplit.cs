@@ -126,6 +126,7 @@ namespace Atsuko.Gore
         internal static bool SplitHalf(Player p, Transform s1, Transform s2, Vector3 away, float push)
         {
             var b = Get(p);
+            InsideMerge.Touch(b);   // 1.2.91.34
             var root = UpperRoot(p, s1);
             if (root == null) { Plugin.Detail("[Gore] cut in half: no ragdoll part above the pelvis"); return false; }
             var pelvis = root.parent;   // what the stump hangs on (moves with the pelvis part)
