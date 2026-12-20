@@ -45,11 +45,21 @@ namespace Atsuko.Gore
             {
                 if (r == null || byR.ContainsKey(r)) continue;
                 var p = new Piece { R = r, T = r.transform, F = r.GetComponent<MeshFilter>(), StillSince = Time.time };
-                p.M = p.T.localToWorldMatrix;
+                p.M = p.T.localToWorldMatrix; p.T.hasChanged = false;
                 pieces.Add(p); byR[r] = p;
             }
         }
 
+        // 1.2.91.37 (80 bodies: this check 1.25 ms a frame reading every piece's matrix): only a transform Unity marks as changed
+        // (itself or a parent) is read; these are our own objects, nobody else clears the mark
+        static bool Moved(Piece p)
+        {
+            if (!p.T.hasChanged) return false;
+            p.T.hasChanged = false;
+            var m = p.T.localToWorldMatrix;
+            if (Same(m, p.M)) return false;
+            p.M = m; return true;
+        }
         static bool Same(Matrix4x4 a, Matrix4x4 b)
         {
             const float e = 1e-5f;
@@ -65,7 +75,7 @@ namespace Atsuko.Gore
             foreach (var p in g.Pieces)
             {
                 p.G = null; p.StillSince = Time.time;
-                if (p.R != null) { p.R.enabled = true; p.M = p.T.localToWorldMatrix; }
+                if (p.R != null) { p.R.enabled = true; p.M = p.T.localToWorldMatrix; p.T.hasChanged = false; }
             }
             foreach (var o in g.Made) if (o != null) { o.SetActive(false); UnityEngine.Object.Destroy(o); }
             g.Made.Clear();
@@ -81,7 +91,7 @@ namespace Atsuko.Gore
             {
                 var g = groups[i];
                 foreach (var p in g.Pieces)
-                    if (p.R == null || p.T == null || p.R.enabled || !Same(p.T.localToWorldMatrix, p.M)) { Split(g); break; }
+                    if (p.R == null || p.T == null || p.R.enabled || Moved(p)) { Split(g); break; }
             }
             if (!On) { if (groups.Count > 0) SplitAll(); return; }
             for (int i = jobs.Count - 1; i >= 0; i--)
@@ -108,8 +118,8 @@ namespace Atsuko.Gore
             {
                 if (p.G != null || p.R == null || !p.R.enabled || !p.R.gameObject.activeInHierarchy) continue;
                 if (p.F == null || p.F.sharedMesh == null) continue;   // a torn stump still being made
-                var m = p.T.localToWorldMatrix;
-                if (!Same(m, p.M)) { p.M = m; p.StillSince = now; continue; }
+                if (Moved(p)) { p.StillSince = now; continue; }
+                var m = p.M;
                 if (now - p.StillSince < Quiet) continue;
                 if (p.R.HasPropertyBlock()) continue;   // something of its own on it (holes, wobble): left alone
                 var c = ((int)Mathf.Floor(m.m03 / Cell), (int)Mathf.Floor(m.m13 / Cell), (int)Mathf.Floor(m.m23 / Cell));
@@ -219,7 +229,7 @@ namespace Atsuko.Gore
             var g = j.G;
             // anything changed while it was built: nothing shown, looked at again
             foreach (var p in g.Pieces)
-                if (p.R == null || p.T == null || !p.R.enabled || !Same(p.T.localToWorldMatrix, p.M)) { foreach (var q in g.Pieces) { q.G = null; q.StillSince = Time.time; } return; }
+                if (p.R == null || p.T == null || !p.R.enabled || Moved(p)) { foreach (var q in g.Pieces) { q.G = null; q.StillSince = Time.time; } return; }
             int verts = 0;
             foreach (var o in j.Outs)
             {

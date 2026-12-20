@@ -54,7 +54,7 @@ namespace Atsuko.Gore
             // the same: nothing is worked out. The world values last written are kept for the hole field (PushField).
             public Transform[] Bones = new Transform[0];
             public double LocalSig = double.NaN;
-            public int Computed = -1, Id;
+            public int Computed = -1, Id, SeenVer = -1;
             public readonly Vector4[] WA = new Vector4[MaxHoles], WB = new Vector4[MaxHoles], WC = new Vector4[MaxHoles];
             public int WN;
         }
@@ -286,6 +286,7 @@ namespace Atsuko.Gore
         internal static int InsidesOn;
         internal static bool ShowInside(SkinnedMeshRenderer s, int how)
         {
+            dataVer++;
             if (!Active || s == null || s.transform.Find(s.name + " (gore inside)") != null) return false;
             if (!EnsureSwapped(s) || !AllOurs(s)) return false;
             var st = StateOf(s);
@@ -296,6 +297,7 @@ namespace Atsuko.Gore
 
         static State StateOf(Renderer r, int mode = 1)
         {
+            dataVer++;
             if (!states.TryGetValue(r, out var st)) states[r] = st = new State { Mode = mode };
             return st;
         }
@@ -306,6 +308,7 @@ namespace Atsuko.Gore
         internal static bool LastMade;   // 1.2.91.11: the last TryHole made / grew a hole (false: out of reach, nothing drawn)
         internal static bool TryHole(SkinnedMeshRenderer s, Vector3 at, Vector3 n, float r, float outside, bool opening = false, bool force = false)
         {
+            dataVer++;
             LastMade = false;
             if (s == null || !(HolesOn || force && Plugin.BodyShader != null)) return false;
             // 1.1.13: swapped right now if it is not yet (or the game gave it a material of its own again)
@@ -711,6 +714,7 @@ namespace Atsuko.Gore
         // the body renderer: leave out what lies past the line and belongs to the limb (below = the cut bone and all under it)
         internal static void AddCut(SkinnedMeshRenderer s, Transform root, Transform cut, HashSet<Transform> below, Vector3 Cw, Vector3 ax, Vector3 e1, float r0, float seed, bool all)
         {
+            dataVer++;
             var st = StateOf(s);
             if (st.Cuts.Count >= MaxCuts) return;
             st.Segs = Segments(root);
@@ -723,6 +727,7 @@ namespace Atsuko.Gore
         // the falling piece: a frozen bake of the body renderer (child of the piece), drawn only on the limb side; it takes the holes too
         internal static void AddPiece(Renderer pr, SkinnedMeshRenderer from, Transform root, HashSet<Transform> below, Vector3 Cw, Vector3 ax, Vector3 e1, float r0, float seed)
         {
+            dataVer++;
             var t = pr.transform;
             var st = StateOf(pr, 2);
             st.Mode = 2;
@@ -877,7 +882,10 @@ namespace Atsuko.Gore
             if (st.Cuts.Count > 0 && st.Segs != null) foreach (var g in st.Segs) { if (g.TA != null) boneTmp.Add(g.TA); if (g.TB != null) boneTmp.Add(g.TB); }
             st.Bones = new Transform[boneTmp.Count]; boneTmp.CopyTo(st.Bones);
         }
-        internal static int BoneChecks, FastSkipped;
+        internal static int BoneChecks, FastSkipped, SigsWorked;
+        // 1.2.91.37 (80 bodies: this late update still 3 ms): the hole / cut data is only read again when something that changes it
+        // ran (dataVer) or every 20th frame of a renderer
+        static int dataVer;
         static double Sig4(Vector4 v, int k) => (v.x * 1.000003 + v.y * 3.000017 + v.z * 7.000041 + v.w * 13.000077) * (k * 0.618034 + 1.0);
         internal static void Late()
         {
@@ -902,7 +910,9 @@ namespace Atsuko.Gore
                 // the less meanwhile.
                 if (st.Id == 0) st.Id = ++nextId;
                 bool checkBlock = st.Computed < 0 || (frame + st.Id) % 20 == 0;
-                double local = LocalSigOf(st);
+                double local;
+                if (st.SeenVer != dataVer || checkBlock) { local = LocalSigOf(st); st.SeenVer = dataVer; SigsWorked++; }
+                else local = st.LocalSig;
                 if (local != st.LocalSig) CollectBones(st);
                 bool moved = false;
                 for (int i = 0; i < st.Bones.Length && !moved; i++) { BoneChecks++; if (MovedSince(st.Bones[i], st.Computed, frame)) moved = true; }
