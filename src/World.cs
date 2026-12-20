@@ -101,8 +101,12 @@ namespace Atsuko.BloodFlow
             if (CutEdges != null) foreach (var m in CutEdges.Mats)
             {
                 if (m == null) continue;
-                bool rim = RimTex != null && rimMuscle != null && (Atsuko.Gore.Plugin.RimPicture == null || Atsuko.Gore.Plugin.RimPicture.Value);
+                // 1.2.91.43: the photo rims replace the rim picture (and work with it off too)
+                bool photo = RimPhotoTex != null && Atsuko.Gore.Plugin.RimPhoto != null && Atsuko.Gore.Plugin.RimPhoto.Value;
+                bool rim = photo || (RimTex != null && rimMuscle != null && (Atsuko.Gore.Plugin.RimPicture == null || Atsuko.Gore.Plugin.RimPicture.Value));
                 m.SetFloat("_RimOn", rim ? 1f : 0f);
+                m.SetFloat("_RimPhoto", photo ? 1f : 0f);
+                if (RimPhotoTex != null) m.SetTexture("_RimPhotoTex", RimPhotoTex);
                 if (RimTex != null) m.SetTexture("_RimTex", RimTex);
                 if (rimMuscle != null) m.SetTexture("_RimFlesh", rimMuscle);
                 m.SetVector("_MuscleBoost", rimBoost); m.SetVector("_FleshTint", rimTint);
@@ -136,7 +140,7 @@ namespace Atsuko.BloodFlow
         // shaders from Atsuko.BloodFlow.bundle (built with Unity 2022.3.43f1, unity/BloodFlowAssets): one decal per run / pool / drop,
         // shape and growth worked out on the GPU
         internal static Shader RunShader, PoolShader, SplatShader, WoundShader, FleshShader, StampShader, CutEdgeShader, DragShader;
-        internal static Texture2D GutTex, MuscleTex, RibTex, LungTex, MuscleDarkTex, RimTex, BootTex;   // the flesh shader's pictures (Textures/Flesh*.png in the bundle)
+        internal static Texture2D GutTex, MuscleTex, RibTex, LungTex, MuscleDarkTex, RimTex, RimPhotoTex, BootTex;   // the flesh shader's pictures (Textures/Flesh*.png in the bundle)
         internal static Texture2D StampAtlas;     // 0.14.0: the splat sheets (Textures/StampAtlas.png): 4 groups of 16 cells, see World.Stamp
         internal static Texture2D DripAtlas;      // 0.14.23: wall splats with painted drips (Textures/DripAtlas.png, 4 x 4), see World.Stamp
         internal static Texture2D ImpactAtlas;    // 0.14.6: what a landing drop leaves (Textures/ImpactAtlas.png): 32 round + 32 angled, see World.Stamp

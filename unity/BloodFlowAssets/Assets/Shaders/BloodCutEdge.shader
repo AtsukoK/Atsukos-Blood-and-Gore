@@ -32,6 +32,8 @@ Shader "Atsuko/BloodFlow/CutEdge"
         _FleshTint ("Flesh look tint (rgb)", Vector) = (1, 1, 1, 0)
         _RimBright ("Torn rim brightness (1.2.91.19)", Float) = 1
         _RimBurst ("Torn rim burst outward look (0 off .. 1)", Float) = 0
+        _RimPhoto ("Photo rims instead of the rim picture (1.2.91.43)", Float) = 0
+        _RimPhotoTex ("Photo rims: 16 strips of 64 rows (0-11 normal, 12-15 spiky), x = turn, y = edge .. out; rgb colour, a cover", 2D) = "black" {}
     }
     SubShader
     {
@@ -58,7 +60,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
             half4 _Skin, _Fat, _Raw, _RunFresh, _RunDark; float _SoakDim;
             float _Soak, _RunTime, _Edge;
             float _RimOn, _RimBurst, _RimBright; float4 _MuscleBoost, _FleshTint;
-            sampler2D _RimTex, _RimFlesh;
+            sampler2D _RimTex, _RimFlesh, _RimPhotoTex; float _RimPhoto;
 
             // signed distance to the union of the openings (m): < 0 inside one
             float edgeDist(float2 p, v2f i)
@@ -165,6 +167,12 @@ Shader "Atsuko/BloodFlow/CutEdge"
                 float2 gx = ddx(ruv), gy = ddy(ruv);
                 gx.x -= round(gx.x); gy.x -= round(gy.x);                   // the turn's seam: no jump in the slopes there
                 float2 fuv = pf / 0.11 + seed * 0.37, fgx = ddx(fuv), fgy = ddy(fuv);
+                // 1.2.91.43 (user picture of 16 holes): photo rims, one strip per opening, its own turn / mirror / wobble as above.
+                // Big openings (over 9 cm) take a spiky one (the torn star row) 4 times in 10
+                float h4 = hash1(seed * 11.3 + 4.1), h5 = hash1(seed * 13.7 + 6.3);
+                float strip = (i.d3.z > 0.09 && h5 < 0.4) ? 12 + floor(h4 * 3.999) : floor(h4 * 11.999);
+                float2 puv = float2(ang, (strip * 64 + 2 + saturate(rr) * 59) / 1024);
+                float2 pgx = float2(gx.x, gx.y / 0.877 * 59 / 1024), pgy = float2(gy.x, gy.y / 0.877 * 59 / 1024);
 
                 float3 col = 0; float cov = 0; float gloss = 0.5;
                 float2 bendG = 0;                                              // 1.2.91.16 burst look: normal bend (m per m along right / along)
@@ -215,6 +223,23 @@ Shader "Atsuko/BloodFlow/CutEdge"
                     // in the tears. Its shape and shading come from Textures/RimTorn.png (unwrapped round its hole: x = turn, y = radius),
                     // its colour from the flesh picture of the flesh look. Each opening turns it, mirrors it and wobbles it its own way.
                     float2 o = pf;
+                    [branch] if (_RimPhoto > 0.5)
+                    {
+                        // 1.2.91.43: the photo rim keeps its own colours (meat, fat, bruised skin); only a little per-hit tone, the cut wet
+                        float4 ph = rr < 1.02 ? tex2Dgrad(_RimPhotoTex, puv, pgx, pgy) : 0;
+                        float tone = lerp(0.8, 1.15, hash1(seed * 17.1 + 2.2));
+                        float3 pcol = ph.rgb * 1.1 * tone;
+                        float praw = saturate(-d / (0.004 * E));
+                        pcol = lerp(pcol, lerp(ph.rgb * 0.6, _RunDark.rgb * 1.1, 0.35 + clot * 0.25), praw);
+                        float pa = max(max(ph.a, praw), left);
+                        pa = max(pa, saturate((0.12 - rr) * 8));                       // flesh right up to the cut
+                        if (left > 0) pcol = lerp(pcol, ph.rgb * 0.6, left * (1 - ph.a));
+                        pcol *= _RimBright;
+                        col = lerp(col, pcol, pa); cov = max(cov, pa);
+                        gloss = lerp(gloss, lerp(0.55, 0.92, saturate(max(ph.r, ph.g) * 1.4)), pa);
+                    }
+                    else
+                    {
                     float4 rim = (ruv.y > 0 && ruv.y < 1) ? tex2Dgrad(_RimTex, ruv, gx, gy) : 0;
                     float3 fl = tex2Dgrad(_RimFlesh, fuv, fgx, fgy).rgb;
                     // 1.2.91.17 (user: the fat bits looked wrong on the rim): the picture's fat (orange / rust, green high against red)
@@ -254,6 +279,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                     rcol *= _RimBright;
                     col = lerp(col, rcol, a); cov = max(cov, a);
                     gloss = lerp(gloss, lerp(0.55, 0.92, max(rim.g, raw)), a);
+                    }
                     }
                 }
                 else

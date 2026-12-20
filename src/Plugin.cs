@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91.42")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91.43")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -502,8 +502,9 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
                 World.LungTex = bundle.LoadAsset<Texture2D>("Assets/Textures/FleshLung.png");
                 World.MuscleDarkTex = bundle.LoadAsset<Texture2D>("Assets/Textures/FleshMuscleDark.png");   // 1.2.91.16
                 World.RimTex = bundle.LoadAsset<Texture2D>("Assets/Textures/RimTorn.png");
+                World.RimPhotoTex = bundle.LoadAsset<Texture2D>("Assets/Textures/RimPhoto.png");   // 1.2.91.43
                 World.BootTex = bundle.LoadAsset<Texture2D>("Assets/Textures/BootPrints.png");   // 1.2.91.18
-                Log.LogInfo($"[BloodFlow] boot prints {World.BootTex != null}; flesh look pictures: dark muscle {World.MuscleDarkTex != null}, torn rim {World.RimTex != null}");
+                Log.LogInfo($"[BloodFlow] boot prints {World.BootTex != null}; flesh look pictures: dark muscle {World.MuscleDarkTex != null}, torn rim {World.RimTex != null}, photo rims {World.RimPhotoTex != null}");
                 Log.LogInfo($"[BloodFlow] air drops {Airborne.DropShader != null}, smooth streams {StreamTube.Shader != null}, wound bursts {Squib.Shader != null}, mist clouds {Atsuko.BloodFlow.Mist.Shader != null}, splat sheets {World.StampAtlas != null}, impact sheets {World.ImpactAtlas != null}, wall drip sheet {World.DripAtlas != null}, spreading splats {World.StampShader != null}, landing splashes {Crown.Shader != null}; flesh pictures: gut {World.GutTex != null}, muscle {World.MuscleTex != null}, ribs {World.RibTex != null}, lung {World.LungTex != null}");
                 Log.LogInfo($"[BloodFlow] shaders: runs {World.RunShader != null}, pools {World.PoolShader != null}, drops {World.SplatShader != null} (outlines {World.SplatAtlas != null}), wounds {World.WoundShader != null}, flesh {World.FleshShader != null}");
             }
