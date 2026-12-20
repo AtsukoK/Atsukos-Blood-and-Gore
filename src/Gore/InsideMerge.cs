@@ -22,7 +22,27 @@ namespace Atsuko.Gore
             public bool Busy;
             public List<GameObject> Made;           // the merged meshes shown now (null = the real pieces are shown)
             public readonly List<Renderer> Off = new List<Renderer>();
+            // 1.2.91.40 (80 blown bodies: 939 merged meshes, about 12 a body, one per spine bone and look): one per look for the whole
+            // body, held on the first bone; the bones the pieces hang on are checked every frame, one moved and the real pieces are back
+            public Transform[] PB; public Matrix4x4[] PM; public int BentCount;
         }
+        static bool Same(Matrix4x4 a, Matrix4x4 b)
+        {
+            const float e = 1e-4f;
+            return Mathf.Abs(a.m03 - b.m03) < e && Mathf.Abs(a.m13 - b.m13) < e && Mathf.Abs(a.m23 - b.m23) < e
+                && Mathf.Abs(a.m00 - b.m00) < e && Mathf.Abs(a.m10 - b.m10) < e && Mathf.Abs(a.m20 - b.m20) < e
+                && Mathf.Abs(a.m01 - b.m01) < e && Mathf.Abs(a.m11 - b.m11) < e && Mathf.Abs(a.m21 - b.m21) < e;
+        }
+        // the bones moved against each other since the snapshot (the whole body moving together is fine: the mesh hangs on one of them)
+        static bool Bent(State s)
+        {
+            if (s.PB == null || s.PB.Length < 2) return false;
+            var a = s.PB[0]; if (a == null) return true;
+            var inv = a.worldToLocalMatrix;
+            for (int i = 1; i < s.PB.Length; i++) { var t = s.PB[i]; if (t == null || !Same(inv * t.localToWorldMatrix, s.PM[i])) return true; }
+            return false;
+        }
+        internal static int BentSplits;
         sealed class Src { public Vector3[] V, N; public Vector4[] T; public Vector2[] U; public int[][] Tri; }
         sealed class Part { public Src S; public int Sub; public Matrix4x4 M; }
         sealed class Out { public Transform Bone; public Material Mat; public int Layer; public List<Part> Parts = new List<Part>(); public Vector3[] V, N, R; public Vector4[] T; public Vector2[] U; public int[] I; }
@@ -60,6 +80,11 @@ namespace Atsuko.Gore
 
         internal static void Tick()
         {
+            foreach (var b in Cutter.AllBodies())
+            {
+                var st = b.Insides;
+                if (st?.Made != null && Bent(st)) { Touch(b); st.BentCount++; st.Quiet = Time.time + Mathf.Min(30f, 3f * st.BentCount); BentSplits++; }   // a body that keeps moving: tried again later and later
+            }
             for (int i = jobs.Count - 1; i >= 0; i--)
             {
                 var j = jobs[i];
@@ -67,6 +92,7 @@ namespace Atsuko.Gore
                 jobs.RemoveAt(i); j.B.Insides.Busy = false;
                 if (j.Error != null) { if (logs++ < 20) Plugin.Log.LogWarning("[Gore] merging insides: " + j.Error.Message); j.B.Insides.Quiet = Time.time + 60f; continue; }
                 if (j.B.P == null || j.B.Insides.Version != j.Version || j.B.Torso == null) continue;
+                if (Bent(j.B.Insides)) { j.B.Insides.Quiet = Time.time + 5f; continue; }   // moved while it was built: later
                 Show(j);
                 return;   // one body a frame
             }
@@ -99,6 +125,7 @@ namespace Atsuko.Gore
         static bool Begin(GoreBody b, State s)
         {
             var outs = new Dictionary<(Transform, Material), Out>(); var from = new List<Renderer>();
+            Transform anchor = null; var bones = new List<Transform>();
             foreach (var t in b.Torso.Ribs.Concat(b.Torso.Organs))
             {
                 if (t == null || t.parent == null || !t.gameObject.activeInHierarchy) continue;
@@ -106,16 +133,21 @@ namespace Atsuko.Gore
                 if (r == null || !r.enabled || mf == null || mf.sharedMesh == null) continue;
                 var src = Source(mf.sharedMesh); if (src == null) continue;
                 var ms = r.sharedMaterials; if (ms.Length == 0 || ms.Any(x => x == null)) continue;
-                var M = t.parent.worldToLocalMatrix * t.localToWorldMatrix;
+                if (anchor == null) { anchor = t.parent; bones.Add(anchor); }
+                if (!bones.Contains(t.parent)) bones.Add(t.parent);
+                var M = anchor.worldToLocalMatrix * t.localToWorldMatrix;
                 for (int i = 0; i < src.Tri.Length; i++)
                 {
-                    var key = (t.parent, ms[Mathf.Min(i, ms.Length - 1)]);
+                    var key = (anchor, ms[Mathf.Min(i, ms.Length - 1)]);
                     if (!outs.TryGetValue(key, out var o)) outs[key] = o = new Out { Bone = key.Item1, Mat = key.Item2, Layer = t.gameObject.layer };
                     o.Parts.Add(new Part { S = src, Sub = i, M = M });
                 }
                 from.Add(r);
             }
             if (from.Count < 4) return false;
+            s.PB = bones.ToArray(); s.PM = new Matrix4x4[s.PB.Length];
+            var ainv = anchor.worldToLocalMatrix;
+            for (int i = 0; i < s.PB.Length; i++) s.PM[i] = ainv * s.PB[i].localToWorldMatrix;
             s.Busy = true;
             var j = new Job { B = b, Version = s.Version, Outs = outs.Values.ToList(), From = from };
             jobs.Add(j);

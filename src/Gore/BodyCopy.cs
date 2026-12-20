@@ -953,7 +953,6 @@ namespace Atsuko.Gore
                 var r = kv.Key; var st = kv.Value;
                 if (r == null) { (gone ?? (gone = new List<Renderer>())).Add(r); continue; }
                 if (!r.isVisible) continue;
-                bool fresh = OwnMaterials(r, st);
                 // 1.2.91.35: a still body with unchanged holes: nothing to work out. The property block (a copy of every array) is read
                 // only every 20th frame of a renderer then; the holes are in its own materials as well, so a replaced block shows none
                 // the less meanwhile.
@@ -965,7 +964,9 @@ namespace Atsuko.Gore
                 if (local != st.LocalSig || st.BB == null) CollectBones(st, r);
                 bool moved = false;
                 moved = BodyMoved(st.BB, frame) > st.Computed;
-                if (!fresh && !moved && !checkBlock && local == st.LocalSig) { FastSkipped++; StillSkipped++; continue; }
+                // 1.2.91.40: its materials are looked at only when it is worked out or every 20th frame (was every frame for every renderer)
+                if (!moved && !checkBlock && local == st.LocalSig) { FastSkipped++; StillSkipped++; continue; }
+                bool fresh = OwnMaterials(r, st);
                 r.GetPropertyBlock(Mpb);
                 // 1.1.21 (user: shots and even blast openings no longer cut clothes; log: the renderers keep our shader): is the
                 // property block we set last frame still there? Someone replacing it wipes every hole.

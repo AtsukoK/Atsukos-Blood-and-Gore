@@ -384,8 +384,24 @@ namespace Atsuko.BloodFlow
         static readonly List<(float d, Vector4 a, Vector4 b)> openTmp = new List<(float, Vector4, Vector4)>();
         static readonly int _BFOpenA = Shader.PropertyToID("_BFOpenA"), _BFOpenB = Shader.PropertyToID("_BFOpenB"), _BFOpenCount = Shader.PropertyToID("_BFOpenCount");
         static int lastOpenCount = -1;
+        // 1.2.91.40 (80 blown bodies: 0.8 ms a frame): the openings list is made again every 4th frame or when the camera moved / turned;
+        // otherwise last frame's stays set (the hole field below is looked after on its own)
+        static Vector3 openCamP, openCamF; static int openFrame = -100;
+        internal static int OpeningsReused;
         internal static void PushOpenings()
         {
+            var camO = Camera.main;
+            if (camO != null)
+            {
+                var ct = camO.transform; Vector3 cpos = ct.position, cfwd = ct.forward; int f = Time.frameCount;
+                if (f - openFrame < 4 && (cpos - openCamP).sqrMagnitude < 0.05f * 0.05f && Vector3.Dot(cfwd, openCamF) > 0.9994f)
+                {
+                    OpeningsReused++;
+                    try { Atsuko.Gore.BodyCopy.PushField(); } catch (System.Exception e) { Plugin.Log.LogError("[Gore] shader hole openings: " + e.Message); }
+                    return;
+                }
+                openFrame = f; openCamP = cpos; openCamF = cfwd;
+            }
             openTmp.Clear();
             if (Plugin.KeepWoundsRoundOpenings.Value)
             {
