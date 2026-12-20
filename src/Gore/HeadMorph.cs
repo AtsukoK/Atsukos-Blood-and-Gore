@@ -272,7 +272,7 @@ namespace Atsuko.Gore
                 // cut by something else while the worker ran: done again from the new mesh
                 if (s.M.vertexCount != s.WroteV || Indices(s.M) != s.WroteI || ThreadCuts.Busy(s.R)) { st.Dirty = true; continue; }
                 GoreMesh.Write(s.M, s.Out); s.WroteV = s.M.vertexCount; s.WroteI = Indices(s.M); cut += s.Out.Cut; s.Out = null; s.Applied = j.Hits; n++; Writes++;
-                Cutter.Rebind(s.R, s.M);
+                Cutter.Rebind(s.R, s.M, true);   // 1.2.91.35: the object off and on (heads stopped drawing)
             }
             if (!j.Later && j.Inner != null)
             {

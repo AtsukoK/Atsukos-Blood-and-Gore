@@ -299,21 +299,26 @@ namespace Atsuko.Gore
         // refuses to draw (every frame). Proven in the Unity 2022.3.43 editor with GPU skinning: re-assigning the mesh, or even a
         // fresh mesh object, still fails; switching the renderer off and on (its buffers rebuilt) draws with 0 errors. Done for the
         // renderer and its inside copy; a renderer that is off now rebuilds when it is next switched on.
-        internal static void Rebind(SkinnedMeshRenderer s, Mesh m)
+        internal static void Rebind(SkinnedMeshRenderer s, Mesh m, bool whole = false)
         {
             try
             {
-                Refresh(s);
+                Refresh(s, whole);
                 foreach (Transform c in s.transform)
                     if (c.name.EndsWith("(gore inside)") && c.GetComponent<SkinnedMeshRenderer>() is SkinnedMeshRenderer r) Refresh(r);
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] rebind: " + e.Message); }
         }
 
-        static void Refresh(SkinnedMeshRenderer r)
+        static void Refresh(SkinnedMeshRenderer r, bool whole = false)
         {
             if (r == null || !r.enabled) return;
-            r.enabled = false; r.enabled = true;
+            // 1.2.91.35 (user's raids: 4,000-9,700 "SkinnedMeshRenderer: Rendering stopped" warnings, all from shot heads whose mesh was
+            // rewritten, and those heads were not drawn): switching the renderer off and on fixed 14 of 49 in the in-game test,
+            // switching its object off and on fixed 49 of 49. Heads only (whole = true from HeadMorph): the (gore inside) copies under it are switched along with it.
+            var g = r.gameObject;
+            if (whole && g.activeSelf) { g.SetActive(false); g.SetActive(true); }
+            else { r.enabled = false; r.enabled = true; }
         }
 
         sealed class InsideFollow : MonoBehaviour

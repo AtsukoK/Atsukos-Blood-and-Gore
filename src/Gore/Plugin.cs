@@ -369,8 +369,15 @@ namespace Atsuko.Gore
         private void LateUpdate() { long a = Atsuko.BloodFlow.AllocMeter.Now(); try { LateInner(); } finally { Atsuko.BloodFlow.AllocMeter.End(Atsuko.BloodFlow.AllocMeter.PGoreLate, a); } }   // 1.2.25
         private void LateInner()
         {
+            // 1.2.91.35: timed too (the late part was in no time line)
+            long t0 = partWatch.ElapsedTicks;
             try { BodyCopy.Late(); } catch (Exception e) { Log.LogError("[Gore] body copy holes: " + e.Message); }
+            long t1 = partWatch.ElapsedTicks;
             try { Atsuko.BloodFlow.Bodies.PushOpenings(); } catch (Exception e) { Log.LogError("[Gore] openings for wound paint: " + e.Message); }
+            long t2 = partWatch.ElapsedTicks;
+            double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            lateHoles += (t1 - t0) * f; lateOpen += (t2 - t1) * f; lateMax = Math.Max(lateMax, (t2 - t0) * f);
+            try { Atsuko.BloodFlow.RenderStats.Tick(); } catch { }
         }
 
         private void Update() { long a = Atsuko.BloodFlow.AllocMeter.Now(); try { UpdateInner(); } finally { Atsuko.BloodFlow.AllocMeter.End(Atsuko.BloodFlow.AllocMeter.PGore, a); } }   // 1.2.25
@@ -401,15 +408,17 @@ namespace Atsuko.Gore
                     var sb = new System.Text.StringBuilder("[Gore] time by part (last 30 s), avg/most ms:");
                     double all = 0;
                     for (int i = 0; i < parts.Length; i++) { all += partSum[i]; sb.Append($" {parts[i].what} {partSum[i] / partFrames:0.000}/{partMax[i]:0.0},"); partSum[i] = 0; partMax[i] = 0; }
-                    sb.Append($" all {all / partFrames:0.000} ms a frame");
+                    sb.Append($" all {all / partFrames:0.000} ms a frame; late update: shader holes {lateHoles / partFrames:0.000}, openings {lateOpen / partFrames:0.000}, most {lateMax:0.0} ms");
+                    try { sb.Append("; drawing: " + Atsuko.BloodFlow.RenderStats.TakeLine()); } catch { }
                     Log.LogInfo(sb.ToString());
                 }
-                partFrames = 0;
+                partFrames = 0; lateHoles = lateOpen = lateMax = 0;
             }
         }
         static readonly System.Diagnostics.Stopwatch partWatch = System.Diagnostics.Stopwatch.StartNew();
         static readonly double[] partSum = new double[32], partMax = new double[32];   // room for more parts than the list has
         static int partFrames; static float nextPartReport;
+        static double lateHoles, lateOpen, lateMax;
 
         static readonly (string what, Action run)[] parts =
         {

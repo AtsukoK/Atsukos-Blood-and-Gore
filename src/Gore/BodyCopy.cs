@@ -68,6 +68,7 @@ namespace Atsuko.Gore
             _CutCount = Shader.PropertyToID("_CutCount"), _CutMode = Shader.PropertyToID("_CutMode"),
             _GoreCull = Shader.PropertyToID("_GoreCull"), _GoreInside = Shader.PropertyToID("_GoreInside");
         internal static int Swapped => original.Count;
+        internal static List<Renderer> SwappedRenderers() { var l = new List<Renderer>(); foreach (var r in original.Keys) if (r != null) l.Add(r); return l; }   // 1.2.91.35 performance check
         internal static int HoleCount, SwappedOnHit, LimbCuts, MergedHoles, AbsorbedHoles;
 
         // 1.1.12: the shader holes switch alone is enough (the look check only for comparing the look: holes off, look check on/off)
