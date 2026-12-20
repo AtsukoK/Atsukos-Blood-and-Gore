@@ -95,7 +95,7 @@ namespace Atsuko.BloodFlow
                 "Off-screen bodies update slowly", "Corpse shadows up to (m)", "Hide small gear on corpses beyond (m)", "Small gear size (m)",
                 "Hide dead bodies behind walls", "Hide behind walls: not closer than (m)", "Hide behind walls: look ahead (s)",
                 "Hide behind walls: hide after (s)", "Hide behind walls: peek reach (m)", "Bodies behind walls count as out of view",
-                "Dead bodies out of view keep trickling", "Off-screen angle (degrees)", "Stains kept", "Blood layers on one spot", "Soaked spots: new blood erases older layers (old way)", "Slim decal boxes", "Slim decal boxes: least depth (m)", "Tight splat boxes", "Performance check: run now", "Merge the insides of still bodies", "Merge stumps and cut faces of still bodies", "Leftover stains kept", "Leftover stains: share of small drops", "Body blood resolution",
+                "Dead bodies out of view keep trickling", "Off-screen angle (degrees)", "Stains kept", "Blood layers on one spot", "Soaked spots: new blood erases older layers (old way)", "Slim decal boxes", "Slim decal boxes: least depth (m)", "Tight splat boxes", "Performance check: run now", "Merge the insides of still bodies", "Merge stumps and cut faces of still bodies", "Gore pieces cast shadows", "Bodies with holes cast shadows", "Leftover stains kept", "Leftover stains: share of small drops", "Body blood resolution",
                 "Explosion gore: work per frame (ms)", "Cut gear in the next frames", "Cut gear on a background thread",
                 "Cut skin on a background thread", "Prepare bodies nearer than (m)", "Read body meshes ahead", "Keep cut mesh data",
                 "Spray: trace drops on worker threads");

@@ -109,7 +109,7 @@ namespace Atsuko.BloodFlow
             foreach (var r in GoreRenderers()) { r.enabled = false; goreHidden.Add(r); }
             lastGore = goreHidden.Count;
         }
-        static List<Renderer> GoreRenderers()
+        internal static List<Renderer> GoreRenderers()
         {
             var list = new List<Renderer>();
             foreach (var o in UnityEngine.Object.FindObjectsOfType<Renderer>())
