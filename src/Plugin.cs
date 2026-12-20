@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91.32")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.2.91.33")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -429,6 +429,7 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             // 0.14.13: the game's own world blood replaced (prefixes: skip the game's decal; the postfix above still runs)
             PatchPre(h, typeof(DeferredDecalRenderer), nameof(DeferredDecalRenderer.EmitBloodOnEnvironment), new[] { typeof(Vector3), typeof(Vector3) }, nameof(Hooks.EnvBloodPre));
             PatchPre(h, typeof(DeferredDecalRenderer), nameof(DeferredDecalRenderer.EmitBleeding), new[] { typeof(Vector3), typeof(Vector3) }, nameof(Hooks.BleedPre));
+            try { h.Patch(AccessTools.Method(typeof(DeferredDecals.DeferredDecalRenderer), "DrawStaticDecals"), prefix: new HarmonyMethod(typeof(World), nameof(World.DrawStaticPre))); } catch (Exception e) { Log.LogWarning("[BloodFlow] empty decal meshes are still drawn (small cost): " + e.Message); }   // 1.2.91.33
             try   // 1.1.25: game controls off while the hit designer window is open
             {
                 var dm = AccessTools.Method(typeof(EFT.InputSystem.InputManager), "DispatchInput");

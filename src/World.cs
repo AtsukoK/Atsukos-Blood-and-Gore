@@ -385,16 +385,27 @@ namespace Atsuko.BloodFlow
             return k;
         }
 
-        // 1.2.91.32 (testers: 200 -> 140 fps just from having the mod installed). The game draws every registered decal mesh in full every
-        // frame, for each camera and eye, also when nothing lies in it, and its ManagedMesh is MarkDynamic: the vertices then stay in the
-        // computer's own memory and the graphics card reads them over the bus every frame. Ours: ~120 meshes, 760,000 vertices, 8-13 ms a
-        // view in the bench (RTX 5080, PCIe 4 x8), 0.6 ms with ordinary meshes. So: an empty chunk is registered with one shared mesh that
-        // holds nothing (the place in the list, so the drawing order, stays the same); it gets its real mesh with its first blood, and that
-        // is an ordinary one (kept on the card). Only the small chunks painted on bodies, rewritten every frame, stay dynamic.
+        // 1.2.91.32: the game draws every registered decal mesh in full every frame, also when nothing lies in it: ours (about 142) cost
+        // 0.15-0.25 ms of CPU a frame in the game (measured in Factory and the hideout; GPU load did not change). So: an empty chunk is
+        // registered with one shared mesh that holds nothing (its place in the list, so the drawing order, stays the same) and gets a real,
+        // ordinary mesh with its first blood. Only the small chunks painted on bodies, rewritten every frame, stay dynamic.
         static Mesh nothing;
         static readonly System.Reflection.FieldInfo meshField = AccessTools.Field(typeof(ManagedMesh), "Mesh");
         static readonly Dictionary<int, int[]> trigs = new Dictionary<int, int[]>();
         internal static int ChunksUsed;
+        // 1.2.91.33: the game's own loop (DeferredDecalRenderer.DrawStaticDecals), without the chunks that hold nothing: 142 empty draws
+        // still cost 0.2 ms a frame in the game (hideout, 5.3 ms frames). Order and everything else as the game does it.
+        internal static bool DrawStaticPre(DeferredDecalRenderer __instance, UnityEngine.Rendering.CommandBuffer buffer)
+        {
+            if (__instance != R || nothing == null) return true;
+            var none = nothing;
+            foreach (var kv in meshesRef(__instance))
+            {
+                var me = kv.Value.Mesh;
+                if (!ReferenceEquals(me, none)) buffer.DrawMesh(me, Matrix4x4.identity, kv.Key);
+            }
+            return false;
+        }
         static ManagedMesh NewChunk(int decals)
         {
             var mm = new ManagedMesh(decals);
