@@ -55,6 +55,7 @@ namespace Atsuko.Gore
             // 1.2.91.35 (perf check, 53 blown bodies: 520 stump bones, 262 stumps, 258 cut faces all casting shadows, about 2 ms and
             // 24 million shadow vertices a frame): the bone sits in the stump and the stump in the body's own shadow: none of their own
             foreach (var rr in g.GetComponentsInChildren<Renderer>(true)) rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            PieceMerge.Add(g);   // 1.2.91.37
             float scale = Mathf.Clamp(3.0f * rb / Mathf.Max(boneWidth, 0.005f), 0.15f, 2f);
             Quaternion rot = Quaternion.AngleAxis(Mathf.Repeat(seed * 47f, 360f), z) * Quaternion.FromToRotation(boneDir, z);
             Vector3 tipAt = Bc + z * (hb + boneLen * 1.1f);
@@ -137,6 +138,7 @@ namespace Atsuko.Gore
             m.normals = nm; m.RecalculateBounds();
             go.GetComponent<MeshFilter>().sharedMesh = m;
             OwnedMesh.OwnRenderer(go);
+            PieceMerge.Add(go);   // 1.2.91.37
             if (Gibs.BoneModel != null) { try { BoneIn(go.transform, go.transform.TransformPoint(j.Bc), go.transform.TransformDirection(j.Z).normalized, j.Rb, j.Hb, j.BoneLen + j.Rb * 1.5f, j.Seed); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] stump bone: " + e.Message); } }
             Plugin.Detail($"[Gore] {go.name} (torn): radius {j.Rm:0.000}, {t.V.Count} points, {t.Tri.Count / 3} triangles");
         }
@@ -278,6 +280,7 @@ namespace Atsuko.Gore
             var capR = go.AddComponent<MeshRenderer>(); capR.sharedMaterial = Cutter.FleshMat(1, rm);
             capR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 1.2.91.35
             OwnedMesh.OwnRenderer(go);   // 1.2.84
+            PieceMerge.Add(go);   // 1.2.91.37
             if (model) { try { BoneIn(go.transform, Bc, z, rb, hb, boneLen, seed); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] stump bone: " + e.Message); } }
             Plugin.Detail($"[Gore] {name}: torn edge found in {found}/{S} sectors ({edge.Count} points), radius {rm:0.000}, bone {rb:0.000} out {boneLen:0.000}");
             return go;

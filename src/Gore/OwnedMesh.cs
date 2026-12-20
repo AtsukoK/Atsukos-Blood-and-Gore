@@ -14,6 +14,11 @@ namespace Atsuko.Gore
         internal static readonly HashSet<Material> FleshMade = new HashSet<Material>();
         internal static int Freed;
 
+        internal static bool Owns(GameObject g, Object o)   // 1.2.91.37
+        {
+            var c = g != null ? g.GetComponent<OwnedMesh>() : null;
+            return c != null && c.objs.Contains(o);
+        }
         internal static void Own(GameObject g, Object o)
         {
             if (g == null || o == null) return;

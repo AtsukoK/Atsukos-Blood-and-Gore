@@ -22,6 +22,7 @@ Shader "Atsuko/Gore/Flesh"
         _MusTex ("Muscle picture", 2D) = "gray" {}
         _MusGain ("Muscle picture gain", Vector) = (1, 1, 1, 0)
         _LookTint ("Flesh look tint", Vector) = (1, 1, 1, 0)
+        _Rest ("Merged pieces (1.2.91.37): place in uv1.xyz, seed uv1.w, own normal uv2.xyz, size uv2.w", Float) = 0
     }
     SubShader
     {
@@ -31,7 +32,7 @@ Shader "Atsuko/Gore/Flesh"
         Tags { "LightMode" = "Deferred" }
         Cull Off
         CGPROGRAM
-        #pragma vertex gvert
+        #pragma vertex gvertf
         #pragma fragment frag
         #pragma target 5.0
         #pragma multi_compile_prepassfinal
@@ -42,7 +43,28 @@ Shader "Atsuko/Gore/Flesh"
         fixed4 _Muscle, _MuscleDark, _Fat, _Bone, _Marrow, _Blood;
 
         float _Torn, _MusOn; float4 _MusGain, _LookTint; sampler2D _MusTex;
-        float h3(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7)) + _Seed * 17.13) * 43758.5453); }
+        // 1.2.91.37 (perf: stumps and cut faces of still bodies merged into a few meshes, PieceMerge.cs): each piece keeps its own
+        // place, seed, size and normal in the merged mesh (_Rest), so it looks exactly as before. gSeed is the seed of this pixel.
+        float _Rest;
+        static float gSeed;
+        struct gv2fR
+        {
+            float4 pos : SV_POSITION;
+            float3 wp : TEXCOORD0;
+            float3 wn : TEXCOORD1;
+            float4 wt : TEXCOORD2;   // _Rest: w = the piece's size (_Scale); the flesh never reads the tangent
+            float3 lp : TEXCOORD3;
+            float2 uv : TEXCOORD4;
+            float4 ex : TEXCOORD5;   // _Rest: xyz the piece's own normal, w its seed
+        };
+        gv2fR gvertf(appdata_full v)
+        {
+            gv2f b = gvert(v); gv2fR o;
+            o.pos = b.pos; o.wp = b.wp; o.wn = b.wn; o.wt = b.wt; o.lp = b.lp; o.uv = b.uv; o.ex = float4(0, 0, 0, _Seed);
+            if (_Rest > 0.5) { o.lp = v.texcoord1.xyz; o.wt.w = v.texcoord2.w; o.ex = float4(v.texcoord2.xyz, v.texcoord1.w); }
+            return o;
+        }
+        float h3(float3 p) { return frac(sin(dot(p, float3(127.1, 311.7, 74.7)) + gSeed * 17.13) * 43758.5453); }
         float n3(float3 p)
         {
             float3 i = floor(p), f = frac(p); f = f * f * (3 - 2 * f);
@@ -106,6 +128,7 @@ Shader "Atsuko/Gore/Flesh"
 
         gout fillFrag(gv2f v, float face, out float outDepth)
         {
+            gSeed = _Seed;
             outDepth = v.pos.z;
             if (face < 0 && _GoreFillDebug > 0.5) return gpack(float3(0, 0.8, 0.9), 0.3, -normalize(v.wn), 1);   // debug: cyan = its inside seen
             if (face < 0) discard;   // only the outside of the closed shell: it is the meat's surface
@@ -210,13 +233,16 @@ Shader "Atsuko/Gore/Flesh"
             return fillFrag(v, face, outDepth);
         }
 #else
-        gout frag(gv2f v, float face : VFACE)
+        gout frag(gv2fR fr, float face : VFACE)
         {
+            gv2f v; v.pos = fr.pos; v.wp = fr.wp; v.wn = fr.wn; v.wt = fr.wt; v.lp = fr.lp; v.uv = fr.uv;
+            gSeed = fr.ex.w;
+            float scl = _Rest > 0.5 ? fr.wt.w : _Scale;
             // 1.0.13: the torso lining is seen only from inside (through an opening); its outside pokes out of the body (a big
             // black egg on a body's back, user screenshot) and is never drawn
             if (_InnerOnly > 0.5 && face > 0) discard;
             goreCuts(v.lp, 1);
-            float3 q = v.lp / max(_Scale, 1e-3);
+            float3 q = v.lp / max(scl, 1e-3);
             float hgt, wet;
             float3 col = muscle(q, hgt, wet);
             float t = v.uv.x;
@@ -273,7 +299,7 @@ Shader "Atsuko/Gore/Flesh"
                     clip(1.02 - out1 - (n3(q * 3.3) * 0.5 + n3(q * 8) * 0.3 + n3(q * 19) * 0.2) * 1.15 * saturate(out1 * 8));
                     if (_MusOn > 0.5)
                     {
-                        float3 on = abs(normalize(mul((float3x3)unity_WorldToObject, v.wn))); on = on * on * on; on /= dot(on, 1);
+                        float3 on = abs(normalize(_Rest > 0.5 ? fr.ex.xyz : mul((float3x3)unity_WorldToObject, v.wn))); on = on * on * on; on /= dot(on, 1);
                         float3 p = v.lp * 6.5;
                         float3 pic = tex2D(_MusTex, p.yz).rgb * on.x + tex2D(_MusTex, p.zx + 0.37).rgb * on.y + tex2D(_MusTex, p.xy + 0.71).rgb * on.z;
                         pic *= _MusGain.rgb;

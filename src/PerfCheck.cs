@@ -150,7 +150,7 @@ namespace Atsuko.BloodFlow
             }
             bool moved = movedM > 0.15f || turnedDeg > 15f;
             sb.Append($"\n  head moved {movedM * 100f:0} cm, turned {turnedDeg:0} degrees" + (moved ? ": TOO MUCH, the steps saw different views, run it again" : ""));
-            sb.Append($"\n  drawn now: {World.DecalSummary()}; bodies on our shader {Atsuko.Gore.BodyCopy.Swapped}; gore renderers hidden in the check {lastGore}; solid insides {lastFill}; painted body materials {lastPaint}");
+            sb.Append($"\n  drawn now: {World.DecalSummary()}; bodies on our shader {Atsuko.Gore.BodyCopy.Swapped}; gore renderers hidden in the check {lastGore}; solid insides {lastFill}; painted body materials {lastPaint}; {Atsuko.Gore.PieceMerge.Summary()}");
             sb.Append("\n  our extra renderers: " + census);
             Plugin.Log.LogInfo(sb.ToString());
             Note(note + " ms" + (moved ? " (you moved too much: run it again)" : ""));
