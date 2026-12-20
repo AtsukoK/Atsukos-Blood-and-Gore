@@ -55,6 +55,10 @@ namespace Atsuko.BloodFlow
         [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern bool PostThreadMessage(uint thread, uint msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+        static Thread thread; static volatile uint threadId; static volatile bool ending;
         static LLProc proc;            // kept: the hook calls it
         static IntPtr hook;
         static bool hookTried;
@@ -68,19 +72,36 @@ namespace Atsuko.BloodFlow
             hookTried = true;
             try
             {
-                var t = new Thread(() =>
+                Application.quitting += Stop;
+                thread = new Thread(() =>
                 {
                     try
                     {
+                        threadId = GetCurrentThreadId();
                         proc = Proc;
                         hook = SetWindowsHookEx(13, proc, GetModuleHandle(null), 0);   // WH_KEYBOARD_LL
                         hookOk = hook != IntPtr.Zero;
                         if (!hookOk) { Debug.Log($"[{typeof(KeyGate).Namespace}] keyboard hook failed: background keys are not told apart"); return; }
-                        while (GetMessage(out var m, IntPtr.Zero, 0, 0) > 0) { }
+                        while (!ending && GetMessage(out var m, IntPtr.Zero, 0, 0) > 0) { }
+                        hookOk = false;
+                        UnhookWindowsHookEx(hook);
                     }
                     catch (Exception e) { hookOk = false; Debug.Log($"[{typeof(KeyGate).Namespace}] keyboard hook: {e.Message}"); }
                 }) { IsBackground = true, Name = "KeyGate hook" };
-                t.Start();
+                thread.Start();
+            }
+            catch { }
+        }
+
+        // 2026-12-20 (user: the game often hangs when it closes): while the game closes, the runtime waits for every thread, and this one
+        // sat in GetMessage for good (a small test under the same runtime never exited either). So it is told to end first.
+        static void Stop()
+        {
+            try
+            {
+                ending = true;
+                if (threadId != 0) PostThreadMessage(threadId, 0x12, IntPtr.Zero, IntPtr.Zero);   // WM_QUIT
+                thread?.Join(500);
             }
             catch { }
         }
