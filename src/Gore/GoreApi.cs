@@ -441,6 +441,14 @@ namespace Atsuko.Gore
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] blood pool: " + e.Message); }
         }
 
+        // 1.2.91.29, Raid Replay: this body was cut in half in the recording
+        public static bool ReplayHalf(Player p, Vector3 at)
+        {
+            try { return p != null && GoreOps.Seeded(GoreOps.NewSeed(), () => VcLink.HalfNow(p, at, true)); }
+            catch (Exception e) { Plugin.Log.LogWarning("[Gore] cut in half (replay): " + e.Message); return false; }
+        }
+        public static bool IsHalved(Player p) { try { return p != null && Cutter.Get(p).Halved; } catch { return false; } }
+
         public static bool CutInHalf(Player p, Vector3 at)
         {
             try
@@ -458,12 +466,14 @@ namespace Atsuko.Gore
 
     internal static partial class VcLink
     {
-        internal static bool HalfNow(Player p, Vector3 at)
+        static bool halfForce;   // 1.2.91.29: told to (a synced op, a replay): no distance check
+        internal static bool HalfNow(Player p, Vector3 at, bool force = false)
         {
             if (p == null || p.IsYourPlayer) return false;
             bool dead = p.HealthController == null || !p.HealthController.IsAlive;
             halfBonus[p] = 2f;   // the roll always passes
-            bool ok = Half(p, at, true, dead);
+            bool ok; bool was = halfForce; halfForce = force;
+            try { ok = Half(p, at, true, dead); } finally { halfForce = was; }
             if (!ok) halfBonus.Remove(p);
             Plugin.Detail($"[Gore] cut in half by a weapon on {p.Profile?.Nickname}: {(ok ? "yes" : "no (switched off, too far, or already)")}");
             return ok;

@@ -66,7 +66,7 @@ namespace Atsuko.Gore
         internal static void SendBlast(Player p, Vector3 src, bool known, bool dead, float d, int seed)
         {
             var an = Anchor(p);
-            Send(p, 1, seed, (known ? 1 : 0) | (dead ? 2 : 0), 0, null, an.InverseTransformPoint(src), Vector3.zero, Vector3.zero, new[] { d });
+            Send(p, 1, seed, (known ? 1 : 0) | (dead ? 2 : 0) | 4, 0, null, an.InverseTransformPoint(src), Vector3.zero, Vector3.zero, new[] { d });
             Plugin.Detail($"[Gore] op sent: explosion gore on {p.Profile?.Nickname}{(dead ? " (dead body)" : "")}");
         }
 
@@ -147,13 +147,14 @@ namespace Atsuko.Gore
                     Vector3 src = Anchor(p).TransformPoint(op.A);
                     bool known = (op.Flags & 1) != 0, dead = (op.Flags & 2) != 0;
                     float d = op.F != null && op.F.Length > 0 ? op.F[0] : 0f;
-                    VcLink.BodyBlast(p, src, known, dead, d, op.Seed);
+                    VcLink.BodyBlast(p, src, known, dead, d, op.Seed, (op.Flags & 4) == 0);   // 1.2.91.29: 4 = a cut in half comes as its own op
                     break;
                 }
                 case 2:
                 {
+                    if (Shots.Living(p)) return false;   // 1.2.91.29: the death is not here yet
                     Vector3 at = Anchor(p).TransformPoint(op.A);
-                    Seeded(op.Seed, () => VcLink.HalfNow(p, at));
+                    Seeded(op.Seed, () => VcLink.HalfNow(p, at, true));   // 1.2.91.29: it happened there, so it does here, whatever the distance
                     break;
                 }
                 case 3:

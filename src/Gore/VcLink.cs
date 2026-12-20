@@ -125,12 +125,15 @@ namespace Atsuko.Gore
             if (Ragdolls.RecentBlast(c, out var rb, out _)) { src = rb; known = true; }   // 1.0.18
             int seed = GoreOps.NewSeed();
             if (sync) { GoreOps.SendBlast(p, src, known, false, 0f, seed); BodySync.Claim(p, "explosion kill"); }
-            BodyBlast(p, src, known, false, 0f, seed);
+            BodyBlast(p, src, known, false, 0f, seed, true, sync);
         }
 
         // 1.2.47: one body's explosion gore (killed by the blast, or dead 'd' m from it), each step with its own random seed so that
         // every machine given the same seed does the same (GoreOps)
-        internal static void BodyBlast(Player p, Vector3 src, bool known, bool dead, float d, int seed)
+        // 1.2.91.29 (user: the halves of a body are not in step): whether a body is cut in half hung on distances measured on each machine
+        // (the body lies a little different everywhere), so one had two halves and the other a whole body pulled to both places. Now only
+        // the machine that decides the blast rolls it and, if it happens, says so (op 2); 'half' false = wait for that word.
+        internal static void BodyBlast(Player p, Vector3 src, bool known, bool dead, float d, int seed, bool half = true, bool tell = false)
         {
             if (p == null) return;
             blastDone[p] = Time.time;   // 1.0.39: the dead-body blast pass leaves this one alone
@@ -144,7 +147,7 @@ namespace Atsuko.Gore
                 if (upper) return;
                 if (chest && (!dead || d < 3f)) { try { BlastOpen(p, src, known); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] blast opening: " + e.Message); } }
                 if (Plugin.Dismember.Value && (!dead || d < 3f)) Later("head blast", () => GoreOps.Seeded(seed + 3, () => { try { if (p != null) HeadBlast(p, src, known); } catch (Exception e) { Plugin.Log.LogWarning("[Gore] head blast: " + e.Message); } }));
-                if (Plugin.Dismember.Value) Later(dead ? "cut in half (dead)" : "cut in half", () => GoreOps.Seeded(seed + 1, () => { if (p != null) Half(p, src, known, dead); }));
+                if (Plugin.Dismember.Value) Later(dead ? "cut in half (dead)" : "cut in half", () => GoreOps.Seeded(seed + 1, () => { if (p != null && half && Half(p, src, known, dead) && tell) GoreOps.SendHalf(p, src, seed + 1); }));
             }));
             if (limbs) GoreOps.Seeded(seed + 2, () => TearLimbs(p, src, known, dead ? "blast on a dead body" : "explosion kill"));
         }

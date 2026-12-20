@@ -19,6 +19,7 @@ namespace Atsuko.Gore
         internal static bool Half(Player p, Vector3 src, bool known, bool dead)
         {
             if (!Plugin.HalfOn.Value || !Plugin.Dismember.Value || p == null) return false;
+            if (BodySync.Replay != null && !halfForce) return false;   // 1.2.91.29: a replay says itself who was cut in half
             var head = p.PlayerBones?.Head?.Original;
             if (head == null) return false;
             var s1 = Rig.Up(head, "Spine1"); var s2 = Rig.Up(head, "Spine2");
@@ -44,7 +45,7 @@ namespace Atsuko.Gore
                 }
             }
             catch { }
-            if (d > within) { Plugin.Detail($"[Gore] cut in half on {p.Profile?.Nickname}: blast too far from the torso ({d:0.00} m, needs {within:0.0})"); return false; }
+            if (d > within && !halfForce) { Plugin.Detail($"[Gore] cut in half on {p.Profile?.Nickname}: blast too far from the torso ({d:0.00} m, needs {within:0.0})"); return false; }
             // a direct hit (impact grenade on the body) counts double; then less the farther it was, none past the limit
             // 1.0.42 (user: direct HEDP hits still did not split anyone; log: 0.32 m rolled 50 % and lost, 0.92 m only 10 %): a direct hit
             // (under 0.5 m) has its own high chance; out from there it falls from 1.6x to 0.5x the base chance at the limit
@@ -262,7 +263,7 @@ namespace Atsuko.Gore
                 Plugin.Detail($"[Gore] blast {d:0.0} m from the dead body of {p.Profile?.Nickname}");
                 int seed = GoreOps.NewSeed();
                 if (sync) { GoreOps.SendBlast(p, at, true, true, d, seed); BodySync.Claim(p, "blast on a dead body"); }
-                BodyBlast(p, at, true, true, d, seed);   // 1.2.47: the steps as before (1.0.51 jobs), seeded
+                BodyBlast(p, at, true, true, d, seed, true, sync);   // 1.2.47: the steps as before (1.0.51 jobs), seeded
             }
             if (halfBonus.Count > 200) { var hg = new List<Player>(); foreach (var k in halfBonus.Keys) if (k == null) hg.Add(k); foreach (var k in hg) halfBonus.Remove(k); }
             if (blastDone.Count > 300) { var gone = new List<Player>(); foreach (var k in blastDone.Keys) if (k == null) gone.Add(k); foreach (var k in gone) blastDone.Remove(k); }

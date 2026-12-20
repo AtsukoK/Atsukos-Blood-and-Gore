@@ -35,6 +35,12 @@ namespace Atsuko.Gore
             public float BlendStart = -1f; public bool BlendNext;  // glide from where the body lies here into the synced poses (no pop)
             public Vector3[] BP, OP; public Quaternion[] BQ, OQ;
         }
+        // 1.2.91.29: set by Atsuko's Raid Replay while a replay runs: (profile id, number of parts, buffer of 7 numbers per part) -> 0 = nothing
+        // known for now (leave the body to its own physics), 1 = the pose of this moment, 2 = that pose is where it lies still, -1 = not known at all.
+        // The recording knows the poses to come, so the body is put exactly there every frame, at any speed (no delay, no chasing).
+        // While it is set this machine decides nothing about bodies itself (no claims, not the lead): all of it is in the recording.
+        internal static Func<string, int, float[], int> Replay;
+        static float[] replayBuf;
         const int Ring = 24;   // 1.2.91.8: room for the longest automatic delay (0.5 s) at 45 poses a second
 
         static readonly Dictionary<Player, S> states = new Dictionary<Player, S>();
@@ -67,7 +73,7 @@ namespace Atsuko.Gore
             leadId = best ?? GoreSync.MyId();
             return leadId;
         }
-        internal static bool IAmLead { get { string me = GoreSync.MyId(); return me != null && me == Lead(); } }
+        internal static bool IAmLead { get { if (Replay != null) return false; string me = GoreSync.MyId(); return me != null && me == Lead(); } }
 
         // ---------------- parts ----------------
         static readonly List<Rigidbody> rbTmp = new List<Rigidbody>();
@@ -137,7 +143,7 @@ namespace Atsuko.Gore
         // this machine acted on the body (its push, cut or blast): it owns the poses from now on
         internal static void Claim(Player p, string why)
         {
-            if (!On || p == null || p.IsYourPlayer) return;
+            if (!On || p == null || p.IsYourPlayer || Replay != null) return;
             string me = GoreSync.MyId();
             if (me == null) return;
             var s = Get(p, true);
@@ -313,6 +319,14 @@ namespace Atsuko.Gore
             float floor = Plugin.SyncDelay != null ? Plugin.SyncDelay.Value : 0f;
             float rnow = Time.realtimeSinceStartup;
             int n = s.T.Length;
+            int rep = 0;
+            if (Replay != null)
+            {
+                if (replayBuf == null || replayBuf.Length < n * 7) replayBuf = new float[n * 7];
+                rep = Replay(s.Id, n, replayBuf);
+                if (rep == 0) return false;
+                if (rep < 0) rep = 0;   // it does not know this body: as without it
+            }
             for (int j = 0; j < n; j++) { var rb = s.R[j]; if (rb != null && !rb.isKinematic) rb.isKinematic = true; }
             if (s.OP == null || s.OP.Length != n) { s.BP = new Vector3[n]; s.BQ = new Quaternion[n]; s.OP = new Vector3[n]; s.OQ = new Quaternion[n]; }
             float blendIn = Plugin.SyncBlend != null ? Plugin.SyncBlend.Value : 0.06f;   // 1.2.91.10: was a fixed 0.25 s
@@ -325,7 +339,18 @@ namespace Atsuko.Gore
             bool done = false, exact = false;
             float smooth = 1f - Mathf.Exp(-30f * rdt);
             int last = s.SN - 1;
-            if (floor <= 0f || s.SN < 2)
+            if (rep > 0)
+            {   // 1.2.91.29: a replay
+                for (int j = 0, q = 0; j < n; j++, q += 7)
+                {
+                    s.OP[j] = new Vector3(replayBuf[q], replayBuf[q + 1], replayBuf[q + 2]);
+                    s.OQ[j] = new Quaternion(replayBuf[q + 3], replayBuf[q + 4], replayBuf[q + 5], replayBuf[q + 6]);
+                }
+                smooth = 1f;
+                exact = true;
+                done = rep == 2 && s.Settled && s.BlendStart < 0f;
+            }
+            else if (floor <= 0f || s.SN < 2)
             {   // chase the newest pose (delay 0, or only one pose so far)
                 for (int j = 0; j < n; j++) { s.OP[j] = s.TP[j]; s.OQ[j] = s.TQ[j]; }
                 smooth = k;
