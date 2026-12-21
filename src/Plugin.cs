@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.3.0.7")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.3.0.8")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -46,7 +46,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<bool> KillDirOnly;   // 1.1.23
         internal static ConfigEntry<KeyboardShortcut> HitDesignerKey;   // 1.1.25
         internal static ConfigEntry<KeyboardShortcut> RangeWeaponKey, RangeCleanKey, RangeDummyKey, RangeKillKey, RangeScavKey;   // 1.2.0 test range
-        internal static ConfigEntry<bool> RangeMenuButton, RangeWeaponOnArrive, RangeStripDummy, RangeWorldMarks, RangePictureBody, RangeClickFire, RangeEvenLight;
+        internal static ConfigEntry<bool> RangeMenuButton, RangeWeaponOnArrive, RangeStripDummy, RangeWorldMarks, RangePictureBody, RangeClickFire, RangeEvenLight, RangeRightClick;
         internal static ConfigEntry<float> RangeAutoClean;
         internal static ConfigEntry<bool> RangeAutoCleanOn;
         internal static ConfigEntry<bool> RangeLinesDummy, RangeOwnClothes;   // 1.2.1
@@ -326,6 +326,7 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             RangeModderTools = Config.Bind(Layout.S(W, "Hit designer: tools for mod makers"), "Hit designer: tools for mod makers", false, "1.3.0.6: shows the 'Planted corpse' row in the hit designer's test page (a corpse laid down the way another mod would, wounded through the GoreApi). Only useful when making a mod that uses Blood & Gore. Live.");
             RangePictureBody = Config.Bind(Layout.S(W, "Test range picture shows your whole body"), "Test range picture shows your whole body", true, "1.2.10: the hit designer's picture draws you as the full third-person model (head, body, gear) instead of the first-person arms and legs. Your own view is unchanged. Live.");
             PictureBody.Hook();
+            RangeRightClick = Config.Bind(Layout.S(W, "Test range right click opens the hit designer"), "Test range right click opens the hit designer", true, "1.3.0.8: in the test range with no weapon in hand, a right click opens the hit designer, and a right click closes it again (same as its key). Live.");
             RangeClickFire = Config.Bind(Layout.S(W, "Test range left click fires a test"), "Test range left click fires a test", true, "1.2.30: in the test range with no weapon in hand, a left click does the hit designer's Fire test (cleans up first), so the window need not be opened. Live.");
             RangeWorldMarks = Config.Bind(Layout.S(W, "Test range marks in the world"), "Test range marks in the world", false, "1.2.0: the coloured landing marks and flight paths of the hit designer are also drawn in the room itself (you see them while walking), not only in the window picture. Live.");
             KillDirOnly = Config.Bind(Layout.S(W, "Directional floor splats only from the killing blow"), "Directional floor splats only from the killing blow", false, "1.1.23 (tester: the floor round a hit is full of streaky splats; they were meant for kills and head blowouts): on = only blood from the shot that kills (and head blowouts) lands directional on the floor; every other hit leaves round splats and round drops there. Walls keep theirs. In Fika as a client the kill can be known up to a second late, so the floor blood of a hit may appear a little later. Works together with 'Directional splats on the floor'. Live.");

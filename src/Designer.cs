@@ -166,6 +166,9 @@ namespace Atsuko.BloodFlow
                 KeyGate.Hook();
                 if (Open || !KeyGate.Swallow("hit designer")) Show(!Open);
             }
+            // 1.3.0.8 (user: a quick way to open / close the editor): right click in the test range with no weapon in hand
+            else if (Range.Active && Plugin.RangeRightClick != null && Plugin.RangeRightClick.Value && Input.GetMouseButtonDown(1) && !Range.WeaponOut
+                && !FlightPaths.Drawing && (Open || (Cursor.lockState == CursorLockMode.Locked && !KeyGate.Blocked))) Show(!Open);
             if (!Open) { if (Range.Active && (wantFire || queue.Count > 0)) RunQueue(); return; }   // 1.2.30: click-fire runs with the window shut
             if (!World.Ready) { Show(false); return; }
             Map();
