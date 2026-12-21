@@ -79,7 +79,7 @@ namespace Atsuko.BloodFlow
                 "Limb wound hits in one place", "Limb wound size", "Gashes per limb", "Dismemberment ease", "Arms: ease", "Legs: ease",
                 "Killing shot takes the limb (chance)", "Limbs come off only once cut open", "Limb off: flung back first", "Limb off: fling time (s)", "Cut limbs use physics",
                 "Cut limbs keep physics (seconds)");
-            Put("16. Gore: explosions", "Explosions tear limbs off", "Explosion: limb torn off (chance)", "Explosion: big ribcage opening chance", "Explosion: head blown open chance", "Explosion: limbs torn off at most",
+            Put("16. Gore: explosions", "Explosions tear limbs off", "Explosion: limb torn off (chance)", "Explosion: big ribcage opening chance", "Explosion: belly blowout with hanging guts chance", "Mega .50 / .338 killshots", "Mega .50 / .338 killshots: from (J)", "Mega .50 / .338 killshots: chance", "Mega .50 / .338 killshots: hanging guts chance (belly)", "Explosion: head blown open chance", "Explosion: limbs torn off at most",
                 "Explosion: pieces out at most (share of the body)", "Explosion: cut in half (experimental)", "Cut in half: hanging guts",
                 "Explosion: cut in half keeps both halves ragdolls", "Explosion: upper body blast", "Explosion: upper body blast within (m)",
                 "Explosion: upper body blast chance", "Explosion: cut in half chance", "Explosion: cut in half chance on a direct hit",
@@ -87,7 +87,7 @@ namespace Atsuko.BloodFlow
                 "Explosion opening chance", "Explosion opening size", "Explosion openings throw pieces", "Explosion pieces amount",
                 "Explosion throws limbs (speed)");
             Put("17. Gore: pieces", "Pieces at most", "Pieces last (s)", "Pieces: simple physics", "Solid head: hidden outer shell (m)", "Skull size", "Skull height (m)",
-                "Skull forward (m)", "Ribcage bloodiness", "Rib blood: see-through", "Inside meat size", "Ribcage size", "Ribcage height (share)", "Ribcage forward (m)");
+                "Skull forward (m)", "Ribcage bloodiness", "Rib blood: see-through", "Organ bloodiness", "Organ blood: see-through", "Inside meat size", "Ribcage size", "Ribcage height (share)", "Ribcage forward (m)");
             Put("18. Ragdolls", "Own ragdoll physics", "Euphoria Style Physics support", "Body stays loose (seconds)", "Shot push", "Killing shot push", "Explosion push",
                 "Settle energy", "Most moving bodies at once");
             // 1.1.2 (tester: easier to find next to Distance): Light mode distance moved here from 1. General (prev below carries the value)

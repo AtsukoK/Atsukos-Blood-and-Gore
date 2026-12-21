@@ -103,6 +103,9 @@ namespace Atsuko.Gore
             Plugin.RibFilm.SettingChanged += (_, __) => RibBlood();   // 1.2.91.20
             gutsM = Mats(b, M + "Guts/guts", new Color(0.85f, 0.7f, 0.68f), 0.4f, 0f, 1f, 3f);
             if (GutStrips != null) { stripM = Mats(b, M + "GutStrips/strips", new Color(0.85f, 0.66f, 0.63f), 0.45f, 0f); stripM[0].SetFloat("_Rest", 1f); }
+            OrganBlood();   // 1.2.91.47
+            if (Plugin.OrganBloodAmt != null) Plugin.OrganBloodAmt.SettingChanged += (_, __) => OrganBlood();
+            if (Plugin.OrganFilm != null) Plugin.OrganFilm.SettingChanged += (_, __) => OrganBlood();
             Plugin.Log.LogInfo($"[Gore] models: skull {Skull != null}, brain {Brain != null}, brain chunks {BrainPieces != null}, meat {Meat != null}, bone {BoneModel != null}, ribcage {Torso != null}, organs {Guts != null}");
         }
 
@@ -136,6 +139,16 @@ namespace Atsuko.Gore
             float film = Mathf.Clamp01(Plugin.RibFilm.Value);   // 1.2.91.20: see-through blood, and the bone under it keeps its colour
             var tint = Color.Lerp(new Color(0.72f, 0.64f, 0.55f), new Color(0.5f, 0.17f, 0.14f), a * 0.75f * (1f - 0.9f * film));
             foreach (var m in torsoM) { if (m == null) continue; m.SetFloat("_Blood", Mathf.Lerp(0.55f, 1.05f, a)); m.SetColor("_Tint", tint); m.SetFloat("_Film", film); }
+        }
+
+        // 1.2.91.47 (user: see the organs' colours better, like the ribs): the guts / lungs' blood coat (0.4 before = about 0.65 here)
+        // and the same see-through film as the ribs; their own colour is kept
+        static void OrganBlood()
+        {
+            float a = Plugin.OrganBloodAmt != null ? Mathf.Clamp01(Plugin.OrganBloodAmt.Value) : 0.65f;
+            float film = Plugin.OrganFilm != null ? Mathf.Clamp01(Plugin.OrganFilm.Value) : 0f;
+            foreach (var l in new[] { gutsM, stripM })
+                if (l != null) foreach (var m in l) { if (m == null) continue; m.SetFloat("_Blood", Mathf.Lerp(0.1f, 0.65f, a)); m.SetFloat("_Film", film); }
         }
 
         internal enum Kind { Skull, Brain, Meat, Bone, Torso, Guts }

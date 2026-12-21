@@ -252,11 +252,14 @@ namespace Atsuko.Gore
             if (b.Torso == null) { var fb = first.transform; Later("blast opening: insides", () => { if (p != null) Torso.Prepare(p, b, fb); }); }
             // 1.2.90 (user: wants to see the whole ribcage a lot of the time, like the old blasts): by chance the chest opening is a big one
             bool bigRib = up != null && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BlastRibChance.Value);
+            // 1.2.91.47 (user): or the belly blown open (big, the chest left whole) with guts hanging out of it, on the side facing the blast
+            bool gutsOut = low != null && Plugin.BlastGuts != null && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BlastGuts.Value);
+            if (gutsOut) { bigRib = false; Plugin.Detail($"[Gore] blast opening on {p.Profile?.Nickname}: the belly with hanging guts"); }
             foreach (var bpc0 in new[] { up, low })
             {
                 var bpc = bpc0;
-                if (bpc == null) continue;
-                bool big = bigRib && bpc == up;
+                if (bpc == null || gutsOut && bpc == up) continue;
+                bool big = bigRib && bpc == up || gutsOut;
                 // 1.0.51: each opening its own job (a later frame); read where the body is then
                 Later("blast opening", () =>
                 {
@@ -279,8 +282,54 @@ namespace Atsuko.Gore
                     bool opened = Torso.OpenAt(p, b, bpc.transform, at, toward, -toward, big ? 1.5f : bp, bs);
                     if (opened) ArmsInOpening(p, b, at, toward, src);   // 1.2.91
                     if (opened) { BlastGibs(bpc.transform, at, toward, near); int bo = Torso.BlastOut(b, toward, near); if (bo > 0) Plugin.Detail($"[Gore] blast threw {bo} real rib / organ pieces out"); }
+                    if (opened && gutsOut) HangGuts(p, bpc.transform, at, toward, b);   // 1.2.91.47
                 });
             }
+        }
+
+        // 1.2.91.47 (user: ".50 cal + .338 body blowouts, like the grenade, only on the part the bullet hits"): the chest (or belly) blown open
+        // where the round went in and, bigger, where it came out, rib / organ pieces and gibs thrown out of the exit; a belly one can leave
+        // guts hanging out of the exit. Spread over frames like the blasts (Later); every random step under its own seed (Fika, replays)
+        internal static void BulletBlowout(Player p, GoreBody b, bool belly, Vector3 inAt, Vector3 dir, Vector3 outAt, bool guts, int seed)
+        {
+            BodyPartCollider up = null, low = null;
+            foreach (var bpc in p.GetComponentsInChildren<BodyPartCollider>(false))
+            {
+                if (bpc.BodyPartColliderType == EBodyPartColliderType.RibcageUp) up = bpc;
+                else if (bpc.BodyPartColliderType == EBodyPartColliderType.RibcageLow) low = bpc;
+            }
+            var part = (belly ? low : up) ?? up ?? low; if (part == null) return;
+            var bone = part.transform;
+            Vector3 lIn = bone.InverseTransformPoint(inAt), lOut = bone.InverseTransformPoint(outAt), lDir = bone.InverseTransformDirection(dir);
+            if (b.Torso == null) Later("bullet blowout: insides", () => { if (p != null && bone != null) Torso.Prepare(p, b, bone); });
+            Later("bullet blowout: entry", () => GoreOps.Seeded(seed, () =>
+            {
+                if (p == null || bone == null) return;
+                Vector3 d = bone.TransformDirection(lDir).normalized, at = bone.TransformPoint(lIn);
+                Torso.OpenAt(p, b, bone, at, -d, d, 2.0f);
+            }));
+            Later("bullet blowout: exit", () => GoreOps.Seeded(seed + 1, () =>
+            {
+                if (p == null || bone == null) return;
+                Vector3 d = bone.TransformDirection(lDir).normalized, at = bone.TransformPoint(lOut);
+                float bs = belly ? 0.92f : UnityEngine.Random.Range(0.9f, 0.98f);
+                bool opened = Torso.OpenAt(p, b, bone, at, d, -d, 1.5f, bs * Plugin.BlastOpenSize.Value);
+                if (!opened) return;
+                ArmsInOpening(p, b, at, d, at - d);
+                BlastGibs(bone, at, d, 0.8f);
+                int bo = Torso.BlastOut(b, d, 0.8f); if (bo > 0) Plugin.Detail($"[Gore] bullet blowout threw {bo} real rib / organ pieces out");
+                if (guts) HangGuts(p, bone, at, d, b);
+            }));
+        }
+
+        // 1.2.91.47: guts hanging out of a belly opening (out along n, the way it faces: front, side or back), the torso split's ropes
+        static void HangGuts(Player p, Transform bone, Vector3 at, Vector3 n, GoreBody b)
+        {
+            float r = b?.Torso != null ? Mathf.Clamp(b.Torso.R, 0.05f, 0.1f) : 0.07f;
+            Vector3 C = at - n * 0.03f;
+            int count = UnityEngine.Random.Range(2, 4);
+            var g = GutRope.Spawn(bone, C, (n + Vector3.down * 0.35f).normalized, r, count, n * 0.8f);
+            Plugin.Detail($"[Gore] guts hanging out of the belly of {p.Profile?.Nickname}: {(g != null ? count + " strips" : "not made (no model)")}");
         }
 
         // 1.2.91 (user: a blast opening that reaches an arm should take the arm off, not cut its sleeve see-through): an upper arm / forearm

@@ -577,6 +577,19 @@ namespace Atsuko.Gore
                 });
             if (ptc && gateLogs < 30) { gateLogs++; Plugin.Detail($"[Gore] paint then cut on {d.P.Profile?.Nickname} {d.Part}: punch {punchNow:0.00}{(atOnce ? " (cuts at once)" : "")}, paint depth {Atsuko.BloodFlow.Flesh.LevelAt(d.P, at):0.00}{(exits ? $" / exit {Atsuko.BloodFlow.Flesh.LevelAt(d.P, ep):0.00}" : "")} -> {(gate > 0 ? "CUT" : gate == 0 ? "paint only" : "no paint: hit rules")}"); }
 
+            // 1.2.91.47 (user): a killing .338 / .50 round on the chest or belly blows it open front and back like an explosion does, the
+            // belly now and then with guts hanging out of the exit. Decided here, under the hit's seed and after its word went out, from the
+            // round's energy (sent with the hit; the calibre is not): the same on every machine and in a raid replay
+            if (d.WasAlive && !d.Neck && d.Round == 1 && (d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach) && Plugin.Cutting
+                && Plugin.BigBlowouts != null && Plugin.BigBlowouts.Value && d.Energy >= Plugin.BigBlowEnergy.Value
+                && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigBlowChance.Value))
+            {
+                bool belly = d.Part == EBodyPart.Stomach;
+                bool guts = belly && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigBlowGuts.Value);
+                Plugin.Detail($"[Gore] big round body blowout on {d.P.Profile?.Nickname}: {(belly ? "belly" : "chest")}{(guts ? " + hanging guts" : "")}, {d.Energy:0} J");
+                VcLink.BulletBlowout(d.P, b, belly, at, dir, exits ? ep : at + dir * 0.25f, guts, UnityEngine.Random.Range(1, int.MaxValue));
+                return;
+            }
             // the neck counts as the head in the game, but it is not the head: no skin cut (nothing inside it to show) and no head
             // pieces chipped; Blood Flow draws a layered neck wound with the spine in it (2026-12-05)
             // 1.0.100: a weapon asked to keep this head on
