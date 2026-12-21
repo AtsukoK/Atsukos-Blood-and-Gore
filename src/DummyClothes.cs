@@ -30,10 +30,17 @@ namespace Atsuko.BloodFlow
             suites = new Dictionary<MongoID, CustomizationSuite>();
             foreach (var su in cs._customizationSuiteTemplates.Values) try { if (su != null && !suites.ContainsKey(su.MainBodyPartItem)) suites[su.MainBodyPartItem] = su; } catch { }
             List<CustomizationClothing> Of(EBodyModelPart part) => cs.ClothingTemplates
-                .Where(c => c != null && c.BodyPart == part && c.Prefab != null && !string.IsNullOrEmpty(c.Prefab.path))
+                .Where(c => c != null && c.BodyPart == part && c.Prefab != null && !string.IsNullOrEmpty(c.Prefab.path) && !Zombie(c))
                 .OrderBy(Group).ThenBy(NameOf, StringComparer.OrdinalIgnoreCase).ToList();
             tops = Of(EBodyModelPart.Body); legs = Of(EBodyModelPart.Feet);
             Plugin.Log.LogInfo($"[Blood & Gore] test range clothes: {tops.Count} tops, {legs.Count} trousers");
+        }
+
+        // 1.3.0.7 (user: zombie tops / trousers bug the dummy and their heads stay in the range after clean up): left out of the lists
+        static bool Zombie(CustomizationClothing c)
+        {
+            bool Z(string x) => !string.IsNullOrEmpty(x) && (x.IndexOf("zombie", StringComparison.OrdinalIgnoreCase) >= 0 || x.IndexOf("infected", StringComparison.OrdinalIgnoreCase) >= 0);
+            try { return Z(c.Name) || Z(c.Prefab.path); } catch { return false; }
         }
 
         static int Group(CustomizationClothing c)

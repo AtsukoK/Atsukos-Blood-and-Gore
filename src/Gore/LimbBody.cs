@@ -10,6 +10,10 @@ namespace Atsuko.Gore
         internal static readonly System.Collections.Generic.List<LimbBody> All = new System.Collections.Generic.List<LimbBody>();
         Rigidbody rb; Collider col;
         float born, stillSince = -1f;
+        // 1.3.0.7 (user: cut limbs stay stuck in the air, legs left where he stood): two checks after the cut; a piece that has not
+        // moved and has no floor under it is caught on something: freed from bodies / gore it touches and thrown again; logged
+        Vector3 startPos; int checks; int frees;
+        internal static int Unstuck;
 
         internal static void Make(GameObject piece, EFT.Player p, Bounds localBounds, Vector3 localAlong, float rad, Vector3 vel, Vector3 spinDeg)
         {
@@ -40,7 +44,7 @@ namespace Atsuko.Gore
             var gb = piece.AddComponent<GibBlood>();
             gb.Size = Mathf.Clamp(r * 1.6f, 0.03f, 0.12f);
             var lb = piece.AddComponent<LimbBody>();
-            lb.rb = rb; lb.col = cap; lb.born = Time.time;
+            lb.rb = rb; lb.col = cap; lb.born = Time.time; lb.startPos = piece.transform.TransformPoint(cap.center);
             All.Add(lb);
         }
 
@@ -145,6 +149,7 @@ namespace Atsuko.Gore
         {
             if (rb == null) return;
             float now = Time.time;
+            if (checks < 3 && now - born > 0.5f + checks * 0.6f) { checks++; try { StuckCheck(); } catch (System.Exception e) { if (frees == 0) Plugin.Detail("[Gore] cut limb stuck check: " + e.Message); } }
             if (rb.isKinematic) return;
             if (rb.velocity.sqrMagnitude < 0.01f && rb.angularVelocity.sqrMagnitude < 0.05f) { if (stillSince < 0f) stillSince = now; }
             else stillSince = -1f;
@@ -154,6 +159,56 @@ namespace Atsuko.Gore
                 rb.isKinematic = true;   // 1.0.33: the collider stays (it can still be shot); players never touch it (IgnorePlayers)
                 stillSince = -1f;
             }
+        }
+
+        static readonly Collider[] near = new Collider[24];
+        static int stuckLogs;
+        void StuckCheck()
+        {
+            if (col == null || rb == null) return;
+            Vector3 mid = transform.TransformPoint(((CapsuleCollider)col).center);
+            float moved = (mid - startPos).magnitude;
+            startPos = mid;
+            if (!rb.isKinematic && (moved > 0.06f || rb.velocity.sqrMagnitude > 0.04f)) return;   // falling / tumbling: fine
+            // resting on the floor (world under it within its own size) = fine
+            float r = ((CapsuleCollider)col).radius, h = ((CapsuleCollider)col).height;
+            int world = LayerMask.GetMask("Terrain", "HighPolyCollider", "LowPolyCollider", "Default");
+            var cc = (CapsuleCollider)col;
+            Vector3 along = transform.TransformDirection(cc.direction == 0 ? Vector3.right : cc.direction == 1 ? Vector3.up : Vector3.forward).normalized;
+            bool upright = Mathf.Abs(Vector3.Dot(along, Vector3.up)) > 0.8f && h > 0.25f;
+            if (Physics.Raycast(mid, Vector3.down, out var hit, h * 0.5f + r + 0.08f, world, QueryTriggerInteraction.Ignore) && hit.collider != col
+                && hit.collider.GetComponentInParent<EFT.Player>() == null && hit.collider.GetComponentInParent<LimbBody>() == null)
+            {
+                if (!upright) return;
+                // a leg cut while he still stood, balanced on its foot: tipped over
+                rb.isKinematic = false; rb.WakeUp();
+                Vector3 side = Vector3.Cross(Vector3.up, Random.onUnitSphere); if (side.sqrMagnitude < 1e-4f) side = Vector3.right;
+                rb.AddTorque(side.normalized * 6f, ForceMode.VelocityChange);
+                rb.AddForceAtPosition(Vector3.ProjectOnPlane(Random.onUnitSphere, Vector3.up).normalized * 1.2f, mid + Vector3.up * h * 0.4f, ForceMode.VelocityChange);
+                frees++; Unstuck++;
+                if (stuckLogs++ < 20) Plugin.Detail($"[Gore] cut limb {name} stood upright {Time.time - born:0.0} s after the cut: tipped over");
+                return;
+            }
+            // caught: whatever body or gore piece it touches lets it go
+            int n = Physics.OverlapSphereNonAlloc(mid, h * 0.5f + r + 0.05f, near, ~0, QueryTriggerInteraction.Ignore);
+            var held = new System.Collections.Generic.List<string>();
+            for (int i = 0; i < n; i++)
+            {
+                var c = near[i];
+                if (c == null || c == col || c.isTrigger) continue;
+                bool body = c.GetComponentInParent<EFT.Player>() != null || c.GetComponentInParent<EFT.Interactive.Corpse>() != null
+                    || c.GetComponentInParent<LimbBody>() != null || c.attachedRigidbody != null;
+                if (!body) continue;
+                Physics.IgnoreCollision(col, c, true);
+                if (held.Count < 6) held.Add(c.name);
+            }
+            bool wasKin = rb.isKinematic;
+            rb.isKinematic = false;
+            rb.WakeUp();
+            rb.AddForce(Vector3.down * 1.5f + Random.insideUnitSphere * 0.6f, ForceMode.VelocityChange);
+            rb.AddTorque(Random.onUnitSphere * 3f, ForceMode.VelocityChange);
+            frees++; Unstuck++;
+            if (stuckLogs++ < 20) Plugin.Detail($"[Gore] cut limb {name} stuck {Time.time - born:0.0} s after the cut (moved {moved * 100f:0} cm, kinematic {wasKin}, no floor under it): let go of [{string.Join(", ", held)}], thrown again");
         }
 
         void OnDestroy() { All.Remove(this); }
