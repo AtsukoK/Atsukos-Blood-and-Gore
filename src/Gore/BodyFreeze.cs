@@ -192,7 +192,7 @@ namespace Atsuko.Gore
                 s.GetSharedMaterials(matA); r.sharedMaterials = matA.ToArray();
                 r.shadowCastingMode = s.shadowCastingMode; r.receiveShadows = s.receiveShadows;
                 r.lightProbeUsage = s.lightProbeUsage; r.reflectionProbeUsage = s.reflectionProbeUsage; r.probeAnchor = s.probeAnchor;
-                r.renderingLayerMask = s.renderingLayerMask; r.motionVectorGenerationMode = MotionVectorGenerationMode.ForceNoMotion;
+                r.renderingLayerMask = s.renderingLayerMask; r.motionVectorGenerationMode = MotionVectorGenerationMode.Camera;   // 1.2.91.49 (user, VR: frozen bodies shook, see-through edges): ForceNoMotion wrote ZERO motion, so the temporal AA / upscaler smeared them whenever the head moved (always in VR); Camera = moves with the view like the rest of the still world
                 r.allowOcclusionWhenDynamic = s.allowOcclusionWhenDynamic;
                 if (s.HasPropertyBlock()) { s.GetPropertyBlock(mpb); r.SetPropertyBlock(mpb); }
                 var t = new Twin { S = s, Go = go, R = r, M = m, From = s.sharedMesh, Lod = s.GetComponentInParent<LODGroup>() };
