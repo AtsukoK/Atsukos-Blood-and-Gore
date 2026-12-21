@@ -16,7 +16,7 @@ namespace Atsuko.Gore
         {
             public Player P; public Transform Bone; public Collider Col; public EBodyPart Part; public bool Neck, WasAlive;
             public Vector3 At, Dir, N;           // in the bone's space
-            public float Strength, Due, Until, Energy, Pen; public int Tries, Frame, Pellets = 1;   // 1.3.1: Pen = the round's penetration (0 = not known)
+            public float Strength, Due, Until, Energy, Pen; public int Tries, Frame, Pellets = 1;   // 1.3.0.1: Pen = the round's penetration (0 = not known)
             public string Cal;   // 1.2.20: the round's calibre (its own settings when the gore is made)
             // 1.2.49 shotguns: pellets in the shell (1 = not a shotgun), who fired, how far, every pellet that hit this part (head: in the head bone's space)
             public int Round = 1; public string Shooter; public float Born, Dist; public List<(Vector3 At, Vector3 Dir, float E)> Pel;
@@ -183,7 +183,7 @@ namespace Atsuko.Gore
         internal static float Raw(float energyJ, float strength) => energyJ > 1f ? Mathf.Clamp(Mathf.Pow(energyJ / 1300f, 1f / 3f), 0.4f, 2.2f) : Mathf.Clamp(strength / 0.9f, 0.5f, 2f);
         internal static float Punch(float energyJ, float strength) => Mathf.Max(Plugin.MinPunch.Value, Raw(energyJ, strength)) * Power;
 
-        // 1.3.1 (tester tuning for realism: M995 / M993 / BP blew heads open like soft rounds, because head blowouts follow calibre x
+        // 1.3.0.1 (tester tuning for realism: M995 / M993 / BP blew heads open like soft rounds, because head blowouts follow calibre x
         // speed only): optional "Realistic ballistics". 0 = the round expands / tumbles (as before), 1 = a hard penetrator that goes
         // clean through. Off, unknown penetration (network hits, mod weapons), shotgun pellets, or energy past the bypass: 0.
         static float PenT(Pending d) => d == null ? 0f : PenT(d.Pen, d.Energy, d.Round > 1);
@@ -415,7 +415,7 @@ namespace Atsuko.Gore
         static void HeadShot(Pending d, GoreBody b, Transform head, Vector3 at, Vector3 dir, bool exits, Vector3 ep)
         {
             float punch = Punch(d.Energy, d.Strength), raw = Raw(d.Energy, d.Strength), burst = Atsuko.BloodFlow.CalMods.X("headburst");
-            // 1.3.1 Realistic ballistics: hard penetrators hit the head softer (burst, whole head, damage size) and tunnel more often
+            // 1.3.0.1 Realistic ballistics: hard penetrators hit the head softer (burst, whole head, damage size) and tunnel more often
             float penT = PenT(d), penS = PenScale(d), punchFull = punch;
             punch *= penS; raw *= penS;
             bool small = false, tight = false; float wide = 0f; int n = d.Pel != null ? d.Pel.Count : 0;
@@ -672,7 +672,7 @@ namespace Atsuko.Gore
                     HeadShot(d, b, head, at, dir, exits, ep);
                     return;
                 }
-                d.Strength *= PenScale(d);   // 1.3.1: Realistic ballistics (old cut heads; HeadShot scales its own)
+                d.Strength *= PenScale(d);   // 1.3.0.1: Realistic ballistics (old cut heads; HeadShot scales its own)
                 // the small entry, the opening where it came out (or at the hit if it did not)
                 // the small entry: only a few per head, and none on or beside an opening (they cluttered the head with rings)
                 if (Head.Solid(b))

@@ -45,7 +45,7 @@ namespace Atsuko.BloodFlow
                 float raw = Atsuko.Gore.Shots.Raw(row.Joules, 0.92f);
                 float P = Atsuko.Gore.Shots.Punch(row.Joules, 0.92f);
                 row.Raw = raw; row.P = P;
-                // 1.3.1 Realistic ballistics: the head feels hard penetrators less (PH), and they tunnel more (same sums as Shots.HeadShot)
+                // 1.3.0.1 Realistic ballistics: the head feels hard penetrators less (PH), and they tunnel more (same sums as Shots.HeadShot)
                 float penT = Atsuko.Gore.Shots.PenT(a.PenetrationPower, row.Joules, row.Pellets), PH = P * Atsuko.Gore.Shots.PenScaleOf(penT), rawH = raw * Atsuko.Gore.Shots.PenScaleOf(penT);
                 float burst = CalMods.X("headburst");
                 bool dyn = Atsuko.Gore.Head.Blowouts;
