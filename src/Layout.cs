@@ -73,7 +73,7 @@ namespace Atsuko.BloodFlow
                 "Head: killing shot blows the brains out", "Head: burst chance and size follow the round", "Head burst: part of the head goes",
                 "Head burst: size of the piece (m)", "Head burst: hanging scalp flaps", "Head burst: short spurts", "Head burst: helmet flies off",
                 "Head burst: head snaps back", "Whole head explodes: body thrown back (m/s)", "Solid head");
-            Put("15. Gore: limbs", "Limbs come off", "Torn stumps", "Limb comes off after (shots on one spot)", "Limb spot size (m)",
+            Put("15. Gore: limbs", "Limbs come off", "Limb cuts: split modded clothing and gear too", "Torn stumps", "Limb comes off after (shots on one spot)", "Limb spot size (m)",
                 "Big rounds can take a limb from (punch)", "Big round takes a limb (chance)", "Limb comes off after (hits on it)",
                 "Limb comes off (chance once hit enough)", "Limb insides (cut mode)", "Limb wounds open (cut mode)", "Limb wound opens from (strength)",
                 "Limb wound hits in one place", "Limb wound size", "Gashes per limb", "Dismemberment ease", "Arms: ease", "Legs: ease",

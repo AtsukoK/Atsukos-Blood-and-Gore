@@ -157,7 +157,7 @@ namespace Atsuko.Gore
                 // 1.3.0.2 (tester: halved bots in MODDED clothes and gear (APBS: CAG, Artem, Painter, Courtier) stretched between the halves):
                 // modded meshes are often built without Read/Write, so Own() cannot copy them and they were left whole, joined across the gap.
                 // Split by bones instead, no mesh reading needed: see SplitByBones
-                if (s.sharedMesh != null && !s.sharedMesh.isReadable && !b.Copies.ContainsKey(s))
+                if (s.sharedMesh != null && !s.sharedMesh.isReadable)
                 {
                     if (Plugin.HalfModded != null && Plugin.HalfModded.Value && SplitByBones(s, upper, root, pelvis, ref upSink, ref lowSink)) byBones++;
                     continue;

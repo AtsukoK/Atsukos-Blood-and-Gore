@@ -888,8 +888,10 @@ namespace Atsuko.Gore
             var shaderWork = new List<(SkinnedMeshRenderer s, Mesh bake, Vector3[] wv, bool[] sub, bool[] far, float[] on)>();
             var shaderQuiet = new List<SkinnedMeshRenderer>();
             var rootT = ((Component)p).transform;
+            var unreadable = new List<SkinnedMeshRenderer>();   // 1.3.0.3: modded clothing / gear (mesh not readable): SplitLimbByBones
             foreach (var s in skinsAll)
             {
+                if (s.sharedMesh != null && !s.sharedMesh.isReadable) { if (Plugin.LimbModded != null && Plugin.LimbModded.Value) unreadable.Add(s); continue; }
                 if ((!headCut || Plugin.HeadShaderCuts.Value) && BodyCopy.CanCut(s))   // 1.1.24: head / neck cuts by mesh again (setting)
                 {
                     var sbones = s.bones;
@@ -1076,6 +1078,7 @@ namespace Atsuko.Gore
             if (shaderQuiet.Count > 0) report.Add($"{shaderQuiet.Count} hidden lod(s) shader cut");
             if (!hasBounds) { UnityEngine.Object.Destroy(piece); Plugin.Detail($"[Gore] cut at {cut.name}: no skin there [{string.Join(", ", report)}]"); return false; }
             b.Cut.Add(cut);
+            if (unreadable.Count > 0) { int nm = SplitLimbByBones(unreadable, piece.transform, cut, below, C, axis, tpos, head || discard); if (nm > 0) report.Add($"{nm} unreadable (modded) split by bones"); }
             MeatMesh.Mark(b.Meat);   // 1.2.91.19: that limb's meat goes
             msPiece = swSever.Elapsed.TotalMilliseconds - msSkins;
             // 1.0.96: the hidden levels, a step each in the next frames (positions held on the cut bone: the body may move meanwhile)
@@ -1181,6 +1184,95 @@ namespace Atsuko.Gore
             double msAll = swSever.Elapsed.TotalMilliseconds;
             Plugin.Detail($"[Gore] cut {p.Profile?.Nickname} at {cut.name} {tpos * 100f:0}% along (hit {hit.name}), limb radius {rad:0.000}, edges {stumpEdge.Count}/{pieceEdge.Count}, colliders off {off}, moved to the piece {moved}, triangles out per skin [{string.Join(", ", report)}], {hiddenLater.Count} hidden lod(s) later, took {msAll:0.0} ms (skins {msSkins:0.0}, piece {msPiece:0.0}, rest {msAll - msSkins - msPiece:0.0}{(GC.CollectionCount(0) != gcSever ? ", memory cleanup ran" : "")})");
             return true;
+        }
+
+        // 1.3.0.3 (user: do the cut-in-half fix for limbs too): a limb cut kept modded clothing / gear whose mesh cannot be read whole:
+        // a sleeve / glove / leg armour stayed on the body's limb bones (an empty sleeve where the arm was) and the flying limb had none.
+        // Without reading the mesh:
+        //  - on the body the cut bone is squashed along its length so the cloth ends at the cut, and every bone below shrinks to a point
+        //    there (under the stump);
+        //  - the flying limb gets a copy of the renderer on frozen copies of the limb's bones (children of the piece), the cut bone squashed
+        //    the other way (the cloth starts at the cut) and the body's bones a point at the cut.
+        // A head (or a discarded piece) only gets the body side: everything on it shrinks into the neck stump.
+        static int SplitLimbByBones(List<SkinnedMeshRenderer> list, Transform piece, Transform cut, HashSet<Transform> below, Vector3 C, Vector3 axis, float tpos, bool noPiece)
+        {
+            int n = 0;
+            Transform bodySquash = null, bodyPoint = null, pieceSquash = null, piecePoint = null, pieceRoot = null;
+            var snap = new Dictionary<Transform, Transform>();
+            Vector3 ax = axis.normalized;
+            Transform Snap(Transform t)
+            {
+                if (snap.TryGetValue(t, out var c)) return c;
+                c = new GameObject("Gore bone " + t.name).transform;
+                c.SetParent(pieceRoot, false);
+                c.SetPositionAndRotation(t.position, t.rotation); c.localScale = t.lossyScale;
+                snap[t] = c; return c;
+            }
+            foreach (var s in list)
+            {
+                try
+                {
+                    if (s == null || s.sharedMesh == null) continue;
+                    var bones = s.bones; if (bones == null || bones.Length == 0) continue;
+                    bool any = false; foreach (var t in bones) if (t != null && below.Contains(t)) { any = true; break; }
+                    if (!any) continue;
+                    bool withPiece = !noPiece && piece != null && Shown(s) && !LaterLod(s);
+                    if (withPiece)
+                    {
+                        if (pieceRoot == null)
+                        {
+                            pieceRoot = new GameObject("Gore limb bones").transform; pieceRoot.SetParent(piece, true);
+                            pieceRoot.position = piece.position; pieceRoot.rotation = piece.rotation;
+                            piecePoint = Sink("Gore limb sink", pieceRoot, C);
+                            pieceSquash = Squash("Gore limb squash", pieceRoot, cut, cut.position + axis, ax, 1f - tpos);
+                        }
+                        var pb = new Transform[bones.Length];
+                        for (int i = 0; i < bones.Length; i++) { var t = bones[i]; pb[i] = t == null ? null : t == cut ? pieceSquash : below.Contains(t) ? Snap(t) : piecePoint; }
+                        var go = new GameObject(s.name + " (gore modded piece)") { layer = s.gameObject.layer };
+                        go.transform.SetParent(pieceRoot, false);
+                        var r = go.AddComponent<SkinnedMeshRenderer>();
+                        r.sharedMesh = s.sharedMesh; r.sharedMaterials = s.sharedMaterials; BodyCopy.Lend(s.sharedMaterials);
+                        r.bones = pb; r.rootBone = pieceSquash; r.quality = s.quality; r.updateWhenOffscreen = true;
+                        r.shadowCastingMode = s.shadowCastingMode; r.receiveShadows = s.receiveShadows;
+                        r.lightProbeUsage = s.lightProbeUsage; r.reflectionProbeUsage = s.reflectionProbeUsage;
+                        r.renderingLayerMask = s.renderingLayerMask;
+                        for (int i = 0; i < s.sharedMesh.blendShapeCount; i++) r.SetBlendShapeWeight(i, s.GetBlendShapeWeight(i));
+                        if (s.HasPropertyBlock()) { var mpb = new MaterialPropertyBlock(); s.GetPropertyBlock(mpb); r.SetPropertyBlock(mpb); }
+                        ShadowSwitch.Add(r);
+                    }
+                    // the body side (every detail level)
+                    if (bodyPoint == null) bodyPoint = Sink("Gore limb sink", noPiece && cut.parent != null ? cut.parent : cut, C);
+                    if (bodySquash == null && !noPiece) bodySquash = Squash("Gore limb squash", cut, cut, cut.position, ax, tpos);
+                    var bb = new Transform[bones.Length];
+                    for (int i = 0; i < bones.Length; i++)
+                    {
+                        var t = bones[i];
+                        bb[i] = t == null ? null : !below.Contains(t) ? t : (t == cut && bodySquash != null) ? bodySquash : bodyPoint;
+                    }
+                    s.bones = bb;
+                    s.updateWhenOffscreen = true;
+                    n++;
+                    if (limbBoneLogs++ < 20) Plugin.Detail($"[Gore] limb cut at {cut.name}: {s.name} (mesh '{s.sharedMesh.name}' not readable, modded?) split by bones{(withPiece ? ", copy on the piece" : "")}");
+                }
+                catch (Exception e) { Plugin.Log.LogWarning($"[Gore] limb cut, split by bones ({s?.name}): {e.Message}"); }
+            }
+            return n;
+        }
+        static int limbBoneLogs;
+
+        // a bone that draws what hangs on 'bone' squashed along 'axis' toward 'pivot' by k (1 = as it is, 0 = flat at the pivot);
+        // three transforms (turn, scale along x, turn back), child of 'parent' (it moves with that)
+        static Transform Squash(string name, Transform parent, Transform bone, Vector3 pivot, Vector3 axis, float k)
+        {
+            var rw = Quaternion.FromToRotation(Vector3.right, axis);
+            var a = new GameObject(name).transform; a.SetParent(parent, false);
+            a.SetPositionAndRotation(pivot, rw);
+            var ps = parent.lossyScale; a.localScale = new Vector3(1f / Mathf.Max(1e-4f, ps.x), 1f / Mathf.Max(1e-4f, ps.y), 1f / Mathf.Max(1e-4f, ps.z));
+            var sN = new GameObject(name + " scale").transform; sN.SetParent(a, false); sN.localScale = new Vector3(Mathf.Clamp(k, 1e-3f, 1f), 1f, 1f);
+            var c = new GameObject(name + " bone").transform; c.SetParent(sN, false);
+            var inv = Quaternion.Inverse(rw);
+            c.localPosition = inv * (bone.position - pivot); c.localRotation = inv * bone.rotation; c.localScale = bone.lossyScale;
+            return c;
         }
 
         // 1.2.88 (user: stump caps far wider than the leg; log: thigh 0.102, upper arm 0.080, calf 0.073 m): the mean distance of the
