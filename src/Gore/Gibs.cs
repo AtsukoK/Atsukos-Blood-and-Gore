@@ -197,6 +197,7 @@ namespace Atsuko.Gore
             if (mf != null && mf.sharedMesh != null) { var bb = mf.sharedMesh.bounds; box.center = bb.center; box.size = Vector3.Max(bb.size, Vector3.one * 0.01f); }
             LimbBody.IgnorePlayers(box, 60f);   // 1.0.3: gibs never hit a player either
             var rb = g.AddComponent<Rigidbody>();
+            GamePhysics.Add(rb);   // 1.3.0.9
             rb.mass = mass; rb.drag = 0.05f; rb.angularDrag = 0.3f;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             // 1.0.57 (user: performance much worse with 1.0.56's many more pieces): speculative CCD (much cheaper than ContinuousDynamic),

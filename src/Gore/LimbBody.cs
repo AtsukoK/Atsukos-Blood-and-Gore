@@ -41,6 +41,7 @@ namespace Atsuko.Gore
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             rb.velocity = vel;
             rb.angularVelocity = spinDeg * Mathf.Deg2Rad;
+            GamePhysics.Add(rb);   // 1.3.0.9: the game steps physics only for rigidbodies it knows
             var gb = piece.AddComponent<GibBlood>();
             gb.Size = Mathf.Clamp(r * 1.6f, 0.03f, 0.12f);
             var lb = piece.AddComponent<LimbBody>();

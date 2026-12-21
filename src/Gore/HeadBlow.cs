@@ -562,6 +562,7 @@ namespace Atsuko.Gore
                 var box = go.AddComponent<BoxCollider>();
                 box.center = bb.center; box.size = Vector3.Max(bb.size * 0.85f, Vector3.one * 0.03f);
                 var rb = go.AddComponent<Rigidbody>();
+                GamePhysics.Add(rb);   // 1.3.0.9
                 rb.mass = 1.2f; rb.drag = 0.1f; rb.angularDrag = 0.4f;
                 rb.interpolation = RigidbodyInterpolation.Interpolate;
                 rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
