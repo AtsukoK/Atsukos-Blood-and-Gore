@@ -16,7 +16,7 @@ namespace Atsuko.Gore
         {
             public Player P; public Transform Bone; public Collider Col; public EBodyPart Part; public bool Neck, WasAlive;
             public Vector3 At, Dir, N;           // in the bone's space
-            public float Strength, Due, Until, Energy; public int Tries, Frame, Pellets = 1;
+            public float Strength, Due, Until, Energy, Pen; public int Tries, Frame, Pellets = 1;   // 1.3.1: Pen = the round's penetration (0 = not known)
             public string Cal;   // 1.2.20: the round's calibre (its own settings when the gore is made)
             // 1.2.49 shotguns: pellets in the shell (1 = not a shotgun), who fired, how far, every pellet that hit this part (head: in the head bone's space)
             public int Round = 1; public string Shooter; public float Born, Dist; public List<(Vector3 At, Vector3 Dir, float E)> Pel;
@@ -131,7 +131,7 @@ namespace Atsuko.Gore
                     {
                         if (hb != null) (q.Pel ?? (q.Pel = new List<(Vector3, Vector3, float)>())).Add((hb.InverseTransformPoint(s.HitPoint), hb.InverseTransformDirection(dir), e));
                         if (q.Neck && !neck) { q.Neck = false; q.Bone = bone; q.Col = col; q.At = bone.InverseTransformPoint(s.HitPoint); q.Dir = bone.InverseTransformDirection(dir); q.N = bone.InverseTransformDirection(s.HitNormal); }   // a pellet in the face beats one in the neck
-                        q.Energy += e; q.Pellets++; q.Strength = Mathf.Max(q.Strength, cal * (0.7f + 0.6f * energy)) + 0.08f;
+                        q.Energy += e; q.Pen = Mathf.Max(q.Pen, s.PenetrationPower); q.Pellets++; q.Strength = Mathf.Max(q.Strength, cal * (0.7f + 0.6f * energy)) + 0.08f;
                         return;
                     }
                 string shooter = shooter0;
@@ -144,7 +144,7 @@ namespace Atsuko.Gore
                     Pel = hb != null ? new List<(Vector3, Vector3, float)> { (hb.InverseTransformPoint(s.HitPoint), hb.InverseTransformDirection(dir), e) } : null,
                     Neck = neck,
                     At = bone.InverseTransformPoint(s.HitPoint), Dir = bone.InverseTransformDirection(dir), N = bone.InverseTransformDirection(s.HitNormal),
-                    Strength = cal * (0.7f + 0.6f * energy), Due = Time.time + (round > 1 ? 0.04f : 0f), Until = Time.time + 2.5f /* 1.0.47: the Deck host's word on a death came up to 1023 ms late: the 1 s wait dropped those kills' gore */, WasAlive = alive || killedNow, Energy = e, Frame = Time.frameCount
+                    Strength = cal * (0.7f + 0.6f * energy), Due = Time.time + (round > 1 ? 0.04f : 0f), Until = Time.time + 2.5f /* 1.0.47: the Deck host's word on a death came up to 1023 ms late: the 1 s wait dropped those kills' gore */, WasAlive = alive || killedNow, Energy = e, Pen = s.PenetrationPower, Frame = Time.frameCount
                 });
             }
             catch (Exception e) { Plugin.Log.LogError("[Gore] hit: " + e.Message); }
@@ -182,6 +182,19 @@ namespace Atsuko.Gore
         internal static float Power => (Plugin.RoundPower != null ? Plugin.RoundPower.Value : 1f) * Atsuko.BloodFlow.CalMods.X("power");
         internal static float Raw(float energyJ, float strength) => energyJ > 1f ? Mathf.Clamp(Mathf.Pow(energyJ / 1300f, 1f / 3f), 0.4f, 2.2f) : Mathf.Clamp(strength / 0.9f, 0.5f, 2f);
         internal static float Punch(float energyJ, float strength) => Mathf.Max(Plugin.MinPunch.Value, Raw(energyJ, strength)) * Power;
+
+        // 1.3.1 (tester tuning for realism: M995 / M993 / BP blew heads open like soft rounds, because head blowouts follow calibre x
+        // speed only): optional "Realistic ballistics". 0 = the round expands / tumbles (as before), 1 = a hard penetrator that goes
+        // clean through. Off, unknown penetration (network hits, mod weapons), shotgun pellets, or energy past the bypass: 0.
+        static float PenT(Pending d)
+        {
+            if (Plugin.RealBallistics == null || !Plugin.RealBallistics.Value || d == null || d.Pen <= 0f || d.Round > 1) return 0f;
+            if (Plugin.RealBypassJ.Value > 0f && d.Energy >= Plugin.RealBypassJ.Value) return 0f;
+            float lo = Plugin.RealSoftPen.Value, hi = Mathf.Max(lo + 0.5f, Plugin.RealCleanPen.Value);
+            return Mathf.InverseLerp(lo, hi, d.Pen);
+        }
+        // how much of the round's punch the head still feels (1 = all, the "left for clean rounds" setting at full penetration)
+        static float PenScale(Pending d) { float t = PenT(d); return t <= 0f ? 1f : Mathf.Lerp(1f, Mathf.Clamp01(Plugin.RealCleanKeep.Value), t); }
 
         // 1.0.70 (user: big-round kills on an arm or leg never took it off; log: "big round on living X LeftArm: cut at once",
         // the man dies a frame later, no "cut X at ..."): the living cut runs while he still lives, so the limb rules were skipped and
@@ -245,7 +258,7 @@ namespace Atsuko.Gore
         {
             bool limb = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm || d.Part == EBodyPart.LeftLeg || d.Part == EBodyPart.RightLeg;
             if (!limb || !Plugin.Dismember.Value) return;
-            owed.Add(new Pending { P = d.P, Bone = d.Bone, Part = d.Part, At = d.At, Dir = d.Dir, Strength = d.Strength, Energy = d.Energy, Seed = d.Seed ^ 0x5bd1e995, Until = Time.time + 1.5f, WasAlive = true, Cal = d.Cal });
+            owed.Add(new Pending { P = d.P, Bone = d.Bone, Part = d.Part, At = d.At, Dir = d.Dir, Strength = d.Strength, Energy = d.Energy, Pen = d.Pen, Seed = d.Seed ^ 0x5bd1e995, Until = Time.time + 1.5f, WasAlive = true, Cal = d.Cal });
         }
         static void OwedTick()
         {
@@ -398,6 +411,9 @@ namespace Atsuko.Gore
         static void HeadShot(Pending d, GoreBody b, Transform head, Vector3 at, Vector3 dir, bool exits, Vector3 ep)
         {
             float punch = Punch(d.Energy, d.Strength), raw = Raw(d.Energy, d.Strength), burst = Atsuko.BloodFlow.CalMods.X("headburst");
+            // 1.3.1 Realistic ballistics: hard penetrators hit the head softer (burst, whole head, damage size) and tunnel more often
+            float penT = PenT(d), penS = PenScale(d), punchFull = punch;
+            punch *= penS; raw *= penS;
             bool small = false, tight = false; float wide = 0f; int n = d.Pel != null ? d.Pel.Count : 0;
             if (n > 0 && Plugin.PelletHead.Value != PelletMode.AddTogether)
             {
@@ -432,11 +448,12 @@ namespace Atsuko.Gore
             if (wholeKept) kill = true;
             // 1.0.76 (user): or a clean hole through the head (rifle-class killing shots; the whole head went first)
             // 1.2.69 (user: a clean tunnel with the new system): the dynamic head gets a channel through instead of the old swapped head
-            bool tunnel = HeadMorph.On && !bigFull && !chanceFull && !wholeKept && !small && !tight && punch >= 0.8f
-                && UnityEngine.Random.value < Plugin.HeadTunnel.Value * Atsuko.BloodFlow.CalMods.X("headhole");
+            float tunnelChance = Mathf.Lerp(Plugin.HeadTunnel.Value, Mathf.Max(Plugin.HeadTunnel.Value, Plugin.RealCleanTunnel.Value), penT);
+            bool tunnel = HeadMorph.On && !bigFull && !chanceFull && !wholeKept && !small && !tight && punchFull >= 0.8f
+                && UnityEngine.Random.value < tunnelChance * Atsuko.BloodFlow.CalMods.X("headhole");
             if (tunnel) kill = false;   // through and out: no burst of brains on top
-            bool through = !tunnel && !HeadMorph.On && !bigFull && !chanceFull && Plugin.HeadThrough.Value && d.WasAlive && !small && !tight && !b.Through && HeadMorph.Of(b) == null && punch >= 0.8f
-                && UnityEngine.Random.value < Plugin.HeadThroughChance.Value * Atsuko.BloodFlow.CalMods.X("headhole");
+            bool through = !tunnel && !HeadMorph.On && !bigFull && !chanceFull && Plugin.HeadThrough.Value && d.WasAlive && !small && !tight && !b.Through && HeadMorph.Of(b) == null && punchFull >= 0.8f
+                && UnityEngine.Random.value < Mathf.Lerp(Plugin.HeadThroughChance.Value, Mathf.Max(Plugin.HeadThroughChance.Value, Plugin.RealCleanTunnel.Value), penT) * Atsuko.BloodFlow.CalMods.X("headhole");
             int flags = (bigFull || chanceFull ? FExplode : 0) | (through ? FThrough : 0) | (kill ? FKill : 0) | (exits ? FExit : 0) | (small ? FSmall : 0) | (tunnel ? FTunnel : 0) | (wholeKept ? FWholeKept : 0);
 
             // what it does to the head itself
@@ -453,7 +470,7 @@ namespace Atsuko.Gore
             if (small) for (int i = 0; i < n && i < Mathf.Min(Plugin.PelletHoles.Value, 14); i++) One(head.TransformPoint(d.Pel[i].At), head.TransformDirection(d.Pel[i].Dir), raw * Power, false);
             else { float x = Mathf.Max(least, raw) * Power; One(at, dir, x, tunnel || !tight && (x >= 0.85f || UnityEngine.Random.value < 0.35f), tunnel); }
 
-            if (headLogs++ < 40) Plugin.Detail($"[Gore] head shot on {d.P.Profile?.Nickname}{(d.WasAlive ? " (killing)" : "")}: {Atsuko.BloodFlow.CalMods.CurrentCal}, {d.Energy:0} J{(d.Round > 1 ? $", {n} of {d.Round} pellets within {wide * 100f:0} cm at {d.Dist:0} m: {(tight ? "TIGHT GROUP" : small ? "small holes" : "added together")}" : "")}, power {punch:0.00}, burst chance {chance * 100f:0}% -> {((flags & FExplode) != 0 ? "WHOLE HEAD" : tunnel ? "clean tunnel (dynamic)" : through ? "clean hole through" : kill ? "BURST" : "no burst")}");
+            if (headLogs++ < 40) Plugin.Detail($"[Gore] head shot on {d.P.Profile?.Nickname}{(d.WasAlive ? " (killing)" : "")}: {Atsuko.BloodFlow.CalMods.CurrentCal}, {d.Energy:0} J{(d.Round > 1 ? $", {n} of {d.Round} pellets within {wide * 100f:0} cm at {d.Dist:0} m: {(tight ? "TIGHT GROUP" : small ? "small holes" : "added together")}" : "")}, power {punch:0.00}{(penT > 0f ? $" (pen {d.Pen:0}: realistic x{penS:0.00}, tunnel {tunnelChance * 100f:0}%)" : "")}, burst chance {chance * 100f:0}% -> {((flags & FExplode) != 0 ? "WHOLE HEAD" : tunnel ? "clean tunnel (dynamic)" : through ? "clean hole through" : kill ? "BURST" : "no burst")}");
             Vector3 la = head.InverseTransformPoint(at), lb = head.InverseTransformDirection(dir), lc = head.InverseTransformPoint(ep); var fa = f.ToArray(); int seed = UnityEngine.Random.Range(1, int.MaxValue);
             if (d.Auth == 1) GoreOps.SendHead(d.P, seed, flags, n, la, lb, lc, fa);
             GoreOps.Seeded(seed, () => HeadDo(d.P, b, head, flags, at, dir, ep, fa));
@@ -616,17 +633,17 @@ namespace Atsuko.Gore
             // 1.0.100: a weapon asked to keep this head on
             if ((d.Neck || d.Part == EBodyPart.Head) && GoreApi.HeadSpared(d.P)) { if (headLogs++ < 6) Plugin.Detail($"[Gore] head hit on {d.P.Profile?.Nickname}: kept (the weapon spares heads)"); return; }
             // 1.0.31: a really big round through the neck takes the whole head (the .50 hit the neck: nothing happened)
-            if (d.Neck && Plugin.HeadFull.Value && Atsuko.BloodFlow.CalMods.X("headfull") > 0f && d.Energy > 1f && Punch(d.Energy, d.Strength) >= Plugin.HeadFullFrom.Value)
+            if (d.Neck && Plugin.HeadFull.Value && Atsuko.BloodFlow.CalMods.X("headfull") > 0f && d.Energy > 1f && Punch(d.Energy, d.Strength) * PenScale(d) >= Plugin.HeadFullFrom.Value)
             {
                 var hd = d.P.PlayerBones?.Head?.Original;
                 // 1.2.60: or the biggest blowout there is (from the same seed on every machine)
                 if (hd != null && Head.Blowouts && !Plugin.HeadBlowWhole.Value && !Head.Burst(b))
                 {
-                    var pp = d.P; var hit = at; var way = dir; float pu = Punch(d.Energy, d.Strength);
+                    var pp = d.P; var hit = at; var way = dir; float pu = Punch(d.Energy, d.Strength) * PenScale(d);
                     GoreOps.Seeded(d.Seed, () => { Head.BlowShare = Head.MaxShare; Head.Punch = pu; try { Head.Chunks(pp, b, hd, hit, way, pu, true, true); } finally { Head.BlowShare = -1f; } });
                     if (Head.Burst(b)) { made++; return; }
                 }
-                if (hd != null && Head.Explode(d.P, b, hd, at, dir, Punch(d.Energy, d.Strength))) { made++; return; }
+                if (hd != null && Head.Explode(d.P, b, hd, at, dir, Punch(d.Energy, d.Strength) * PenScale(d))) { made++; return; }
             }
             if (d.Neck) { if (++neckSkipped <= 3) Plugin.Detail($"[Gore] neck hit on {d.P.Profile?.Nickname}: left to Blood Flow (no cut, no head pieces)"); return; }
 
@@ -651,6 +668,7 @@ namespace Atsuko.Gore
                     HeadShot(d, b, head, at, dir, exits, ep);
                     return;
                 }
+                d.Strength *= PenScale(d);   // 1.3.1: Realistic ballistics (old cut heads; HeadShot scales its own)
                 // the small entry, the opening where it came out (or at the hit if it did not)
                 // the small entry: only a few per head, and none on or beside an opening (they cluttered the head with rings)
                 if (Head.Solid(b))
