@@ -371,12 +371,21 @@ namespace Atsuko.BloodFlow
                 small = new GUIStyle(box) { fontSize = 15, alignment = TextAnchor.MiddleCenter };
             }
             if (Time.unscaledTime >= nextText || hudText == null) { nextText = Time.unscaledTime + 0.25f; hudText = HudText(); }   // 1.2.25: the text 4 times a second (was every event)
-            GUI.Label(new Rect(12, 12, 860, 44), hudText, box);
+            // 1.3.0.5 (user: Shift+F11 was cut off): box sized to its text, wraps instead of cutting
+            if (hudSize.x <= 0f || hudFor != hudText)
+            {
+                hudFor = hudText;
+                box.wordWrap = false; var sz = box.CalcSize(new GUIContent(hudText));
+                float w = Mathf.Min(sz.x + 4f, Mathf.Max(400f, Screen.width - 320f));
+                box.wordWrap = true; hudSize = new Vector2(w, box.CalcHeight(new GUIContent(hudText), w));
+            }
+            box.wordWrap = true;
+            GUI.Label(new Rect(12, 12, hudSize.x, hudSize.y), hudText, box);
             DrawLegend(new Rect(Screen.width - 292, 12, 280, 0), true);
             if (Time.unscaledTime < noteUntil && Note.Length > 0)
                 GUI.Label(new Rect(Screen.width / 2f - 300f, Screen.height * 0.18f, 600, 34), Note, small);
         }
-        static string hudText; static float nextText;
+        static string hudText, hudFor; static float nextText; static Vector2 hudSize;
         static string HudText()
         {
             string K(BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> k) => k == null || k.Value.MainKey == KeyCode.None ? "-" : k.Value.ToString();
@@ -385,7 +394,7 @@ namespace Atsuko.BloodFlow
             int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
             string clean = Plugin.RangeAutoCleanOn.Value && Plugin.RangeAutoClean.Value > 0f && LastHit > 0f ? $"  ·  cleans itself in {Mathf.Max(0f, Plugin.RangeAutoClean.Value - (Time.unscaledTime - LastHit)):0}s" : "";
             string txt = $"<b>BLOOD TEST RANGE</b>   {ds}   ·   {floor + wall} marks{clean}\n" +
-                         $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeScavKey)} other scav   {K(Plugin.RangeKillKey)} next hit kills   {K(Plugin.PathDrawKey)} draw paths   {K(Plugin.RangeTurnLeftKey)}/{K(Plugin.RangeTurnRightKey)} turn ({Plugin.RangeDummyTurn.Value:0}°)   {K(Plugin.RangeWallCloserKey)}/{K(Plugin.RangeWallFurtherKey)} wall closer/further ({(TestRoom.WallDist > 0.05f ? $"{TestRoom.WallDist:0.00} m" : "off")})";
+                         $"{K(Plugin.HitDesignerKey)} designer   {K(Plugin.RangeWeaponKey)} weapon {(WeaponOut ? "away" : "out")}   {K(Plugin.RangeCleanKey)} clean up   {K(Plugin.RangeDummyKey)} new dummy   {K(Plugin.RangeScavKey)} other scav   {K(Plugin.RangeKillKey)} next hit kills\n{K(Plugin.PathDrawKey)} draw paths   {K(Plugin.RangeTurnLeftKey)}/{K(Plugin.RangeTurnRightKey)} turn ({Plugin.RangeDummyTurn.Value:0}°)   {K(Plugin.RangeWallCloserKey)}/{K(Plugin.RangeWallFurtherKey)} wall closer/further ({(TestRoom.WallDist > 0.05f ? $"{TestRoom.WallDist:0.00} m" : "off")})";
             return txt;
         }
 
