@@ -156,7 +156,9 @@ namespace Atsuko.Gore
             var src = s.sharedMesh;
             if (src == null) return null;
             if (!src.isReadable) { Plugin.Detail($"[Gore] {s.name}: mesh '{src.name}' not readable, left whole"); b.Copies[s] = null; return null; }
+            var orig = origOf.TryGetValue(src, out var o0) && o0 != null ? o0 : src;   // 1.3.0.4: a copy of our copy still knows the game's mesh
             m = UnityEngine.Object.Instantiate(src);
+            origOf[m] = orig;
             m.name = src.name + " (gore)";
             s.sharedMesh = m;
             b.Copies[s] = m;
@@ -200,7 +202,8 @@ namespace Atsuko.Gore
                 {
                     if (pr.Key != null && b.Copies.TryGetValue(pr.Key, out var cm))
                     {
-                        if (pr.Key.sharedMesh == cm) pr.Key.sharedMesh = pr.Value;
+                        if (pr.Key.sharedMesh == cm) pr.Key.sharedMesh = origOf.TryGetValue(cm, out var og) && og != null ? og : pr.Value;
+                        if (cm != null) origOf.Remove(cm);
                         GoreMesh.Forget(cm);
                         if (cm != null) UnityEngine.Object.Destroy(cm);
                     }
@@ -1465,17 +1468,40 @@ namespace Atsuko.Gore
             return false;
         }
 
+        static readonly Dictionary<Mesh, Mesh> origOf = new Dictionary<Mesh, Mesh>();   // 1.3.0.4: our mesh copy -> the game's mesh
+        static int reusedLogs;
+
         internal static void Tick()
         {
             if (Time.time < nextClean) return;
             nextClean = Time.time + 10f;
             var gone = new List<Player>();
             foreach (var kv in bodies) if (kv.Key == null) gone.Add(kv.Key);
+            // 1.3.0.4 (tester on 1.1.0: armour vests / armoured rigs of bots invisible up close, fine from further away; spawning groups
+            // of Killa then Knights made it worse): a body whose player is gone had its mesh copies destroyed here, but the game reuses
+            // gear objects (pooled item views): the same vest renderer could be on another bot by then, still drawing our copy (made
+            // ahead for the nearest detail level only) -> a destroyed mesh, nothing drawn up close. Now any renderer still showing the
+            // copy gets the game's mesh back first; a copy we cannot give back is kept, not destroyed.
             foreach (var p in gone)
             {
-                foreach (var m in bodies[p].Copies.Values) if (m != null) UnityEngine.Object.Destroy(m);
+                int back = 0, kept = 0;
+                foreach (var kv in bodies[p].Copies)
+                {
+                    var m = kv.Value; if (m == null) continue;
+                    var s = kv.Key;
+                    if (s != null && s.sharedMesh == m)
+                    {
+                        if (origOf.TryGetValue(m, out var og) && og != null) { s.sharedMesh = og; back++; try { Rebind(s, og); } catch { } }
+                        else { kept++; continue; }
+                    }
+                    origOf.Remove(m);
+                    GoreMesh.Forget(m);
+                    UnityEngine.Object.Destroy(m);
+                }
+                if ((back > 0 || kept > 0) && reusedLogs++ < 20) Plugin.Detail($"[Gore] clean-up of a removed player: {back} reused gear renderer(s) given the game's mesh back{(kept > 0 ? $", {kept} copy(ies) kept (no original)" : "")}");
                 bodies.Remove(p);
             }
+            if (origOf.Count > 2000) { var dead = new List<Mesh>(); foreach (var kv in origOf) if (kv.Key == null) dead.Add(kv.Key); foreach (var d in dead) origOf.Remove(d); }
         }
     }
 }
