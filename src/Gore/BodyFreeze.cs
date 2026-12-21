@@ -64,6 +64,14 @@ namespace Atsuko.Gore
                 if (b.Frozen) foreach (var t in b.Tw) Show(t, !on);
         }
 
+        // 1.3.0.2: the skin is hidden because its frozen twin is drawn (HalfSplit's lower-half copy must not copy that hide)
+        internal static bool IsFrozen(SkinnedMeshRenderer s)
+        {
+            if (s == null) return false;
+            var t = s.transform;
+            for (int i = 0; i < t.childCount; i++) { var c = t.GetChild(i); if (c.gameObject.activeSelf && c.name.EndsWith(" (gore frozen)")) return true; }
+            return false;
+        }
         internal static void ThawAll() { foreach (var b in order) if (b.Frozen) Thaw(b); }
 
         internal static void Tick()

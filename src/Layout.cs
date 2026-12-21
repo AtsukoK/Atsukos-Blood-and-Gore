@@ -82,7 +82,7 @@ namespace Atsuko.BloodFlow
             Put("16. Gore: explosions", "Explosions tear limbs off", "Explosion: limb torn off (chance)", "Explosion: big ribcage opening chance", "Explosion: belly blowout with hanging guts chance", "Mega .50 / .338 killshots", "Mega .50 / .338 killshots: from (J)", "Mega .50 / .338 killshots: chance", "Mega .50 / .338 killshots: hanging guts chance (belly)", "Explosion: head blown open chance", "Explosion: limbs torn off at most",
                 "Explosion: pieces out at most (share of the body)", "Explosion: cut in half (experimental)", "Cut in half: hanging guts",
                 "Explosion: cut in half keeps both halves ragdolls", "Explosion: upper body blast", "Explosion: upper body blast within (m)",
-                "Explosion: upper body blast chance", "Explosion: cut in half chance", "Explosion: cut in half chance on a direct hit",
+                "Explosion: upper body blast chance", "Explosion: cut in half chance", "Cut in half: split modded clothing and gear too", "Explosion: cut in half chance on a direct hit",
                 "Explosion: cut in half within (m)", "Explosions tear dead bodies further", "Explosions open the chest (cut mode)",
                 "Explosion opening chance", "Explosion opening size", "Explosion openings throw pieces", "Explosion pieces amount",
                 "Explosion throws limbs (speed)");

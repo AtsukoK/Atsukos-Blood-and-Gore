@@ -150,9 +150,18 @@ namespace Atsuko.Gore
             var skinsAll = Skins(p);
             foreach (var s in body.GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 if (s != null && !skinsAll.Contains(s) && !Ours(s.transform) && !s.name.Contains("(gore")) skinsAll.Add(s);
-            int split = 0, dropped = 0, oneSide = 0;
+            int split = 0, dropped = 0, oneSide = 0, byBones = 0;
+            Transform upSink = null, lowSink = null;
             foreach (var s in skinsAll)
             {
+                // 1.3.0.2 (tester: halved bots in MODDED clothes and gear (APBS: CAG, Artem, Painter, Courtier) stretched between the halves):
+                // modded meshes are often built without Read/Write, so Own() cannot copy them and they were left whole, joined across the gap.
+                // Split by bones instead, no mesh reading needed: see SplitByBones
+                if (s.sharedMesh != null && !s.sharedMesh.isReadable && !b.Copies.ContainsKey(s))
+                {
+                    if (Plugin.HalfModded != null && Plugin.HalfModded.Value && SplitByBones(s, upper, root, pelvis, ref upSink, ref lowSink)) byBones++;
+                    continue;
+                }
                 var m = Own(b, s);
                 if (m == null) continue;
                 var bones = s.bones; var bw = m.boneWeights;
@@ -270,8 +279,95 @@ namespace Atsuko.Gore
                 }
                 catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] hanging guts: " + e.Message); }
             }
-            Plugin.Detail($"[Gore] ragdoll cut in half: joints freed {freed}, skins split {split} (+ {oneSide} on one side only), triangles out {dropped}, edges {lowEdge.Count}/{upEdge.Count}, radius {rad:0.000}, upper parts pushed {pushed}");
+            Plugin.Detail($"[Gore] ragdoll cut in half: joints freed {freed}, skins split {split} (+ {oneSide} on one side only, + {byBones} unreadable (modded) split by bones), triangles out {dropped}, edges {lowEdge.Count}/{upEdge.Count}, radius {rad:0.000}, upper parts pushed {pushed}");
             return true;
+        }
+
+        // 1.3.0.2: a skin whose mesh cannot be read (modded clothing / gear) split without touching the mesh. The game's renderer keeps the
+        // UPPER half: its lower bones are swapped for a point of no size at the cut on the torso, so the lower part of the cloth shrinks
+        // into the cut instead of stretching to the legs. A second renderer with the same mesh (child of the first: it goes, hides and
+        // is looted with it) keeps the LOWER half the same way, with its upper bones swapped for a point at the cut on the pelvis.
+        // Cloth that hung on both halves near the waist is pulled in toward the cut (no torn edge there: the stumps cover it).
+        static bool SplitByBones(SkinnedMeshRenderer s, HashSet<Transform> upper, Transform root, Transform pelvis, ref Transform upSink, ref Transform lowSink)
+        {
+            try
+            {
+                var bones = s.bones;
+                if (bones == null || bones.Length == 0) return false;
+                bool anyU = false, anyL = false;
+                foreach (var t in bones) { if (t == null) continue; if (upper.Contains(t)) anyU = true; else anyL = true; }
+                if (!anyU || !anyL) return false;   // all on one side: it goes with its half already
+                if (upSink == null) upSink = Sink("Gore half sink (upper)", root, root.position);
+                if (lowSink == null) lowSink = Sink("Gore half sink (lower)", pelvis, root.position);
+                var upB = new Transform[bones.Length]; var lowB = new Transform[bones.Length];
+                for (int i = 0; i < bones.Length; i++)
+                {
+                    var t = bones[i];
+                    bool u = t != null && upper.Contains(t);
+                    upB[i] = t == null ? null : u ? t : upSink;
+                    lowB[i] = t == null ? null : u ? lowSink : t;
+                }
+                var go = new GameObject("Gore half (lower) " + s.name) { layer = s.gameObject.layer };
+                go.transform.SetParent(s.transform, false);
+                var r = go.AddComponent<SkinnedMeshRenderer>();
+                r.sharedMesh = s.sharedMesh;
+                r.sharedMaterials = s.sharedMaterials;
+                r.rootBone = s.rootBone != null && upper.Contains(s.rootBone) ? pelvis : s.rootBone;
+                r.bones = lowB;
+                r.quality = s.quality; r.updateWhenOffscreen = true;
+                r.shadowCastingMode = s.shadowCastingMode; r.receiveShadows = s.receiveShadows;
+                r.lightProbeUsage = s.lightProbeUsage; r.reflectionProbeUsage = s.reflectionProbeUsage; r.probeAnchor = s.probeAnchor;
+                r.renderingLayerMask = s.renderingLayerMask; r.motionVectorGenerationMode = s.motionVectorGenerationMode;
+                r.allowOcclusionWhenDynamic = s.allowOcclusionWhenDynamic;
+                for (int i = 0; i < s.sharedMesh.blendShapeCount; i++) r.SetBlendShapeWeight(i, s.GetBlendShapeWeight(i));
+                if (s.HasPropertyBlock()) { var mpb = new MaterialPropertyBlock(); s.GetPropertyBlock(mpb); r.SetPropertyBlock(mpb); }
+                // same detail level as the original (else it would draw on top of the other levels)
+                var lod = s.GetComponentInParent<LODGroup>();
+                if (lod != null)
+                {
+                    var lods = lod.GetLODs(); bool ch = false;
+                    for (int i = 0; i < lods.Length; i++)
+                    {
+                        var rs = lods[i].renderers; if (rs == null) continue;
+                        if (System.Array.IndexOf(rs, s) >= 0) { var n = new Renderer[rs.Length + 1]; rs.CopyTo(n, 0); n[rs.Length] = r; lods[i].renderers = n; ch = true; }
+                    }
+                    if (ch) lod.SetLODs(lods);
+                }
+                go.AddComponent<HalfFollow>().Init(s, r);
+                s.bones = upB;
+                s.updateWhenOffscreen = true;
+                if (halfBoneLogs++ < 20) Plugin.Detail($"[Gore] cut in half: {s.name} (mesh '{s.sharedMesh.name}' not readable, modded?) split by bones{(lod != null ? ", LOD kept" : "")}");
+                return true;
+            }
+            catch (System.Exception e) { Plugin.Log.LogWarning($"[Gore] cut in half, split by bones ({s?.name}): {e.Message}"); return false; }
+        }
+        static int halfBoneLogs;
+
+        static Transform Sink(string name, Transform parent, Vector3 at)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            t.position = at; t.localRotation = Quaternion.identity;
+            t.localScale = Vector3.one * 1e-4f;   // a point: whatever hangs on it shrinks into the cut
+            return t;
+        }
+
+        // the lower-half copy shows when the game's renderer shows (switched off, hidden by distance / walls, knocked off: the same);
+        // while the body is frozen (BodyFreeze) each one has its own frozen twin, so only hides that are not the freeze are copied
+        sealed class HalfFollow : MonoBehaviour
+        {
+            SkinnedMeshRenderer src, me; bool iHid;
+            internal void Init(SkinnedMeshRenderer s, SkinnedMeshRenderer r) { src = s; me = r; LateUpdate(); }
+            void LateUpdate()
+            {
+                if (me == null) return;
+                if (src == null) { me.enabled = false; return; }
+                if (me.enabled != src.enabled) me.enabled = src.enabled;
+                bool hide = src.forceRenderingOff && !BodyFreeze.IsFrozen(src);
+                if (hide && !me.forceRenderingOff) { me.forceRenderingOff = true; iHid = true; }
+                else if (!hide && iHid) { me.forceRenderingOff = false; iHid = false; }
+                if (me.sharedMesh != src.sharedMesh) me.sharedMesh = src.sharedMesh;
+            }
         }
     }
 }
