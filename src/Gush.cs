@@ -373,6 +373,10 @@ namespace Atsuko.BloodFlow
             Vector3 gr = Physics.gravity;
             float tBreak = Mathf.Lerp(0.24f, 0.42f, H(Seed)) * (Short ? 0.35f : 1f);   // 0.14.36: fast spurts break into drops sooner (short ribbon)
             bool have = false; Vector3 prev = Vector3.zero; int runLen = 0; float lastW = 0f;
+            // 1.3.0.13 (user: long streams still look like strands of sausage): the look follows the distance along the stream from the
+            // wound (it was timed per drop, then smoothed away): a short solid part, then waves that grow, and pieces of uneven length and
+            // thickness that taper at both ends with gaps between (a jet of liquid breaking up)
+            float along = 0f, pieceStart = 0f, pieceLen = 0f; int piece = 0; float w0 = 0f;
             for (int i = air.Count - 1; i >= 0; i--)
             {
                 var a = air[i];
@@ -380,6 +384,7 @@ namespace Atsuko.BloodFlow
                 float t = now - a.T0;
                 Vector3 p = a.P0 + a.V0 * t + 0.5f * gr * t * t;
                 float w = a.W * sz;
+                if (w0 <= 0f) w0 = w;
                 float tb = tBreak * (0.85f + 0.3f * H(a.T0 * 7.3f));
                 if ((p - cam).sqrMagnitude > 45f * 45f || t > tb)
                 {
@@ -395,10 +400,35 @@ namespace Atsuko.BloodFlow
                     continue;
                 }
                 float q = t / tb;
-                float wave = 1f + 0.35f * Smooth01(0.3f, 1f, q) * Mathf.Sin(t * Mathf.PI * 2f * 13f + Seed);
+                if (have) along += (p - prev).magnitude;
+                float solid = w0 * Mathf.Lerp(5f, 9f, H(Seed * 1.7f));   // the solid column out of the wound
+                float grow = Smooth01(solid * 0.5f, solid * 3f, along);   // 0 at the wound, 1 further out
+                // waves along the stream (beads), wavelength a few widths, growing out
+                float lam = w0 * Mathf.Lerp(4.5f, 7f, H(Seed * 2.3f));
+                float wave = 1f + (0.12f + 0.4f * grow) * Mathf.Sin(along / lam * Mathf.PI * 2f + Seed * 5f)
+                                + 0.15f * grow * Mathf.Sin(along / (lam * 0.43f) * Mathf.PI * 2f + Seed * 9f);
                 float neck = Mathf.Lerp(1f, 0.55f, Smooth01(0.7f, 1f, q));
-                float r = 0.5f * w * wave * neck;
-                if (have && (p - prev).sqrMagnitude > 0.12f * 0.12f)
+                float r = 0.5f * w * Mathf.Max(0.35f, wave) * neck;
+                // pieces past the solid part
+                if (along > solid)
+                {
+                    if (pieceLen <= 0f || along - pieceStart > pieceLen)
+                    {
+                        if (along - pieceStart > pieceLen && pieceLen > 0f)
+                        {   // a gap, then the next piece
+                            if (runLen == 1) Airborne.Seg(prev + Vector3.up * lastW * 0.5f, prev, lastW);
+                            tube.Break(); runLen = 0; piece++;
+                            pieceStart = along + w0 * Mathf.Lerp(0.6f, 2.2f, H(Seed + piece * 3.1f));
+                        }
+                        else pieceStart = along;
+                        pieceLen = w0 * Mathf.Lerp(3f, 11f, H(Seed * 0.7f + piece * 1.37f)) * Mathf.Lerp(1f, 0.55f, grow);
+                    }
+                    if (along < pieceStart) { prev = p; have = true; continue; }   // in the gap
+                    float fp = Mathf.Clamp01((along - pieceStart) / Mathf.Max(pieceLen, 1e-4f));
+                    float thick = Mathf.Lerp(0.6f, 1.3f, H(Seed * 4.1f + piece * 2.71f));
+                    r *= thick * Mathf.Lerp(0.35f, 1f, Mathf.Sqrt(Mathf.Sin(fp * Mathf.PI)));   // tapered at both ends
+                }
+                else if (have && (p - prev).sqrMagnitude > 0.12f * 0.12f)
                 {
                     if (runLen == 1) Airborne.Seg(prev + Vector3.up * lastW * 0.5f, prev, lastW);
                     tube.Break(); runLen = 0;
