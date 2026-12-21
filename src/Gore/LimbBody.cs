@@ -13,6 +13,11 @@ namespace Atsuko.Gore
         // 1.3.0.7 (user: cut limbs stay stuck in the air, legs left where he stood): two checks after the cut; a piece that has not
         // moved and has no floor under it is caught on something: freed from bodies / gore it touches and thrown again; logged
         Vector3 startPos; int checks; int frees;
+        // 1.3.0.14 (user: limbs still hang in the air with 1.3.0.12; log: no stuck lines = never simulated, the throw speed stayed): the
+        // first 2.5 s each frame: a piece that should move (not kinematic, has speed) but stays where it is, or turned kinematic, falls
+        // on its own (Fall: moved by this mod, no game physics) instead
+        Vector3 watchPos; float sameSince = -1f; bool ownFall;
+        internal static int OwnFalls; static int ownLogs;
         internal static int Unstuck;
 
         internal static void Make(GameObject piece, EFT.Player p, Bounds localBounds, Vector3 localAlong, float rad, Vector3 vel, Vector3 spinDeg)
@@ -150,6 +155,8 @@ namespace Atsuko.Gore
         {
             if (rb == null) return;
             float now = Time.time;
+            if (!ownFall && now - born < 2.5f) Watch(now);
+            if (rb == null) return;
             if (checks < 3 && now - born > 0.5f + checks * 0.6f) { checks++; try { StuckCheck(); } catch (System.Exception e) { if (frees == 0) Plugin.Detail("[Gore] cut limb stuck check: " + e.Message); } }
             if (rb.isKinematic) return;
             if (rb.velocity.sqrMagnitude < 0.01f && rb.angularVelocity.sqrMagnitude < 0.05f) { if (stillSince < 0f) stillSince = now; }
@@ -160,6 +167,37 @@ namespace Atsuko.Gore
                 rb.isKinematic = true;   // 1.0.33: the collider stays (it can still be shot); players never touch it (IgnorePlayers)
                 stillSince = -1f;
             }
+        }
+
+        void Watch(float now)
+        {
+            Vector3 pos = transform.position;
+            bool kin = rb.isKinematic;
+            float sp = kin ? 0f : rb.velocity.magnitude;
+            if (Time.deltaTime <= 0f) return;   // paused
+            bool same = (pos - watchPos).sqrMagnitude < 1e-8f;
+            watchPos = pos;
+            if (kin || (same && sp > 0.05f)) { if (sameSince < 0f) sameSince = now; }
+            else { sameSince = -1f; return; }
+            if (now - sameSince < 0.2f) return;
+            // the game's physics is not moving it: our own fall
+            ownFall = true; OwnFalls++;
+            var cc = col as CapsuleCollider;
+            var f = gameObject.AddComponent<Fall>();
+            f.Middle = cc != null ? cc.center : Vector3.zero;
+            f.Along = cc == null ? Vector3.up : cc.direction == 0 ? Vector3.right : cc.direction == 1 ? Vector3.up : Vector3.forward;
+            f.Rest = cc != null ? cc.radius * 0.9f : 0.04f;
+            Vector3 v = kin ? Vector3.zero : rb.velocity, w = kin ? Vector3.zero : rb.angularVelocity * Mathf.Rad2Deg;
+            if (w.sqrMagnitude < 1f) w = Random.onUnitSphere * Random.Range(90f, 200f);
+            f.Velocity = v; f.Spin = w;
+            if (ownLogs++ < 12)
+            {
+                string sim = "?";
+                try { sim = $"game physics on {PhysicsExtensions.Simulation.UpdateEnabled}, mode {Physics.simulationMode}, known bodies {PhysicsExtensions.UpdateController._rigidbodies.Count}, ours {GamePhysics.Held}"; } catch { }
+                Plugin.Detail($"[Gore] cut limb {name}: not moved by the game's physics ({(kin ? "kinematic" : $"speed {sp:0.0} m/s but still")}), falls on its own; {sim}");
+            }
+            var gp = GetComponent<GamePhysics>(); if (gp != null) Destroy(gp);
+            Destroy(rb); rb = null;
         }
 
         static readonly Collider[] near = new Collider[24];
