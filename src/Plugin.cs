@@ -25,7 +25,7 @@ namespace Atsuko.BloodFlow
         internal static ManualLogSource Log;
         // 1.1.0 (user: like the other mods, detail log on/off, off by default, up top by the presets): the per-event lines (every hole, cut,
         // gush, blast...; ~10000 a raid) only with this on. Startup lines, warnings, errors, test results and the 30 s summaries always.
-        internal static ConfigEntry<bool> DetailLog;
+        internal static ConfigEntry<bool> HeadTestRun, DetailLog;
         internal static ConfigEntry<bool> EntrySquirtOwn, WarmShaders, ScopeOn, SimDistant;
         internal static ConfigEntry<float> ScopeDistance, ScopeKeep;
         internal static void Detail(string s) { if (DetailLog != null && DetailLog.Value) Log.LogInfo(s); }
@@ -256,6 +256,7 @@ namespace Atsuko.BloodFlow
             RangeWeaponOnArrive = Config.Bind(Layout.S(W, "Test range weapon out on arrival"), "Test range weapon out on arrival", true, "1.2.0: your weapon comes out when you arrive in the test range.");
             RangeStripDummy = Config.Bind(Layout.S(W, "Test range dummy wears only clothes"), "Test range dummy wears only clothes", true, "1.2.0: the dummy has no armour, helmet, rig or backpack, so every hit reaches the body. Off: it keeps the gear it came with. Next dummy.");
             RangeLinesDummy = Config.Bind(Layout.S(W, "Test range lines dummy"), "Test range lines dummy", true, "1.2.1: a second dummy stands on the right of the range. Every drop thrown from it draws a coloured line along its real flight (from where it left the body to where it landed, the same flight the mod works out), with a small cross where it landed. A key on the screen says which colour is what. The dummy on the left stays plain (only the blood). Off: one dummy in the middle.");
+            HeadTestRun = Config.Bind(Layout.S(W, "Test range: automatic head blowout test"), "Test range: automatic head blowout test", false, "1.2.91.47 (user): in the test range, tick it and stand still looking at the dummies (about 2.5 minutes). It brings fresh dummies, measures, blows their heads open with a .338, measures the minute after, then does it again and switches each part a blowout adds off for a moment (heads, blood in the air, gore, wounds, wall blood). The result is a message and a [Head test] line in the log.");
             RangeLineColours = Config.Bind(Layout.S(W, "Test range line colours"), "Test range line colours", "What it leaves", new ConfigDescription("1.2.1: the lines of the lines dummy coloured by what the drop leaves where it lands (spatter, small drop, heavy drop, big splat, spatter with runs, gush) or by where it came from (entry squirt, exit spray, exit burst, under the hit, all-round drops, head blowout, ...). Live.", new AcceptableValueList<string>("What it leaves", "Where it came from")));
 RangeSpacing = Config.Bind(Layout.S(W, "Test range dummies apart (m)"), "Test range dummies apart (m)", 2.6f, new ConfigDescription("1.2.39: how far apart the two dummies stand (they walk to their new spots at once). Live.", new AcceptableValueRange<float>(1f, 6f)));
             RangeHall = Config.Bind(Layout.S(W, "Test range hallway width (m)"), "Test range hallway width (m)", 0f, new ConfigDescription("1.2.39 (user: simulate a hallway): side walls this far apart round each dummy, from 4 m in front of it to the back of the room. When the two hallways would overlap they become one. 0 = off (the room is 7 m wide). Live.", new AcceptableValueRange<float>(0f, 6f)));
@@ -553,6 +554,7 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             RangeWiden.Apply();   // 1.2.27: once, after every setting is made (Gore's too)
             { float hb = HeadNoSkull.Value ? 1f : 0f; if (hb != headBrainSet) { headBrainSet = hb; Shader.SetGlobalFloat("_FleshHeadBrain", hb); } }   // 1.2.41
             if (!Enabled.Value) { try { CorpseLod.RestoreAll(); } catch { } return; }   // 1.0.79: bodies we hid are shown again
+            try { HeadTest.Tick(); } catch (Exception e) { Log.LogWarning("[Head test] " + e.Message); }   // 1.2.91.47
             try { PerfCheck.Tick(); } catch (Exception e) { Log.LogWarning("[Blood & Gore] performance check: " + e.Message); PerfCheck.Abort(); }   // 1.2.85
             Blood.Tick();
         }

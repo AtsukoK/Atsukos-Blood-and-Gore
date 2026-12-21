@@ -18,7 +18,20 @@ namespace Atsuko.BloodFlow
         static readonly string[] Short = { "wounds", "wall blood", "shader holes", "body paint", "solid insides", "gore", "gore shadows", "holed shadows", "skinned copies", "frozen", "heads", "air blood", "all" };
         const float Warm = 3f, Settle = 1f, Measure = 2.5f;
         // stage: even = as it is, odd = step (stage - 1) / 2
-        static readonly int Stages = Names.Length * 2 + 1;
+        // 1.2.91.47: a chosen set of steps only (the range's head test); null = all
+        static int[] plan;
+        static int Steps => plan != null ? plan.Length : Names.Length;
+        static int StepAt(int k) => plan != null ? plan[k] : k;
+        static int Stages => Steps * 2 + 1;
+        internal static string LastResult = "";
+        internal static void Start(int[] only, string why)
+        {
+            if (stage >= 0) return;
+            plan = only;
+            Plugin.Log.LogInfo("[Blood & Gore] performance check started (" + why + ")");
+            camP = Vector3.zero; movedM = turnedDeg = 0f;
+            Go(0);
+        }
         static int stage = -1;
         static float stageAt;
         static double sum; static int frames; static float worst;
@@ -39,6 +52,7 @@ namespace Atsuko.BloodFlow
             {
                 if (Plugin.PerfCheckRun == null || !Plugin.PerfCheckRun.Value) return;
                 Plugin.PerfCheckRun.Value = false;
+                plan = null;
                 if (!World.DecalsReady) { Plugin.Log.LogInfo("[Blood & Gore] performance check: only in a raid or the test range"); return; }
                 Plugin.Log.LogInfo("[Blood & Gore] performance check started: stand still and look the same way for about 95 s");
                 Note("Blood & Gore performance check: stand still, about 95 s");
@@ -69,7 +83,7 @@ namespace Atsuko.BloodFlow
             Undo();
             stage = st; stageAt = Time.unscaledTime; sum = 0; frames = 0; worst = 0; cur = default;
             if (st % 2 == 0) return;
-            int s = (st - 1) / 2;
+            int s = StepAt((st - 1) / 2);
             try
             {
                 bool all = s == Names.Length - 1;
@@ -147,9 +161,9 @@ namespace Atsuko.BloodFlow
             sb.Append($"\n  as it is, drawing: {RenderStats.Text(stats[0])}");
             sb.Append($"\n  as it is: {avg:0.0} ms ({(avg > 0 ? 1000 / avg : 0):0} fps), between {low:0.0} and {high:0.0} over the check (savings smaller than that spread mean little)");
             var note = new StringBuilder($"B&G check: as is {avg:0.0} ms");
-            for (int s = 0; s < Names.Length; s++)
+            for (int k = 0; k < Steps; k++)
             {
-                int i = s * 2 + 1; double save = (ms[i - 1] + ms[i + 1]) * 0.5 - ms[i];
+                int s = StepAt(k), i = k * 2 + 1; double save = (ms[i - 1] + ms[i + 1]) * 0.5 - ms[i];
                 sb.Append($"\n  {Names[s]}: {ms[i]:0.0} ms ({(ms[i] > 0 ? 1000 / ms[i] : 0):0} fps), worst {worstMs[i]:0}, saves {save:0.0} ms; {RenderStats.Text(stats[i])}");
                 note.Append($" | {Short[s]} -{save:0.0}");
             }
@@ -158,6 +172,7 @@ namespace Atsuko.BloodFlow
             sb.Append($"\n  drawn now: {World.DecalSummary()}; bodies on our shader {Atsuko.Gore.BodyCopy.Swapped}; gore renderers hidden in the check {lastGore}; solid insides {lastFill}; painted body materials {lastPaint}; {Atsuko.Gore.PieceMerge.Summary()}; insides merged {Atsuko.Gore.InsideMerge.Merges}, undone {Atsuko.Gore.InsideMerge.Splits} (body moved {Atsuko.Gore.InsideMerge.BentSplits}); openings reused {OpeningsReusedText()}; {Atsuko.Gore.BodyFreeze.Summary()}");
             sb.Append("\n  our extra renderers: " + census);
             Plugin.Log.LogInfo(sb.ToString());
+            LastResult = note.ToString();
             Note(note + " ms" + (moved ? " (you moved too much: run it again)" : ""));
         }
         static int lastGore, lastFill, lastPaint;
