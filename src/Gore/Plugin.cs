@@ -350,6 +350,13 @@ namespace Atsuko.Gore
                 var m = HarmonyLib.AccessTools.Method(typeof(EffectsCommutator), nameof(EffectsCommutator.PlayHitEffect), new[] { typeof(EFT.Ballistics.Shot), typeof(EFT.PlayerHitInfo) });
                 if (m == null) Log.LogWarning("[Gore] PlayHitEffect not found: no gore from shots");
                 else h.Patch(m, postfix: new HarmonyLib.HarmonyMethod(typeof(Plugin), nameof(HitPost)));
+                try   // 1.2.91.48: when each body dies (a hit in the same moment is the killing shot)
+                {
+                    var od = HarmonyLib.AccessTools.Method(typeof(EFT.Player), "OnDead", new[] { typeof(EFT.EDamageType) });
+                    if (od != null) h.Patch(od, prefix: new HarmonyLib.HarmonyMethod(typeof(Plugin), nameof(DiedPre)));
+                    else Log.LogWarning("[Gore] Player.OnDead not found: one-shot kills count as shots on the dead");
+                }
+                catch (System.Exception e) { Log.LogWarning("[Gore] death hook: " + e.Message); }
                 Atsuko.Gore.Ragdolls.Init(h);
                 try { Atsuko.Gore.Helmets.Patch(h); } catch (System.Exception e) { Log.LogWarning("[Gore] helmets: " + e.Message); }
                 try { Atsuko.Gore.WeaponDrop.Patch(h); } catch (System.Exception e) { Log.LogWarning("[Gore] weapon drop: " + e.Message); }
@@ -380,6 +387,7 @@ namespace Atsuko.Gore
             catch (Exception e) { Log.LogError("[Gore] shader: " + e.Message); }
         }
 
+        static void DiedPre(EFT.Player __instance) { Shots.Died(__instance); }
         static void HitPost(EFT.Ballistics.Shot info, EFT.PlayerHitInfo playerHitInfo) { long a = Atsuko.BloodFlow.AllocMeter.Now(); Shots.Hit(info, playerHitInfo); Atsuko.BloodFlow.AllocMeter.End(Atsuko.BloodFlow.AllocMeter.PHits, a); }
 
         // 1.1.11: shader holes follow their bones after animation and ragdoll physics

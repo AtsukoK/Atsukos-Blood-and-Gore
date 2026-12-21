@@ -30,6 +30,22 @@ namespace Atsuko.Gore
         static readonly HashSet<(Shot, Vector3)> seen = new HashSet<(Shot, Vector3)>()   /* 1.0.83: + hit point: the game's shot pool hands one Shot object to several hits in a frame (mod guns) */;
         static int seenFrame;
         static int made, neckSkipped, lateLogs, cuts;
+        // 1.2.91.48 (user: Mega killshots did not fire on .50 kills): the hit is read in PlayHitEffect, after the game applied the
+        // damage, so a round that killed at once found a dead body and counted as a shot on a corpse (WasAlive false: no killshot
+        // blowout, no killing head burst, no killing-shot limb). The moment each body dies is kept; a hit in that same moment kills
+        static readonly Dictionary<int, (int frame, float time)> diedAt = new Dictionary<int, (int, float)>();
+        internal static void Died(Player p)
+        {
+            try
+            {
+                if (p == null) return;
+                if (diedAt.Count > 128) { var old = new List<int>(); foreach (var kv in diedAt) if (Time.time - kv.Value.time > 5f) old.Add(kv.Key); foreach (var k in old) diedAt.Remove(k); }
+                diedAt[p.GetInstanceID()] = (Time.frameCount, Time.time);
+            }
+            catch { }
+        }
+        static bool JustDied(Player p) => p != null && diedAt.TryGetValue(p.GetInstanceID(), out var t) && (Time.frameCount - t.frame <= 2 || Time.time - t.time < 0.1f);
+        static int justKilledLogs, megaLogs;
         internal static bool Waiting(Player p) { foreach (var q in pending) if (q.P == p) return true; return false; }
 
         internal static void Hit(Shot s, PlayerHitInfo hi)
@@ -119,6 +135,8 @@ namespace Atsuko.Gore
                         return;
                     }
                 string shooter = shooter0;
+                bool killedNow = !alive && JustDied(p);   // 1.2.91.48: this round killed him
+                if (killedNow && justKilledLogs++ < 12) Plugin.Detail($"[Gore] killing shot on {p.Profile?.Nickname} {bpc.BodyPartType}: died with this hit");
                 pending.Add(new Pending
                 {
                     Auth = GoreSync.Authority(shooter), Cal = Atsuko.BloodFlow.CalMods.CurrentCal,
@@ -126,7 +144,7 @@ namespace Atsuko.Gore
                     Pel = hb != null ? new List<(Vector3, Vector3, float)> { (hb.InverseTransformPoint(s.HitPoint), hb.InverseTransformDirection(dir), e) } : null,
                     Neck = neck,
                     At = bone.InverseTransformPoint(s.HitPoint), Dir = bone.InverseTransformDirection(dir), N = bone.InverseTransformDirection(s.HitNormal),
-                    Strength = cal * (0.7f + 0.6f * energy), Due = Time.time + (round > 1 ? 0.04f : 0f), Until = Time.time + 2.5f /* 1.0.47: the Deck host's word on a death came up to 1023 ms late: the 1 s wait dropped those kills' gore */, WasAlive = alive, Energy = e, Frame = Time.frameCount
+                    Strength = cal * (0.7f + 0.6f * energy), Due = Time.time + (round > 1 ? 0.04f : 0f), Until = Time.time + 2.5f /* 1.0.47: the Deck host's word on a death came up to 1023 ms late: the 1 s wait dropped those kills' gore */, WasAlive = alive || killedNow, Energy = e, Frame = Time.frameCount
                 });
             }
             catch (Exception e) { Plugin.Log.LogError("[Gore] hit: " + e.Message); }
@@ -580,9 +598,12 @@ namespace Atsuko.Gore
             // 1.2.91.47 (user): a killing .338 / .50 round on the chest or belly blows it open front and back like an explosion does, the
             // belly now and then with guts hanging out of the exit. Decided here, under the hit's seed and after its word went out, from the
             // round's energy (sent with the hit; the calibre is not): the same on every machine and in a raid replay
-            if (d.WasAlive && !d.Neck && d.Round == 1 && (d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach) && Plugin.Cutting
-                && Plugin.BigBlowouts != null && Plugin.BigBlowouts.Value && d.Energy >= Plugin.BigBlowEnergy.Value
-                && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigBlowChance.Value))
+            bool megaPart = !d.Neck && (d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach) && Plugin.BigBlowouts != null && Plugin.BigBlowouts.Value;
+            string megaNo = !megaPart ? null : !d.WasAlive ? "not the killing shot (body already dead)" : d.Round != 1 ? "shotgun pellets" : !Plugin.Cutting ? "wound mode is paint only"
+                : d.Energy < Plugin.BigBlowEnergy.Value ? $"{d.Energy:0} J, under the {Plugin.BigBlowEnergy.Value:0} J setting" : null;
+            bool megaRoll = megaPart && megaNo == null && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigBlowChance.Value);
+            if (megaPart && !megaRoll && megaLogs++ < 20) Plugin.Detail($"[Gore] Mega killshot skipped on {d.P.Profile?.Nickname} {d.Part}: {megaNo ?? "the chance roll said no"}");
+            if (megaRoll)
             {
                 bool belly = d.Part == EBodyPart.Stomach;
                 bool guts = belly && UnityEngine.Random.value < Mathf.Clamp01(Plugin.BigBlowGuts.Value);
