@@ -436,7 +436,7 @@ namespace Atsuko.BloodFlow
         internal static bool ShowMarks = true, ShowPaths = true, ShowRings = true;
         // 1.2.30 (user: blood in the picture is white, make it red): the game's blood decals are made for its HDR picture; drawn into
         // the room camera without HDR their dark red comes out white. On = the room camera draws in HDR (real colours).
-        internal static bool RealColours = true;
+        internal const bool RealColours = true;   // 1.3.0.6: always (off only hid the blood)
         // 1.2.30 (user: once drawn, tick which effects get lines; all overlapping is messy): line kinds hidden in the picture / room
         internal static readonly HashSet<string> Hidden = new HashSet<string>();
         internal static void HideKind(string k, bool hide) { if (hide ? Hidden.Add(k) : Hidden.Remove(k)) dirty = true; }

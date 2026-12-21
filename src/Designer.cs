@@ -396,7 +396,7 @@ namespace Atsuko.BloodFlow
         }
 
         // ---------------- drawing ----------------
-        static GUIStyle sHelp, sKey, sHead, sStage, sSmall, sTitle, sEv, sEvOn, sBox;
+        static GUIStyle sHelp, sKey, sHead, sStage, sSmall, sTitle, sEv, sEvOn, sBox, sTiny;
         static void Styles()
         {
             if (sHelp != null) return;
@@ -404,6 +404,7 @@ namespace Atsuko.BloodFlow
             sHelp = new GUIStyle(GUI.skin.label) { fontSize = 11, wordWrap = true }; sHelp.normal.textColor = new Color(0.66f, 0.69f, 0.72f);
             sSmall = new GUIStyle(GUI.skin.label) { fontSize = 12, wordWrap = true }; sSmall.normal.textColor = new Color(0.8f, 0.82f, 0.85f);
             sHead = new GUIStyle(GUI.skin.label) { fontSize = 15, fontStyle = FontStyle.Bold };
+            sTiny = new GUIStyle(GUI.skin.button) { fontSize = 11, padding = new RectOffset(4, 4, 2, 2), margin = new RectOffset(2, 2, 2, 2) };   // 1.3.0.6: small speed buttons
             sTitle = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold };
             sStage = new GUIStyle(GUI.skin.button) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(10, 10, 6, 6), richText = true };
             sEv = new GUIStyle(GUI.skin.button) { fontSize = 14, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(10, 8, 6, 6), wordWrap = true, richText = true };
@@ -1417,7 +1418,7 @@ namespace Atsuko.BloodFlow
             bool bySrc = TestRoom.BySource;
             bool nb = GUILayout.Toggle(bySrc, "Lines by where from");
             if (nb != bySrc) Set(Plugin.RangeLineColours, nb ? "Where it came from" : "What it leaves");
-            TestRoom.RealColours = GUILayout.Toggle(TestRoom.RealColours, "Red blood (real colours)");   // 1.2.30
+            // 1.3.0.6 (user: "Red blood" only hid the blood): the toggle is gone, the picture always draws in real colours (HDR)
             GUILayout.EndHorizontal();
             rightScroll = GUILayout.BeginScrollView(rightScroll);   // 1.2.30
 
@@ -1493,6 +1494,8 @@ namespace Atsuko.BloodFlow
             { float pf = Plugin.RangePictureFps.Value; GUILayout.Label(pf > 0.5f ? $"Picture {pf:0}/s" : "Picture: paused", GUILayout.Width(100)); float npf = Mathf.Round(GUILayout.HorizontalSlider(pf, 0f, 30f, GUILayout.Width(90), GUILayout.Height(20))); if (Mathf.Abs(npf - pf) > 0.4f) Set(Plugin.RangePictureFps, npf); }   // 1.2.81
             GUILayout.EndHorizontal();
             // 1.2.56: a corpse as another mod lays one down (no Player, frozen), wounded through GoreApi.WoundCorpseRandom
+            // 1.3.0.6 (user: not for normal users): only with "Hit designer: tools for mod makers" on
+            if (Plugin.RangeModderTools.Value) {
             GUILayout.BeginHorizontal();
             GUILayout.Label("Planted corpse:", GUILayout.Width(132));
             if (GUILayout.Button("Plant", GUILayout.Width(56))) PlantedTest.Plant();
@@ -1501,6 +1504,7 @@ namespace Atsuko.BloodFlow
             if (GUILayout.Button("Remove", GUILayout.Width(64))) PlantedTest.Clear();
             GUILayout.EndHorizontal();
             if (!string.IsNullOrEmpty(PlantedTest.Info)) GUILayout.Label(PlantedTest.Info, sSmall);
+            }
             // 1.2.2: the movable wall
             GUILayout.BeginHorizontal();
             float wd = Plugin.RangeWallDist.Value;
@@ -1560,19 +1564,18 @@ namespace Atsuko.BloodFlow
                     if (pick != bi && pick >= 0) { Set(Plugin.RangeExplosive, Dummy.Booms[pick].Tpl); showBooms = false; }
                 }
             }
-            GUILayout.BeginHorizontal();
-            GUILayout.EndHorizontal();
-            GUILayout.BeginHorizontal(); GUILayout.Label("Speed", GUILayout.Width(48));
-            int si = Array.IndexOf(speeds, timeScale); int nsi = GUILayout.Toolbar(Mathf.Max(0, si), speedNames, GUILayout.Height(24));
+            GUILayout.BeginHorizontal(); GUILayout.Label("Speed", sSmall, GUILayout.Width(48));
+            int si = Array.IndexOf(speeds, timeScale); int nsi = GUILayout.Toolbar(Mathf.Max(0, si), speedNames, sTiny, GUILayout.Height(18), GUILayout.Width(250));   // 1.3.0.6: smaller (was full width, 24 high)
+            GUILayout.FlexibleSpace();
             if (nsi != si && nsi >= 0) SetSpeed(speeds[nsi]);
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
             var c0 = GUI.backgroundColor; GUI.backgroundColor = new Color(1f, 0.45f, 0.45f);
-            if (GUILayout.Button("Fire test", GUILayout.Height(38))) Press(false);
+            if (GUILayout.Button("Fire test", GUILayout.Height(32))) Press(false);
             GUI.backgroundColor = c0;
-            if (GUILayout.Button("Same hit again", GUILayout.Height(38))) Press(true);
-            if (GUILayout.Button("Clear", GUILayout.Height(38), GUILayout.Width(70))) { int n = TestRoom.ClearBlood(); info = $"{n} marks and pieces cleared"; }
-            if (GUILayout.Button("New dummy", GUILayout.Height(38), GUILayout.Width(95))) { TestRoom.ClearBlood(); Range.NewDummy(); }
+            if (GUILayout.Button("Same hit again", GUILayout.Height(32))) Press(true);
+            if (GUILayout.Button("Clear", GUILayout.Height(32), GUILayout.Width(70))) { int n = TestRoom.ClearBlood(); info = $"{n} marks and pieces cleared"; }
+            if (GUILayout.Button("New dummy", GUILayout.Height(32), GUILayout.Width(95))) { TestRoom.ClearBlood(); Range.NewDummy(); }
             GUILayout.EndHorizontal();
             DrawLineKinds();   // 1.2.34: under the fire buttons (above them its changing size moved the buttons)
             // 1.2.17: auto clean up is a clear on / off (off by default)
