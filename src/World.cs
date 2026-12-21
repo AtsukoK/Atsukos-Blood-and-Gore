@@ -102,11 +102,15 @@ namespace Atsuko.BloodFlow
             {
                 if (m == null) continue;
                 // 1.2.91.43: the photo rims replace the rim picture (and work with it off too)
-                bool photo = RimPhotoTex != null && Atsuko.Gore.Plugin.RimPhoto != null && Atsuko.Gore.Plugin.RimPhoto.Value;
+                // 1.2.91.44: the photo rims come from the picked sheet in plugins/BloodAndGoreRims, made into the rim texture here (the
+                // bundle's own copy of the first sheet was upside down for the shader and is not used)
+                Texture2D sheet = null;
+                if (Atsuko.Gore.Plugin.RimPhoto != null && Atsuko.Gore.Plugin.RimPhoto.Value) sheet = RimSheets.Get(Atsuko.Gore.Plugin.RimSheet != null ? Atsuko.Gore.Plugin.RimSheet.Value : null);
+                bool photo = sheet != null;
                 bool rim = photo || (RimTex != null && rimMuscle != null && (Atsuko.Gore.Plugin.RimPicture == null || Atsuko.Gore.Plugin.RimPicture.Value));
                 m.SetFloat("_RimOn", rim ? 1f : 0f);
                 m.SetFloat("_RimPhoto", photo ? 1f : 0f);
-                if (RimPhotoTex != null) m.SetTexture("_RimPhotoTex", RimPhotoTex);
+                if (sheet != null) { m.SetTexture("_RimPhotoTex", sheet); m.SetFloat("_RimPhotoBig", RimSheets.BigRow2 ? 1f : 0f); }
                 if (RimTex != null) m.SetTexture("_RimTex", RimTex);
                 if (rimMuscle != null) m.SetTexture("_RimFlesh", rimMuscle);
                 m.SetVector("_MuscleBoost", rimBoost); m.SetVector("_FleshTint", rimTint);

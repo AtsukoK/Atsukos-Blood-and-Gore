@@ -7,10 +7,14 @@ from PIL import Image
 src = np.asarray(Image.open(sys.argv[1]).convert('RGB')).astype(np.float32) / 255
 out = sys.argv[2]
 H, W, _ = src.shape
-cx = [145, 432, 720, 1008]; cy = [107, 325, 540, 755]
+H0, W0 = H, W
+# holes sit in an even 4x4 grid (cell centres); the first sheet was a little off the grid
+cx = [145, 432, 720, 1008] if 'holes_ref.png' in sys.argv[1] else [int(W0 * (i + 0.5) / 4) for i in range(4)]
+cy = [107, 325, 540, 755] if 'holes_ref.png' in sys.argv[1] else [int(H0 * (j + 0.5) / 4) for j in range(4)]
+plain = len(sys.argv) > 3 and sys.argv[3] == 'plain'   # no spiky row: keep the picture's order
 bg = np.median(src[:20, :20].reshape(-1, 3), 0)
 NA, NS, RMAX, NR = 512, 64, 125.0, 256
-order = [(0, i) for i in range(4)] + [(2, i) for i in range(4)] + [(3, i) for i in range(4)] + [(1, i) for i in range(4)]
+order = [(j, i) for j in range(4) for i in range(4)] if plain else [(0, i) for i in range(4)] + [(2, i) for i in range(4)] + [(3, i) for i in range(4)] + [(1, i) for i in range(4)]
 a = np.linspace(0, 2*np.pi, NA, endpoint=False)
 def circ_smooth(x, k):
     ker = np.ones(k) / k; xx = np.concatenate([x[-k:], x, x[:k]])
@@ -18,9 +22,10 @@ def circ_smooth(x, k):
 strips = []
 for (j, i) in order:
     x0, y0 = cx[i], cy[j]
-    win = src[y0-40:y0+40, x0-40:x0+40].sum(-1)
-    yy, xx = np.nonzero(win < np.percentile(win, 12))
-    x0 += xx.mean() - 40; y0 += yy.mean() - 40
+    q = 40 if not plain else 70
+    win = src[y0-q:y0+q, x0-q:x0+q].sum(-1)
+    yy, xx = np.nonzero(win < np.percentile(win, 6))
+    x0 += xx.mean() - q; y0 += yy.mean() - q
     r = np.linspace(0, RMAX, NR)
     X = np.clip(x0 + np.cos(a)[None] * r[:, None], 0, W-1); Y = np.clip(y0 + np.sin(a)[None] * r[:, None], 0, H-1)
     c = src[Y.astype(int), X.astype(int)]

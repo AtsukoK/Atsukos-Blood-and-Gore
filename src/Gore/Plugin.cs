@@ -25,6 +25,7 @@ namespace Atsuko.Gore
         internal static ConfigEntry<int> HangGuts;
         internal static ConfigEntry<float> CutRunLength, CutEdgeWidth, RimBurst, RimBright;
         internal static ConfigEntry<bool> RimPicture, RimPhoto;
+        internal static ConfigEntry<string> RimSheet;
         internal static ConfigEntry<float> SyncRate, SyncDelay, SyncBlend;   // 1.2.58; SyncBlend 1.2.91.10
         internal static ConfigEntry<float> LimbSpotHits, LimbSpotSize, BigCutPunch, BigCutChance, BlastLimbChance;
         internal static ConfigEntry<int> BlastLimbMax;
@@ -189,8 +190,13 @@ namespace Atsuko.Gore
             CutEdgeWidth.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.EdgeWidth(); } catch { } };
             RimPicture.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.FleshLook(); } catch { } };
             RimBurst.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.FleshLook(); } catch { } };
-            RimPhoto = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Torn flesh rim: photo rims"), "Torn flesh rim: photo rims", false, "1.2.91.43 (user picture of 16 bullet holes): replaces the torn flesh rim round openings with rims cut from a picture - red torn meat, rings of yellow fat, bruised skin, torn flaps. Each opening picks one of 12 (big openings sometimes a spiky one of 4 more) and turns it its own way, so hits next to each other look different. Brightness: Torn rim brightness. Dark rim look darkens them too; the burst outward look does not change them. Off: the rim picture as before. Live.");
+            RimPhoto = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Torn flesh rim: photo rims"), "Torn flesh rim: photo rims", false, "1.2.91.43 (user picture of 16 bullet holes): replaces the torn flesh rim round openings with rims cut from a picture (Torn flesh rim: photo sheet) - torn meat, fat, bruised skin, torn flaps. Each opening picks one of its 16 rims and turns it its own way, so hits next to each other look different. Brightness: Torn rim brightness. Dark rim look darkens them too; the burst outward look does not change them. Off: the rim picture as before. Live.");
             RimPhoto.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.FleshLook(); } catch { } };
+            var sheets = Atsuko.BloodFlow.RimSheets.Names();
+            if (sheets.Length == 0) sheets = new[] { "(no pictures in BloodAndGoreRims)" };
+            RimSheet = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Torn flesh rim: photo sheet"), "Torn flesh rim: photo sheet", sheets[0], new ConfigDescription("1.2.91.44 (user): which picture the photo rims come from. Every png / jpg in BepInEx/plugins/BloodAndGoreRims is listed (the list is read when the game starts). A picture is a 4 x 4 grid of bullet holes, evenly spaced, on a plain white or light background (no skin round them); the bigger, the sharper. A name ending in _bigrow2 keeps its second row for big openings. Needs Torn flesh rim: photo rims on. Live.", new AcceptableValueList<string>(sheets)));
+            if (Array.IndexOf(sheets, RimSheet.Value) < 0) RimSheet.Value = sheets[0];
+            RimSheet.SettingChanged += (_, __) => { try { Atsuko.BloodFlow.World.FleshLook(); } catch { } };
             BlastGibs = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion openings throw pieces"), "Explosion openings throw pieces", true, "1.0.18: rib pieces, gut pieces, bone shards and meat fly out of a blast opening (cut mode).");
             BlastGibCount = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion pieces amount"), "Explosion pieces amount", 1f, new ConfigDescription("1.0.23: how many pieces a blast opening throws (1 = about 16 to 30 per opening, two openings per blast kill; they count against Pieces at most).", new AcceptableValueRange<float>(0f, 3f)));
             GoreFrameMs = Config.Bind(Atsuko.BloodFlow.Layout.S(S, "Explosion gore: work per frame (ms)"), "Explosion gore: work per frame (ms)", 4f, new ConfigDescription("1.0.51 (small stutters on explosions): the heavy steps of a blast kill (openings, limbs off, cut in half, head + chest top) are spread over the next frames: after a step, the next one waits for a new frame once this much time is used. Each step itself still takes about 10-25 ms. Higher = all at once (bigger hitch), lower = more spread.", new AcceptableValueRange<float>(0f, 100f)));

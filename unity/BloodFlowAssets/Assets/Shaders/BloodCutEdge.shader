@@ -33,6 +33,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
         _RimBright ("Torn rim brightness (1.2.91.19)", Float) = 1
         _RimBurst ("Torn rim burst outward look (0 off .. 1)", Float) = 0
         _RimPhoto ("Photo rims instead of the rim picture (1.2.91.43)", Float) = 0
+        _RimPhotoBig ("Photo rims: strips 12-15 only for big openings (1.2.91.44)", Float) = 1
         _RimPhotoTex ("Photo rims: 16 strips of 64 rows (0-11 normal, 12-15 spiky), x = turn, y = edge .. out; rgb colour, a cover", 2D) = "black" {}
     }
     SubShader
@@ -60,7 +61,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
             half4 _Skin, _Fat, _Raw, _RunFresh, _RunDark; float _SoakDim;
             float _Soak, _RunTime, _Edge;
             float _RimOn, _RimBurst, _RimBright; float4 _MuscleBoost, _FleshTint;
-            sampler2D _RimTex, _RimFlesh, _RimPhotoTex; float _RimPhoto;
+            sampler2D _RimTex, _RimFlesh, _RimPhotoTex; float _RimPhoto, _RimPhotoBig;
 
             // signed distance to the union of the openings (m): < 0 inside one
             float edgeDist(float2 p, v2f i)
@@ -170,7 +171,7 @@ Shader "Atsuko/BloodFlow/CutEdge"
                 // 1.2.91.43 (user picture of 16 holes): photo rims, one strip per opening, its own turn / mirror / wobble as above.
                 // Big openings (over 9 cm) take a spiky one (the torn star row) 4 times in 10
                 float h4 = hash1(seed * 11.3 + 4.1), h5 = hash1(seed * 13.7 + 6.3);
-                float strip = (i.d3.z > 0.09 && h5 < 0.4) ? 12 + floor(h4 * 3.999) : floor(h4 * 11.999);
+                float strip = _RimPhotoBig < 0.5 ? floor(h4 * 15.999) : (i.d3.z > 0.09 && h5 < 0.4) ? 12 + floor(h4 * 3.999) : floor(h4 * 11.999);   // 1.2.91.44: sheets without a big row use all 16
                 float2 puv = float2(ang, (strip * 64 + 2 + saturate(rr) * 59) / 1024);
                 float2 pgx = float2(gx.x, gx.y / 0.877 * 59 / 1024), pgy = float2(gy.x, gy.y / 0.877 * 59 / 1024);
 
