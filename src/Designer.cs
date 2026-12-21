@@ -39,7 +39,57 @@ namespace Atsuko.BloodFlow
             (22, "designer", "Hit designer"), (20, "tests", "Tests and debug")
         };
         // colliders the tests aim at
-        static readonly string[] partNames = { "Head", "Neck", "Chest", "Belly", "Arm", "Leg" };
+        static readonly string[] partNames = { "Head", "Neck", "Chest", "Belly", "Arm", "Leg", "Picked" };
+        // 1.3.0.12 (user: point a shot at the body by hand, as a second option next to the set spots): "Picked" = a spot clicked on the
+        // dummy in the picture; kept on that body part (its collider's space) and the shot's direction in the dummy's own space, so it
+        // stays when the dummy turns or a fresh one is put up
+        const int Picked = 6;
+        static bool picking, hasPick; static EBodyPartColliderType pickPart; static Vector3 pickLocal, pickDirLocal; static string pickName = "";
+        static EBodyPartColliderType CurPart => partIx == Picked ? (hasPick ? pickPart : EBodyPartColliderType.RibcageUp) : parts[Mathf.Clamp(partIx, 0, parts.Length - 1)];
+        static bool UsePick => partIx == Picked && hasPick;
+        static bool PickAim(out Vector3 aim, out Vector3 from)
+        {
+            aim = from = Vector3.zero;
+            var c = Dummy.Part(pickPart);
+            if (!UsePick || c == null || Dummy.P == null) return false;
+            aim = c.transform.TransformPoint(pickLocal);
+            Vector3 dir = ((Component)Dummy.P).transform.TransformDirection(pickDirLocal).normalized;
+            float dist = Plugin.ShotDist != null ? Plugin.ShotDist.Value : 2.6f;
+            from = aim - dir * dist;
+            if (TestRoom.RoomMask != 0 && Physics.Raycast(aim, -dir, out var h, dist, TestRoom.RoomMask, QueryTriggerInteraction.Ignore)) from = h.point + dir * 0.12f;
+            return true;
+        }
+        static bool IsLimb(EBodyPartColliderType t)
+        {
+            string n = t.ToString();
+            return n.Contains("Arm") || n.Contains("Thigh") || n.Contains("Calf") || n.Contains("Forearm");
+        }
+        // a click in the picture: the ray from the picture's camera through that point, onto the dummy the tests go to
+        static void TryPick(Rect drawn, Vector2 mouse)
+        {
+            picking = false;
+            var cam = TestRoom.Cam;
+            if (cam == null || Dummy.P == null) { info = "Pick: no dummy or picture"; return; }
+            float u = (mouse.x - drawn.x) / drawn.width, v = 1f - (mouse.y - drawn.y) / drawn.height;
+            if (u < 0f || u > 1f || v < 0f || v > 1f) { info = "Pick: click on the picture"; return; }
+            var ray = cam.ViewportPointToRay(new Vector3(u, v, 0f));
+            BodyPartCollider best = null; RaycastHit bh = default; float bd = float.MaxValue;
+            foreach (var h in Physics.RaycastAll(ray, 30f, ~0, QueryTriggerInteraction.Collide))
+            {
+                var bpc = h.collider != null ? h.collider.GetComponent<BodyPartCollider>() ?? h.collider.GetComponentInParent<BodyPartCollider>() : null;
+                if (bpc == null || h.distance >= bd) continue;
+                var pl = bpc.GetComponentInParent<EFT.Player>();
+                if (pl == null || !ReferenceEquals(pl, Dummy.P)) continue;
+                best = bpc; bh = h; bd = h.distance;
+            }
+            if (best == null) { info = "Pick: that is not on the dummy (aim at the body in the picture)"; return; }
+            var col = Dummy.Part(best.BodyPartColliderType);
+            var t = col != null ? col.transform : best.transform;
+            pickPart = best.BodyPartColliderType; pickLocal = t.InverseTransformPoint(bh.point);
+            pickDirLocal = ((Component)Dummy.P).transform.InverseTransformDirection(ray.direction);
+            pickName = pickPart.ToString(); hasPick = true; partIx = Picked;
+            info = $"Picked a spot on the {pickName}: the shot comes from the way the picture looks at it (turn the picture and pick again for another angle)";
+        }
         static readonly EBodyPartColliderType[] parts = { EBodyPartColliderType.HeadCommon, EBodyPartColliderType.NeckFront, EBodyPartColliderType.RibcageUp,
             EBodyPartColliderType.RibcageLow, EBodyPartColliderType.RightUpperArm, EBodyPartColliderType.RightThigh };
         // 1.2.4: every caliber in the game (Dummy.Rounds); the load per caliber (-1 = its default)
@@ -87,6 +137,7 @@ namespace Atsuko.BloodFlow
             var c = Dummy.Part(t);
             Vector3 aim = c != null ? c.bounds.center : TestRoom.Stand + Vector3.up * 1.2f;
             Vector3 from = TestRoom.MuzzleFor(aim);
+            if (UsePick && t == pickPart && PickAim(out var pa, out var pf)) { aim = pa; from = pf; }   // 1.3.0.12
             TestRoom.ShotA = from; TestRoom.ShotB = aim; TestRoom.HasShot = true;
             return Dummy.Shoot(roundIx, LoadIx, from, aim);
         }
@@ -242,7 +293,7 @@ namespace Atsuko.BloodFlow
             var ev = events[Mathf.Clamp(evIx, 0, events.Length - 1)];
             UnityEngine.Random.InitState(seed);
             TestRoom.Clear(); TestRoom.StartHit();
-            var part = parts[partIx];
+            var part = CurPart;
             string err = null;
             if (Dummy.P == null)
             {
@@ -278,7 +329,7 @@ namespace Atsuko.BloodFlow
                         if (byKey.TryGetValue("Limb comes off after (hits on it)", out var lh) && lh.BoxedValue is int li) n = li + 1;
                         else if (lh != null && lh.BoxedValue is float lf) n = Mathf.RoundToInt(lf) + 1;
                         n = Mathf.Clamp(n, 1, 10);
-                        var lp = part == EBodyPartColliderType.RightUpperArm || part == EBodyPartColliderType.RightThigh ? part : EBodyPartColliderType.RightThigh;
+                        var lp = (UsePick && IsLimb(part)) || part == EBodyPartColliderType.RightUpperArm || part == EBodyPartColliderType.RightThigh ? part : EBodyPartColliderType.RightThigh;
                         for (int i = 0; i < n; i++) { int k = i; After(0.22f * k, () => { var e2 = ShootAt(lp); if (e2 != null) info = e2; }); }
                         break;
                     }
@@ -292,7 +343,7 @@ namespace Atsuko.BloodFlow
                     else err = ShootAt(part);
                     break;
             }
-            info = err ?? $"{ev.Name}: {RoundLabel()} at the {partNames[partIx].ToLower()}, hit {seed}{(same ? " (same again)" : "")}";
+            info = err ?? $"{ev.Name}: {RoundLabel()} at the {(UsePick ? "picked spot (" + pickName + ")" : partNames[Mathf.Clamp(partIx, 0, Picked)].ToLower())}, hit {seed}{(same ? " (same again)" : "")}";
         }
 
         // no dummy (Fika client): the spray part of a body hit thrown at the stand-in
@@ -324,10 +375,12 @@ namespace Atsuko.BloodFlow
             var evv = events[evIx];
             if (Range.Active && (evv.T == Test.Shot || evv.T == Test.Kill || evv.T == Test.Dead || evv.T == Test.Limb))
             {
-                var pt = evv.T == Test.Limb ? (parts[partIx] == EBodyPartColliderType.RightUpperArm || parts[partIx] == EBodyPartColliderType.RightThigh ? parts[partIx] : EBodyPartColliderType.RightThigh) : parts[partIx];
+                var cp = CurPart;
+                var pt = evv.T == Test.Limb ? ((UsePick && IsLimb(cp)) || cp == EBodyPartColliderType.RightUpperArm || cp == EBodyPartColliderType.RightThigh ? cp : EBodyPartColliderType.RightThigh) : cp;
                 var pc = Dummy.Part(pt);
                 Vector3 aim = pc != null ? pc.bounds.center : TestRoom.Stand + Vector3.up * 1.2f;
                 TestRoom.ShotA = TestRoom.MuzzleFor(aim); TestRoom.ShotB = aim; TestRoom.HasShot = true;
+                if (UsePick && pt == pickPart && PickAim(out var pa, out var pf)) { TestRoom.ShotA = pf; TestRoom.ShotB = pa; }   // 1.3.0.12
             }
             else TestRoom.HasShot = false;
             var ev = events[evIx];
@@ -1202,7 +1255,7 @@ namespace Atsuko.BloodFlow
                 bool evClick = LBtn(events[i].Name + "\n<size=11>" + evSub + "</size>", on ? sEvOn : sEv, 46);
                 GUI.backgroundColor = eb;
                 if (evClick)
-                { evIx = i; showAll = showChanged = calQuick = decalPage = impPage = false; search = ""; partIx = events[i].Part; if (!calMode) PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(events[i].Round, 0, Dummy.Legacy.Length - 1)])); if (events[i].Id == "blow") { view = 3; TestRoom.View(3); } }
+                { evIx = i; showAll = showChanged = calQuick = decalPage = impPage = false; search = ""; if (!UsePick) partIx = events[i].Part; if (!calMode) PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(events[i].Round, 0, Dummy.Legacy.Length - 1)])); if (events[i].Id == "blow") { view = 3; TestRoom.View(3); } }
             }
             GUILayout.Space(10);
             GUILayout.Label("Everything", sHead);
@@ -1402,12 +1455,23 @@ namespace Atsuko.BloodFlow
             if (TestRoom.Rt != null) GUI.DrawTexture(pic, TestRoom.Rt, ScaleMode.ScaleToFit, false);
             // turn the camera: drag in the picture, zoom with the wheel
             var evt = Event.current;
+            if (picking && pic.Contains(evt.mousePosition) && evt.type == EventType.MouseDown && evt.button == 0)
+            {   // 1.3.0.12: the picture is drawn fitted into the box: the drawn part
+                Rect drawn = pic;
+                if (TestRoom.Rt != null)
+                {
+                    float ta = TestRoom.Rt.width / (float)TestRoom.Rt.height, ra = pic.width / pic.height;
+                    if (ta > ra) { float h = pic.width / ta; drawn = new Rect(pic.x, pic.y + (pic.height - h) * 0.5f, pic.width, h); }
+                    else { float w = pic.height * ta; drawn = new Rect(pic.x + (pic.width - w) * 0.5f, pic.y, w, pic.height); }
+                }
+                TryPick(drawn, evt.mousePosition); evt.Use();
+            }
             if (pic.Contains(evt.mousePosition))
             {
                 if (evt.type == EventType.MouseDrag) { TestRoom.Yaw += evt.delta.x * 0.35f; TestRoom.Pitch += evt.delta.y * 0.35f; TestRoom.PlaceCam(); evt.Use(); }
                 else if (evt.type == EventType.ScrollWheel) { TestRoom.Dist += evt.delta.y * 0.12f; TestRoom.PlaceCam(); evt.Use(); }
             }
-            GUI.Label(new Rect(pic.x + 6, pic.yMax - 18, pic.width, 18), "drag to turn, wheel to zoom", sHelp);
+            GUI.Label(new Rect(pic.x + 6, pic.yMax - 18, pic.width, 18), picking ? "CLICK A SPOT ON THE DUMMY (the shot comes the way the picture looks)" : "drag to turn, wheel to zoom", sHelp);
             if (ShowPathsKey()) Range.DrawLegend(new Rect(pic.xMax - 250, pic.y + 6, 244, 0), false);   // 1.2.1
 
             GUILayout.BeginHorizontal();
@@ -1432,7 +1496,18 @@ namespace Atsuko.BloodFlow
             if (tab == 1) { DrawPaths(); GUILayout.EndScrollView(); GUILayout.EndArea(); return; }
             GUILayout.Space(4);
             GUILayout.Label("Test: " + ev.Name, sHead);
-            GUILayout.BeginHorizontal(); GUILayout.Label("Where", GUILayout.Width(48)); partIx = GUILayout.Toolbar(partIx, partNames, GUILayout.Height(24)); GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal(); GUILayout.Label("Where", GUILayout.Width(48));
+            int npi = GUILayout.Toolbar(partIx, partNames, GUILayout.Height(24));
+            if (npi != partIx) { partIx = npi; if (npi == Picked && !hasPick) { picking = true; info = "Click a spot on the dummy in the picture"; } }
+            GUILayout.EndHorizontal();
+            // 1.3.0.12: the hand-picked spot (a second option next to the set spots)
+            GUILayout.BeginHorizontal(); GUILayout.Label("", GUILayout.Width(48));
+            var cpk = GUI.backgroundColor; if (picking) GUI.backgroundColor = new Color(0.45f, 0.85f, 1f);
+            if (GUILayout.Button(picking ? "Click the dummy in the picture... (cancel)" : hasPick ? "Pick another spot" : "Pick a spot on the body", GUILayout.Height(20), GUILayout.Width(250))) { picking = !picking; if (picking) info = "Click a spot on the dummy in the picture"; }
+            GUI.backgroundColor = cpk;
+            GUILayout.Label(hasPick ? $"picked: {pickName}{(partIx == Picked ? " (in use)" : " (choose Picked to use it)")}" : "", sSmall);
+            if (hasPick && GUILayout.Button("Forget", GUILayout.Height(20), GUILayout.Width(60))) { hasPick = false; picking = false; if (partIx == Picked) partIx = 2; }
+            GUILayout.EndHorizontal();
             if (ev.T != Test.Blast && ev.T != Test.Knife)
             {
                 MapRounds(ev);

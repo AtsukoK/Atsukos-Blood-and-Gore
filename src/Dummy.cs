@@ -31,6 +31,17 @@ namespace Atsuko.BloodFlow
         static readonly bool[] spawningA = new bool[2];
         static readonly float[] spawnStartedA = new float[2];
         static readonly float[] readyAt = new float[2];
+        // 1.3.0.12 (user: a fresh dummy sometimes never comes, only the white stand-in, often after closing menus): a put-up that failed,
+        // timed out or was cut short left a message as its state and EnsureAll only puts up dummies in state "none", so it never tried
+        // again. Now a failed one is tried again after 2 s (then 10 s), every failure is logged, and a put-up that finishes after it was
+        // given up (gen changed) is thrown away instead of becoming a second dummy.
+        static readonly int[] gen = new int[2], tries = new int[2];
+        static readonly float[] failAt = new float[2];
+        static void Failed(int i, string why)
+        {
+            States[i] = why; failAt[i] = Time.unscaledTime; tries[i]++;
+            Plugin.Log.LogWarning($"[Blood & Gore] test range {Name(i)}: {why} (try {tries[i]}, trying again soon)");
+        }
         // 1.2.5: a new body's hit colliders are only in place a moment after it is made (rounds fired at once went through nothing)
         internal static bool Ready => P != null && Time.unscaledTime >= readyAt[Mathf.Clamp(Target, 0, 1)];
         static readonly Rigidbody[][] deadRbs = new Rigidbody[2][];
@@ -76,7 +87,7 @@ namespace Atsuko.BloodFlow
                     try { p.Transform.rotation = q; } catch { }
                 }
                 if (p != null && !AliveAt(i)) Catch(i, p);
-                if (spawningA[i] && Time.unscaledTime - spawnStartedA[i] > 30f) { spawningA[i] = false; States[i] = "putting it up took too long (log)"; }
+                if (spawningA[i] && Time.unscaledTime - spawnStartedA[i] > 30f) { spawningA[i] = false; gen[i]++; Failed(i, "putting it up took too long"); }
             }
         }
 
@@ -118,7 +129,12 @@ namespace Atsuko.BloodFlow
         // every dummy that should be there and is not: put up
         internal static void EnsureAll()
         {
-            for (int i = 0; i < Count; i++) if (Ps[i] == null && States[i] == "none") SpawnAt(i);
+            for (int i = 0; i < Count; i++)
+            {
+                if (Ps[i] != null || spawningA[i]) continue;
+                if (States[i] == "none") { SpawnAt(i); continue; }
+                if (failAt[i] > 0f && Time.unscaledTime - failAt[i] > (tries[i] < 4 ? 2f : 10f)) { failAt[i] = 0f; States[i] = "none"; SpawnAt(i); }   // 1.3.0.12
+            }
         }
 
         internal static void Spawn() => SpawnAt(Target);
@@ -133,10 +149,11 @@ namespace Atsuko.BloodFlow
         static async void Go(int i)
         {
             spawningA[i] = true; spawnStartedA[i] = Time.unscaledTime; Range.Did($"{Name(i)} being made");
+            int g = ++gen[i];
             try
             {
                 var gw = Singleton<GameWorld>.Instance;
-                if (gw == null || gw.MainPlayer == null) { States[i] = "no game world"; return; }
+                if (gw == null || gw.MainPlayer == null) { Failed(i, "no game world"); return; }
                 if (baseProfile == null)
                 {
                     States[i] = "getting a scav from the server...";
@@ -160,8 +177,16 @@ namespace Atsuko.BloodFlow
                 var lp = await LocalPlayer.Create(gw, id, at, Quaternion.Euler(0f, 180f, 0f), "Player", "", EPointOfView.ThirdPerson, prof, true,
                     EUpdateQueue.Update, Player.EUpdateMode.Auto, Player.EUpdateMode.Auto, AppEnvironment.Config.CharacterController.BotPlayerMode,
                     () => 1f, () => 1f, new DumbStatisticsManager(), ThirdPersonCustomizationFilter.Default, null, ELocalMode.TRAINING, false, true);
-                if (lp == null) { States[i] = "the game made no body (log)"; return; }
-                Ps[i] = lp; DirtyA[i] = false;
+                if (lp == null) { if (g == gen[i]) Failed(i, "the game made no body"); return; }
+                if (g != gen[i] || Ps[i] != null)
+                {   // given up on meanwhile (took too long) or another one is up: this body goes
+                    Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)}: a late body thrown away");
+                    try { if (gw.RegisteredPlayers.Contains(lp)) gw.UnregisterPlayer(lp); } catch { }
+                    try { lp.Dispose(); } catch { }
+                    try { UnityEngine.Object.Destroy(lp.gameObject); } catch { }
+                    return;
+                }
+                Ps[i] = lp; DirtyA[i] = false; tries[i] = 0; failAt[i] = 0f;
                 if (!Range.Active || i >= Count) { RemoveAt(i); return; }
                 try { lp.Teleport(at, true); lp.Rotation = new Vector2(180f, 0f); } catch { }
                 ShowBody(lp);
@@ -169,8 +194,8 @@ namespace Atsuko.BloodFlow
                 States[i] = "ready";
                 Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} up ({(baseIsMine ? "copy of your profile" : "scav from the server")}, {prof.Info?.Nickname})");
             }
-            catch (Exception e) { Plugin.Log.LogError($"[Blood & Gore] test range {Name(i)}: " + e); States[i] = "could not be put up (log)"; }
-            finally { spawningA[i] = false; }
+            catch (Exception e) { Plugin.Log.LogError($"[Blood & Gore] test range {Name(i)}: " + e); if (g == gen[i]) Failed(i, "could not be put up"); }
+            finally { if (g == gen[i]) spawningA[i] = false; }
         }
 
         // 1.2.3: a bot body starts hidden (LocalPlayer.botPlayerCulling, mode Auto, not seen yet) and only the raid's culling system
@@ -257,7 +282,7 @@ namespace Atsuko.BloodFlow
 
         internal static void Reset()
         {
-            for (int i = 0; i < 2; i++) { Ps[i] = null; spawningA[i] = false; DirtyA[i] = false; States[i] = "none"; }
+            for (int i = 0; i < 2; i++) { Ps[i] = null; spawningA[i] = false; DirtyA[i] = false; States[i] = "none"; gen[i]++; tries[i] = 0; failAt[i] = 0f; }
             KillNext = false; baseProfile = null; fetchTask = null; Target = 0; ClothesReset();
         }
 
