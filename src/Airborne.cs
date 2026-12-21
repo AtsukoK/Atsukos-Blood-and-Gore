@@ -12,7 +12,7 @@ namespace Atsuko.BloodFlow
         struct D { public Vector3 P0, V0; public float T0, T1, W, K, S; }
         static readonly List<D> list = new List<D>(4096);
         static readonly Matrix4x4[] mats = new Matrix4x4[1023];
-        static Mesh mesh;
+        static Mesh mesh, tear;
         static Material mat;
         internal static int Made, Peak;
         internal static Shader DropShader;
@@ -24,6 +24,7 @@ namespace Atsuko.BloodFlow
             mat = new Material(DropShader) { enableInstancing = true };
             mat.SetColor("_Color", new Color(0.17f, 0.007f, 0.005f));   // 0.14.2: the same dark blood as the splat / pool / run shaders mat.SetFloat("_AmbientFloor", 0.07f);   // 0.13.0: redder, not black in the dark
             mesh = Ball();
+            tear = Tear();   // 1.3.0.10
             return true;
         }
 
@@ -75,6 +76,7 @@ namespace Atsuko.BloodFlow
                 if (n == mats.Length) { if (!PerfCheck.NoAir) Graphics.DrawMeshInstanced(mesh, 0, mat, mats, n, null, ShadowCastingMode.Off, false); n = 0; }
             }
             segs.Clear();
+            if (n > 0) { if (!PerfCheck.NoAir) Graphics.DrawMeshInstanced(mesh, 0, mat, mats, n, null, ShadowCastingMode.Off, false); n = 0; }   // 1.3.0.10: ribbon pieces stay balls
             for (int i = list.Count - 1; i >= 0; i--)
             {
                 var d = list[i];
@@ -93,10 +95,71 @@ namespace Atsuko.BloodFlow
                 float w = d.W * sz, sp = v.magnitude;
                 float len = d.S > 0f ? Mathf.Min(w + sp * d.S, w * 40f) : Mathf.Min(w + sp * 0.004f, w * 6f);   // stretched by its speed (a gush's drops: long)
                 var r = sp > 0.01f ? Quaternion.LookRotation(v / sp) : Quaternion.identity;
-                mats[n++] = Matrix4x4.TRS(p, r, new Vector3(w, w, len));
-                if (n == mats.Length) { if (!PerfCheck.NoAir) Graphics.DrawMeshInstanced(mesh, 0, mat, mats, n, null, ShadowCastingMode.Off, false); n = 0; }
+                // 1.3.0.10 (user: the drops look like long strands of liquid sausage): a teardrop (round head, thin tail) that wobbles;
+                // a long one breaks up into a short chain of smaller drops (as a real stream does) instead of one even rod
+                float ph = Mathf.Repeat(d.T0 * 137.13f + d.P0.x * 53.7f + d.P0.z * 31.3f, 1f) * 6.2832f;
+                float wob = 0.13f * Mathf.Sin(t * 38f + ph);
+                // user: variations in thickness: each drop its own (0.6-1.35x), and the pieces of a broken stream uneven
+                float h1 = Mathf.Repeat(ph * 7.31f, 1f);
+                w *= Mathf.Lerp(0.6f, 1.35f, h1 * h1);
+                Vector3 dirv = sp > 0.01f ? v / sp : Vector3.forward;
+                float aspect = len / Mathf.Max(w, 1e-5f);
+                int k = aspect <= 4.5f ? 1 : Mathf.Min(4, Mathf.CeilToInt(aspect / 4.5f));
+                float seg = len / k;
+                for (int j = 0; j < k; j++)
+                {
+                    float hj = Mathf.Repeat(ph * 3.7f + j * 0.618f, 1f);
+                    float shrink = (1f - 0.17f * j) * Mathf.Lerp(0.55f, 1.25f, hj);   // uneven pieces, thinner further back
+                    float wj = w * shrink, lj = j == 0 ? seg * 0.95f : seg * 0.7f;
+                    lj = Mathf.Max(lj, wj * 1.05f);
+                    float wb = j % 2 == 0 ? wob : -wob;
+                    Vector3 at = p - dirv * (seg * j + (seg - lj) * 0.5f * (j > 0 ? 1f : 0f));
+                    mats[n++] = Matrix4x4.TRS(at, r, new Vector3(wj * (1f + wb), wj * (1f - wb), lj));
+                    if (n == mats.Length) { if (!PerfCheck.NoAir) Graphics.DrawMeshInstanced(tear, 0, mat, mats, n, null, ShadowCastingMode.Off, false); n = 0; }
+                }
             }
-            if (n > 0) if (!PerfCheck.NoAir) Graphics.DrawMeshInstanced(mesh, 0, mat, mats, n, null, ShadowCastingMode.Off, false);
+            if (n > 0) if (!PerfCheck.NoAir) Graphics.DrawMeshInstanced(tear, 0, mat, mats, n, null, ShadowCastingMode.Off, false);
+        }
+
+        // 1.3.0.10: a teardrop 1 across and 1 long along +z: a round head at the front (+z), tapering to a thin round tail behind
+        static Mesh Tear()
+        {
+            const int rings = 14, seg = 12;
+            var verts = new List<Vector3>(); var norms = new List<Vector3>(); var tris = new List<int>();
+            // profile: u 0 (tail tip) .. 1 (head tip); radius r(u), z(u)
+            float R(float u) { float head = Mathf.Sqrt(Mathf.Max(0f, 1f - Mathf.Pow((u - 0.62f) / 0.38f, 2f))); float tail = Mathf.Pow(Mathf.Clamp01(u / 0.62f), 1.6f); return 0.5f * (u >= 0.62f ? head : tail * 0.98f + 0.02f); }
+            verts.Add(new Vector3(0f, 0f, -0.5f)); norms.Add(Vector3.back);
+            for (int i = 1; i < rings; i++)
+            {
+                float u = i / (float)rings, z = u - 0.5f, rr = R(u);
+                float du = 0.002f, dr = (R(Mathf.Min(1f, u + du)) - R(Mathf.Max(0f, u - du))) / (2f * du);
+                for (int j = 0; j < seg; j++)
+                {
+                    float a = j * Mathf.PI * 2f / seg; Vector3 rad = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
+                    verts.Add(rad * rr + new Vector3(0f, 0f, z));
+                    norms.Add((rad - Vector3.forward * dr).normalized);
+                }
+            }
+            verts.Add(new Vector3(0f, 0f, 0.5f)); norms.Add(Vector3.forward);
+            int top = verts.Count - 1;
+            for (int j = 0; j < seg; j++) { int a = 1 + j, b = 1 + (j + 1) % seg; tris.AddRange(new[] { 0, b, a }); }
+            for (int i = 0; i < rings - 2; i++)
+                for (int j = 0; j < seg; j++)
+                {
+                    int a = 1 + i * seg + j, b = 1 + i * seg + (j + 1) % seg, c = a + seg, e = b + seg;
+                    tris.AddRange(new[] { a, b, c, b, e, c });
+                }
+            int last = 1 + (rings - 2) * seg;
+            for (int j = 0; j < seg; j++) { int a = last + j, b = last + (j + 1) % seg; tris.AddRange(new[] { a, b, top }); }
+            var tri = tris.ToArray();
+            // wound outward (as Ball)
+            Vector3 n0 = Vector3.Cross(verts[tri[4]] - verts[tri[3]], verts[tri[5]] - verts[tri[3]]);
+            Vector3 c0 = (verts[tri[3]] + verts[tri[4]] + verts[tri[5]]) / 3f; c0.z = 0f;
+            if (Vector3.Dot(n0, c0) < 0f) for (int i = 0; i < tri.Length; i += 3) { int k = tri[i + 1]; tri[i + 1] = tri[i + 2]; tri[i + 2] = k; }
+            var m = new Mesh { name = "blood teardrop" };
+            m.SetVertices(verts); m.SetNormals(norms); m.triangles = tri;
+            m.bounds = new Bounds(Vector3.zero, Vector3.one);
+            return m;
         }
 
         internal static string Summary() => $"drops in the air {list.Count} (made {Made}, most at once {Peak}, gush pieces most at once {SegPeak})";
