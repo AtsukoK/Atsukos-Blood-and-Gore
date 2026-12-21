@@ -96,6 +96,7 @@ namespace Atsuko.Gore
             {
                 var g = groups[i];
                 bool full = (fc + g.Id) % 8 == 0;
+                if (!full && (fc + g.Id) % 2 != 0) continue;   // 1.2.91.45: the stumps / faces every 2nd frame (0.6 ms a frame with 73 bodies)
                 foreach (var p in g.Pieces)
                 {
                     if (p.Child && !full) continue;

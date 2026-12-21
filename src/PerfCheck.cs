@@ -14,8 +14,8 @@ namespace Atsuko.BloodFlow
         // 1.2.91.13 (user): + "no blood paint on bodies" and "no solid insides" (each on its own); the shader step keeps the paint now
         // 1.2.91.26: wounds on bodies apart from wall / floor blood; "as it is" measured again before and after every step and each step
         // compared with the two round it (one stutter in the first step made every saving wrong); a warm-up; the head's movement noted
-        static readonly string[] Names = { "no wounds on bodies (wounds, flesh, torn edges)", "no wall / floor blood", "bodies on the game's own shader (no shader holes)", "no blood paint on bodies", "no solid insides", "no gore pieces or insides", "gore pieces cast no shadows", "bodies with holes cast no shadows", "no skinned gore copies (insides, meat)", "Blood & Gore draws nothing extra" };
-        static readonly string[] Short = { "wounds", "wall blood", "shader holes", "body paint", "solid insides", "gore", "gore shadows", "holed shadows", "skinned copies", "all" };
+        static readonly string[] Names = { "no wounds on bodies (wounds, flesh, torn edges)", "no wall / floor blood", "bodies on the game's own shader (no shader holes)", "no blood paint on bodies", "no solid insides", "no gore pieces or insides", "gore pieces cast no shadows", "bodies with holes cast no shadows", "no skinned gore copies (insides, meat)", "still bodies not frozen (a minus = what freezing gains)", "Blood & Gore draws nothing extra" };
+        static readonly string[] Short = { "wounds", "wall blood", "shader holes", "body paint", "solid insides", "gore", "gore shadows", "holed shadows", "skinned copies", "frozen", "all" };
         const float Warm = 3f, Settle = 1f, Measure = 2.5f;
         // stage: even = as it is, odd = step (stage - 1) / 2
         static readonly int Stages = Names.Length * 2 + 1;
@@ -40,8 +40,8 @@ namespace Atsuko.BloodFlow
                 if (Plugin.PerfCheckRun == null || !Plugin.PerfCheckRun.Value) return;
                 Plugin.PerfCheckRun.Value = false;
                 if (!World.DecalsReady) { Plugin.Log.LogInfo("[Blood & Gore] performance check: only in a raid or the test range"); return; }
-                Plugin.Log.LogInfo("[Blood & Gore] performance check started: stand still and look the same way for about 75 s");
-                Note("Blood & Gore performance check: stand still, about 75 s");
+                Plugin.Log.LogInfo("[Blood & Gore] performance check started: stand still and look the same way for about 85 s");
+                Note("Blood & Gore performance check: stand still, about 85 s");
                 camP = Vector3.zero; movedM = turnedDeg = 0f;
                 Go(0);
                 return;
@@ -84,6 +84,7 @@ namespace Atsuko.BloodFlow
                 if (gore) HideGore();
                 if (s == 6) foreach (var r in GoreRenderers()) ShadowOff(r);
                 if (s == 7) foreach (var r in Atsuko.Gore.BodyCopy.SwappedRenderers()) ShadowOff(r);
+                if (s == 9 || all) { Atsuko.Gore.BodyFreeze.Suspend(true); suspended = true; }   // 1.2.91.45
                 if (s == 8) foreach (var r in UnityEngine.Object.FindObjectsOfType<SkinnedMeshRenderer>())
                         if (r != null && r.enabled && (r.name.EndsWith("(gore inside)") || r.name.EndsWith("(gore meat)"))) { r.enabled = false; goreHidden.Add(r); }
             }
@@ -98,6 +99,7 @@ namespace Atsuko.BloodFlow
             try { BodyPaint.ShowLayers(); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] performance check: body paint back: " + e.Message); }
             foreach (var r in goreHidden) if (r != null) r.enabled = true;
             goreHidden.Clear();
+            if (suspended) { suspended = false; try { Atsuko.Gore.BodyFreeze.Suspend(false); } catch { } }
             foreach (var (r, m) in shadowSaved) if (r != null) r.shadowCastingMode = m;
             shadowSaved.Clear();
         }
@@ -150,12 +152,13 @@ namespace Atsuko.BloodFlow
             }
             bool moved = movedM > 0.15f || turnedDeg > 15f;
             sb.Append($"\n  head moved {movedM * 100f:0} cm, turned {turnedDeg:0} degrees" + (moved ? ": TOO MUCH, the steps saw different views, run it again" : ""));
-            sb.Append($"\n  drawn now: {World.DecalSummary()}; bodies on our shader {Atsuko.Gore.BodyCopy.Swapped}; gore renderers hidden in the check {lastGore}; solid insides {lastFill}; painted body materials {lastPaint}; {Atsuko.Gore.PieceMerge.Summary()}; insides merged {Atsuko.Gore.InsideMerge.Merges}, undone {Atsuko.Gore.InsideMerge.Splits} (body moved {Atsuko.Gore.InsideMerge.BentSplits}); openings reused {OpeningsReusedText()}");
+            sb.Append($"\n  drawn now: {World.DecalSummary()}; bodies on our shader {Atsuko.Gore.BodyCopy.Swapped}; gore renderers hidden in the check {lastGore}; solid insides {lastFill}; painted body materials {lastPaint}; {Atsuko.Gore.PieceMerge.Summary()}; insides merged {Atsuko.Gore.InsideMerge.Merges}, undone {Atsuko.Gore.InsideMerge.Splits} (body moved {Atsuko.Gore.InsideMerge.BentSplits}); openings reused {OpeningsReusedText()}; {Atsuko.Gore.BodyFreeze.Summary()}");
             sb.Append("\n  our extra renderers: " + census);
             Plugin.Log.LogInfo(sb.ToString());
             Note(note + " ms" + (moved ? " (you moved too much: run it again)" : ""));
         }
         static int lastGore, lastFill, lastPaint;
+        static bool suspended;
         static string OpeningsReusedText() => Bodies.OpeningsReused.ToString();
 
         static void Note(string s)

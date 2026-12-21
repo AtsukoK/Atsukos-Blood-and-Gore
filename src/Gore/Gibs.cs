@@ -350,6 +350,7 @@ namespace Atsuko.Gore
                     var onP = h.collider.GetComponentInParent<EFT.Player>();
                     if (onP != null && Alive(onP)) { Destroy(gameObject); return; }
                     if (((1 << h.collider.gameObject.layer) & bodyMask) != 0 || onP != null) transform.SetParent(h.collider.transform, true);
+                    PieceMerge.Add(gameObject);   // 1.2.91.45: lying still, merged with others near it
                     Destroy(this); return;
                 }
             }
@@ -410,6 +411,7 @@ namespace Atsuko.Gore
                 Destroy(rb);
                 var col = GetComponent<Collider>(); if (col != null) Destroy(col);
                 var gb = GetComponent<GibBlood>(); if (gb != null) Destroy(gb);
+                PieceMerge.Add(gameObject);   // 1.2.91.45
                 Destroy(this);
             }
         }

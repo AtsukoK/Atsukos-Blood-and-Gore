@@ -50,7 +50,8 @@ namespace Atsuko.Gore
         internal static ConfigEntry<bool> ReadAhead;   // perf branch
         internal static ConfigEntry<bool> KeepCutData;
         internal static ConfigEntry<float> GearReach;
-        internal static ConfigEntry<bool> MergeInsides, MergePieces, GoreShadows, HoledBodyShadows;   // 1.2.91.34 (bound in the Blood & Gore performance section)
+        internal static ConfigEntry<bool> MergeInsides, MergePieces, GoreShadows, HoledBodyShadows, FreezeBodies;
+        internal static ConfigEntry<int> FreezeMax;   // 1.2.91.45   // 1.2.91.34 (bound in the Blood & Gore performance section)
         internal static ConfigEntry<bool> FullInsides, FromShots, Dismember, SolidHead, HoleRim, InsidePaint, InsidesWhole, MoreGuts, RibMeat, ShapedMeat, ShapedLimbs, SolidInsides, SolidDebug, CleanCuts, HeadFull, SyncGore, HelmetShootOff, SyncRagdolls, SyncDeathFalls, SyncBlood, HalfOn, HalfRagdoll, UpperOn, WeaponsFall, DeadBlasts, LimbInsides, LimbGashes, BlastOpens, BlastGibs, HeadPop, CutThrough;
         internal static ConfigEntry<int> LimbGashMax, ChestOpenings, LobeMax, HoleExtMax;
         internal static ConfigEntry<bool> WoundLobes;
@@ -432,7 +433,7 @@ namespace Atsuko.Gore
         {
             ("laser", Laser.Tick), ("stumps", Stump.Tick) /* 1.2.91.27 */, ("background cuts", ThreadCuts.Tick) /* 1.0.92 */, ("shots", Shots.Tick), ("hidden gear", HiddenGear.Tick), ("ragdolls", Ragdolls.Tick), ("ragdoll sync", BodySync.Tick), ("gore ops", GoreOps.Tick) /* 1.2.47 */, ("guts wobble", Wobble.Tick) /* 1.2.48 */,
             ("explosion gore", VcLink.Tick), ("head bursts", Head.TickBlow), ("dynamic heads", HeadMorph.Tick) /* 1.2.49 */, ("limb fling", Atsuko.Gore.LimbFling.Tick) /* 1.0.67 */,
-            ("rig", Rig.Learn), ("body copy", BodyCopy.Tick) /* 1.1.11 */, ("cleanup", Cutter.Tick), ("shaped meat", MeatMesh.Tick) /* 1.2.91.19 */, ("prepare bodies", Cutter.TickPrepare) /* 1.0.91 */, ("limb pieces", LimbBody.TickPlayers) /* 1.0.58 */, ("insides merge", InsideMerge.Tick) /* 1.2.91.34 */, ("stumps merge", PieceMerge.Tick) /* 1.2.91.37 */, ("shadow switches", ShadowSwitch.Tick) /* 1.2.91.41 */,
+            ("rig", Rig.Learn), ("body copy", BodyCopy.Tick) /* 1.1.11 */, ("cleanup", Cutter.Tick), ("shaped meat", MeatMesh.Tick) /* 1.2.91.19 */, ("prepare bodies", Cutter.TickPrepare) /* 1.0.91 */, ("limb pieces", LimbBody.TickPlayers) /* 1.0.58 */, ("insides merge", InsideMerge.Tick) /* 1.2.91.34 */, ("stumps merge", PieceMerge.Tick) /* 1.2.91.37 */, ("shadow switches", ShadowSwitch.Tick) /* 1.2.91.41 */, ("still bodies frozen", BodyFreeze.Tick) /* 1.2.91.45 */,
         };
 
         static readonly System.Collections.Generic.Dictionary<string, int> runFaults = new System.Collections.Generic.Dictionary<string, int>();

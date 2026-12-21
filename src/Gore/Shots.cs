@@ -36,6 +36,7 @@ namespace Atsuko.Gore
         {
             try
             {
+                if (s != null) try { BodyFreeze.HitNear(s.HitPoint); } catch { }   // 1.2.91.45
                 if (!Plugin.FromShots.Value || s == null || GoreSync.Headless) return;
                 Atsuko.BloodFlow.CalMods.ForShot(s);   // 1.2.20
                 if (!(s.HittedBallisticCollider is BodyPartCollider bpc)) { if (!GearHit(s)) PieceHit(s); return; }

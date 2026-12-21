@@ -1022,6 +1022,7 @@ namespace Atsuko.Gore
                 Mpb.SetFloat(_SegCount, ns);
                 Mpb.SetFloat(_CutMode, st.Mode);
                 r.SetPropertyBlock(Mpb);
+                BodyFreeze.BlockChanged(r);   // 1.2.91.45
                 st.LastHoles = n;
                 // 1.1.21: the same into the renderer's own materials (a property block set by anything else no longer wipes the holes)
                 if (st.Own != null)
