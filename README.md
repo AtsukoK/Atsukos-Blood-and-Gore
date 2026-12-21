@@ -1,5 +1,7 @@
 # Atsuko's Blood & Gore (SPT)
 
+[Discord](https://discord.gg/sPKzxj6j3R) · [Patreon](https://www.patreon.com/cw/AtsukoK) · [Ko-fi](https://ko-fi.com/atsukok)
+
 Client mod for SPT Tarkov, made with VR (SPT-VR) in mind. Blood that lasts and moves,
 wounds and trickles on bodies, pools that spread and pour over edges, directional wall spatter and runs,
 drips, arterial jets, head blowouts and gore (cuts, stumps, gibs) and dynamic body damage with layered skin/flesh/bones/guts/tissue.
@@ -12,6 +14,10 @@ drips, arterial jets, head blowouts and gore (cuts, stumps, gibs) and dynamic bo
 ## Downloads
 
 Ready-to-use builds: [Releases](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases) (also on SPT Forge).
+
+## Support
+
+Help and questions: [Discord](https://discord.gg/sPKzxj6j3R). Support my work: [Patreon](https://www.patreon.com/cw/AtsukoK) · [Ko-fi](https://ko-fi.com/atsukok)
 
 ## Licence
 

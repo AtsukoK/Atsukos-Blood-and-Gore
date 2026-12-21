@@ -18,15 +18,30 @@ namespace Atsuko.BloodFlow
 
         internal static void Apply(ConfigFile cfg)
         {
-            string mark = Path.Combine(BepInEx.Paths.ConfigPath, "Atsuko.BloodAndGore.defaults-1.3.done");
+            Run(cfg, "Atsuko.BloodAndGore.defaults-1.3.done", "1.2.91.24", All);
+            Run(cfg, "Atsuko.BloodAndGore.defaults-1.3.0.done", "1.3.0", Release130);
+        }
+
+        // 1.3.0 public release: the user's own settings shipped as defaults.
+        static void Release130()
+        {
+            Move(Atsuko.Gore.Plugin.ShaderHoles, false);
+            Move(Atsuko.Gore.Plugin.RimDark, false);
+            Move(Atsuko.Gore.Plugin.GoreShadows, true);
+        }
+
+        static void Run(ConfigFile cfg, string file, string ver, Action set)
+        {
+            moved = 0;
+            string mark = Path.Combine(BepInEx.Paths.ConfigPath, file);
             if (File.Exists(mark)) return;
             bool save = cfg.SaveOnConfigSet; cfg.SaveOnConfigSet = false;
             try
             {
-                All();
+                set();
                 cfg.Save();
-                File.WriteAllText(mark, "Blood & Gore 1.2.91.24: settings still on their old default moved to the new defaults once (" + moved + " moved). Delete this file to run it again.");
-                Plugin.Log.LogInfo($"[Blood & Gore] new defaults: {moved} settings moved from their old default, your own values kept");
+                File.WriteAllText(mark, "Blood & Gore " + ver + ": settings still on their old default moved to the new defaults once (" + moved + " moved). Delete this file to run it again.");
+                Plugin.Log.LogInfo($"[Blood & Gore] new defaults {ver}: {moved} settings moved from their old default, your own values kept");
             }
             catch (Exception ex) { Plugin.Log.LogWarning("[Blood & Gore] new defaults: " + ex.Message); }
             finally { cfg.SaveOnConfigSet = save; }
