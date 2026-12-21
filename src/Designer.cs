@@ -764,6 +764,12 @@ namespace Atsuko.BloodFlow
                     Q(Atsuko.Gore.Plugin.HeadFull, "the whole head can explode"),
                     Q(Atsuko.Gore.Plugin.HeadFullChance, "chance of the whole head on a burst"),
                     Q(Atsuko.Gore.Plugin.HeadTunnel, "dynamic head: chance of a clean tunnel through"),
+                    Q(Atsuko.Gore.Plugin.RealBallistics, "realistic ballistics: hard penetrators (M995, M993, BP) tunnel through heads more, burst them less"),
+                    Q(Atsuko.Gore.Plugin.RealSoftPen, "realistic ballistics: rounds under this penetration expand (not changed)"),
+                    Q(Atsuko.Gore.Plugin.RealCleanPen, "realistic ballistics: full change from this penetration"),
+                    Q(Atsuko.Gore.Plugin.RealCleanKeep, "realistic ballistics: head damage a full penetrator keeps (x)"),
+                    Q(Atsuko.Gore.Plugin.RealCleanTunnel, "realistic ballistics: clean tunnel chance of a full penetrator"),
+                    Q(Atsuko.Gore.Plugin.RealBypassJ, "realistic ballistics: rounds this strong (J) still blow heads (0 = off)"),
                     Q(Atsuko.Gore.Plugin.WholeKeptBlood, "a round kept from taking the whole head still throws its pieces and blood"),
                     Q(Atsuko.Gore.Plugin.HelmetShootOff, "helmets can be shot off") }),
                 ("Multiplayer", new[] {

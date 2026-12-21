@@ -186,15 +186,19 @@ namespace Atsuko.Gore
         // 1.3.1 (tester tuning for realism: M995 / M993 / BP blew heads open like soft rounds, because head blowouts follow calibre x
         // speed only): optional "Realistic ballistics". 0 = the round expands / tumbles (as before), 1 = a hard penetrator that goes
         // clean through. Off, unknown penetration (network hits, mod weapons), shotgun pellets, or energy past the bypass: 0.
-        static float PenT(Pending d)
+        static float PenT(Pending d) => d == null ? 0f : PenT(d.Pen, d.Energy, d.Round > 1);
+        static float PenScale(Pending d) => PenScaleOf(PenT(d));
+        // also used by the hit designer's round power page (same sums)
+        internal static float PenT(float pen, float energyJ, bool pellets)
         {
-            if (Plugin.RealBallistics == null || !Plugin.RealBallistics.Value || d == null || d.Pen <= 0f || d.Round > 1) return 0f;
-            if (Plugin.RealBypassJ.Value > 0f && d.Energy >= Plugin.RealBypassJ.Value) return 0f;
+            if (Plugin.RealBallistics == null || !Plugin.RealBallistics.Value || pen <= 0f || pellets) return 0f;
+            if (Plugin.RealBypassJ.Value > 0f && energyJ >= Plugin.RealBypassJ.Value) return 0f;
             float lo = Plugin.RealSoftPen.Value, hi = Mathf.Max(lo + 0.5f, Plugin.RealCleanPen.Value);
-            return Mathf.InverseLerp(lo, hi, d.Pen);
+            return Mathf.InverseLerp(lo, hi, pen);
         }
         // how much of the round's punch the head still feels (1 = all, the "left for clean rounds" setting at full penetration)
-        static float PenScale(Pending d) { float t = PenT(d); return t <= 0f ? 1f : Mathf.Lerp(1f, Mathf.Clamp01(Plugin.RealCleanKeep.Value), t); }
+        internal static float PenScaleOf(float t) => t <= 0f ? 1f : Mathf.Lerp(1f, Mathf.Clamp01(Plugin.RealCleanKeep.Value), t);
+        internal static float TunnelChance(float t) => Mathf.Lerp(Plugin.HeadTunnel.Value, Mathf.Max(Plugin.HeadTunnel.Value, Plugin.RealCleanTunnel.Value), t);
 
         // 1.0.70 (user: big-round kills on an arm or leg never took it off; log: "big round on living X LeftArm: cut at once",
         // the man dies a frame later, no "cut X at ..."): the living cut runs while he still lives, so the limb rules were skipped and
@@ -448,7 +452,7 @@ namespace Atsuko.Gore
             if (wholeKept) kill = true;
             // 1.0.76 (user): or a clean hole through the head (rifle-class killing shots; the whole head went first)
             // 1.2.69 (user: a clean tunnel with the new system): the dynamic head gets a channel through instead of the old swapped head
-            float tunnelChance = Mathf.Lerp(Plugin.HeadTunnel.Value, Mathf.Max(Plugin.HeadTunnel.Value, Plugin.RealCleanTunnel.Value), penT);
+            float tunnelChance = TunnelChance(penT);
             bool tunnel = HeadMorph.On && !bigFull && !chanceFull && !wholeKept && !small && !tight && punchFull >= 0.8f
                 && UnityEngine.Random.value < tunnelChance * Atsuko.BloodFlow.CalMods.X("headhole");
             if (tunnel) kill = false;   // through and out: no burst of brains on top

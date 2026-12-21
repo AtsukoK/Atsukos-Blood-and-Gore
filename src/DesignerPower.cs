@@ -45,29 +45,33 @@ namespace Atsuko.BloodFlow
                 float raw = Atsuko.Gore.Shots.Raw(row.Joules, 0.92f);
                 float P = Atsuko.Gore.Shots.Punch(row.Joules, 0.92f);
                 row.Raw = raw; row.P = P;
+                // 1.3.1 Realistic ballistics: the head feels hard penetrators less (PH), and they tunnel more (same sums as Shots.HeadShot)
+                float penT = Atsuko.Gore.Shots.PenT(a.PenetrationPower, row.Joules, row.Pellets), PH = P * Atsuko.Gore.Shots.PenScaleOf(penT), rawH = raw * Atsuko.Gore.Shots.PenScaleOf(penT);
                 float burst = CalMods.X("headburst");
                 bool dyn = Atsuko.Gore.Head.Blowouts;
                 // head: the killing shot
                 string head;
                 if (row.Pellets && G.PelletHead.Value != Atsuko.Gore.PelletMode.AddTogether)
                     head = G.PelletHead.Value == Atsuko.Gore.PelletMode.TightGroupBlowsOut ? "head: small pellet holes; a tight group up close blows it out" : "head: small pellet holes";
-                else if (G.HeadFull.Value && burst > 0f && CalMods.X("headfull") > 0f && P >= G.HeadFullFrom.Value)
+                else if (G.HeadFull.Value && burst > 0f && CalMods.X("headfull") > 0f && PH >= G.HeadFullFrom.Value)
                     head = "head: EVERY hit " + (dyn && !G.HeadBlowWhole.Value ? "is the biggest blowout" : "explodes the whole head");
                 else
                 {
-                    float chance = G.HeadBurstByRound.Value ? 1f - Mathf.Pow(1f - Mathf.Clamp(G.HeadKillBurst.Value, 0f, 0.999f), Mathf.Pow(P, 3.5f)) : G.HeadKillBurst.Value;
+                    float chance = G.HeadBurstByRound.Value ? 1f - Mathf.Pow(1f - Mathf.Clamp(G.HeadKillBurst.Value, 0f, 0.999f), Mathf.Pow(PH, 3.5f)) : G.HeadKillBurst.Value;
                     chance = Mathf.Clamp01(chance * burst);
-                    float whole = G.HeadFull.Value ? chance * Mathf.Clamp01(G.HeadFullChance.Value * burst * P * P * P * CalMods.X("headfull")) : 0f;
+                    float whole = G.HeadFull.Value ? chance * Mathf.Clamp01(G.HeadFullChance.Value * burst * PH * PH * PH * CalMods.X("headfull")) : 0f;
                     // 1.2.69: the clean tunnel is rolled after the whole head and takes the place of a burst (Shots.HeadShot)
-                    float tun = Atsuko.Gore.HeadMorph.On && P >= 0.8f ? Mathf.Clamp01(G.HeadTunnel.Value * CalMods.X("headhole")) : 0f;
+                    float tun = Atsuko.Gore.HeadMorph.On && P >= 0.8f ? Mathf.Clamp01(Atsuko.Gore.Shots.TunnelChance(penT) * CalMods.X("headhole")) : 0f;
                     float tunnel = (1f - whole) * tun, blow = whole + (chance - whole) * (1f - tun);
-                    head = dyn ? $"killing head shot: blowout {Pct(blow)} (takes ~{Atsuko.Gore.Head.ShareOf(P) * 100f:0}% of the head), biggest blowout {Pct(whole)}"
+                    head = dyn ? $"killing head shot: blowout {Pct(blow)} (takes ~{Atsuko.Gore.Head.ShareOf(PH) * 100f:0}% of the head), biggest blowout {Pct(whole)}"
                                : $"killing head shot: burst {Pct(blow)}, whole head {Pct(whole)}";
                     head += Atsuko.Gore.HeadMorph.On ? (P >= 0.8f ? $"; clean tunnel {Pct(tunnel)} (any head hit)" : "; clean tunnel: too weak (needs power 0.8)") : "";
                 }
                 if (!row.Pellets && CalMods.X("headfull") <= 0f) head += "; whole head: never (switched off for this round)" + (G.WholeKeptBlood.Value && CalMods.X("wholeblood") > 0f ? ", its pieces and blood still come" : "");
-                float hx = Mathf.Max(G.HeadWeakest.Value, raw) * Atsuko.Gore.Shots.Power;
+                float hx = Mathf.Max(G.HeadWeakest.Value, rawH) * Atsuko.Gore.Shots.Power;
                 if (!row.Pellets) head += hx >= 0.85f ? "; exit wound: always" : "; exit wound: 35%";
+                if (penT > 0f) head += $"; realistic ballistics: pen {a.PenetrationPower:0}, head feels x{PH / Mathf.Max(1e-4f, P):0.00}";
+                else if (G.RealBallistics.Value && !row.Pellets && a.PenetrationPower > 0f) head += G.RealBypassJ.Value > 0f && row.Joules >= G.RealBypassJ.Value ? $"; realistic ballistics: big round, not changed" : $"; realistic ballistics: pen {a.PenetrationPower:0}, expands (not changed)";
                 // body
                 float strength = 0.92f * P;
                 float wound = Mathf.Sqrt(Mathf.Clamp(strength, 0.5f, 2f)) / Mathf.Sqrt(0.92f);
