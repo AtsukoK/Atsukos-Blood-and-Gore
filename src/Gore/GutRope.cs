@@ -138,7 +138,7 @@ namespace Atsuko.Gore
                 sk.sharedMesh = s.M; sk.bones = o.Bones; sk.rootBone = o.Root; sk.sharedMaterial = mat; sk.quality = SkinQuality.Bone4;
                 sk.skinnedMotionVectors = false; sk.updateWhenOffscreen = false;
                 sk.localBounds = new Bounds(Vector3.zero, Vector3.one * (o.Seg * (N - 1) * 1.3f));
-                o.Skin = sk; b.ropes.Add(o); b.Draw(o);
+                o.Skin = sk; b.ropes.Add(o); b.Draw(o, 1f);
             }
             all.Add(b);
             return b;
@@ -178,9 +178,12 @@ namespace Atsuko.Gore
             acc = Mathf.Min(acc + Time.deltaTime, H * 3.01f);
             bool any = false; float most = 0f;
             while (acc >= H) { acc -= H; most = Mathf.Max(most, Step()); any = true; }
-            if (!any) return;
+            // 1.3.0.11 (user: guts move in slow frames): drawn every frame, between the last two steps (the physics stays 60 a second,
+            // a VR headset shows 90+); before, frames without a step showed the old pose again
             transform.position = hang.position;   // the test room clears by place
-            foreach (var o in ropes) Draw(o);
+            float alpha = Mathf.Clamp01(acc / H);
+            foreach (var o in ropes) Draw(o, alpha);
+            if (!any) return;
             calm = most < 0.03f ? calm + Time.deltaTime : 0f;
             // still, or 7 s of small twitching while the body itself lies still
             bool bodyStill = (hang.position - sleepP).sqrMagnitude < 0.004f * 0.004f;
@@ -341,21 +344,28 @@ namespace Atsuko.Gore
                 }
         }
 
-        void Draw(Rope o)
+        static readonly Vector3[] X = new Vector3[N];
+        void Draw(Rope o, float alpha)
         {
             if (o.Root == null) return;
-            o.Root.position = o.P[N / 2];
+            for (int i = 0; i < N; i++) X[i] = Vector3.LerpUnclamped(o.Q[i], o.P[i], alpha);
+            if (o.Pin && hang != null)
+            {   // the held ends where the body is this frame (it moves every frame, the steps do not)
+                X[0] = hang.TransformPoint(o.A0); X[1] = hang.TransformPoint(o.A1);
+                if (o.Loop) { X[N - 1] = hang.TransformPoint(o.B0); X[N - 2] = hang.TransformPoint(o.B1); }
+            }
+            o.Root.position = X[N / 2];
             Vector3 up = o.Up;
             for (int i = 0; i < N; i++)
             {
-                Vector3 t = o.P[Mathf.Min(i + 1, N - 1)] - o.P[Mathf.Max(i - 1, 0)];
+                Vector3 t = X[Mathf.Min(i + 1, N - 1)] - X[Mathf.Max(i - 1, 0)];
                 t = t.sqrMagnitude > 1e-9f ? t.normalized : Vector3.forward;
                 up -= t * Vector3.Dot(up, t); if (up.sqrMagnitude < 1e-6f) up = Vector3.Cross(t, Mathf.Abs(t.y) > 0.9f ? Vector3.right : Vector3.up);
                 up.Normalize(); if (i == 0) o.Up = up;
                 // lying on something: the flat side down
                 Vector3 u = up;
-                if (o.On[i] && Vector3.Dot(o.P[i] - o.Cp[i], o.Cn[i]) < o.R * 1.6f) { var n = o.Cn[i] - t * Vector3.Dot(o.Cn[i], t); if (n.sqrMagnitude > 0.05f) { n.Normalize(); if (Vector3.Dot(n, up) < 0f) n = -n; u = Vector3.Slerp(up, n, 0.6f); up = u; } }   // carried on to the next point: no flips, which pinch the skin
-                o.Bones[i].SetPositionAndRotation(o.P[i], Quaternion.LookRotation(t, u));
+                if (o.On[i] && Vector3.Dot(X[i] - o.Cp[i], o.Cn[i]) < o.R * 1.6f) { var n = o.Cn[i] - t * Vector3.Dot(o.Cn[i], t); if (n.sqrMagnitude > 0.05f) { n.Normalize(); if (Vector3.Dot(n, up) < 0f) n = -n; u = Vector3.Slerp(up, n, 0.6f); up = u; } }   // carried on to the next point: no flips, which pinch the skin
+                o.Bones[i].SetPositionAndRotation(X[i], Quaternion.LookRotation(t, u));
             }
         }
     }
