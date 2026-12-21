@@ -72,7 +72,7 @@ namespace Atsuko.BloodFlow
             for (int i = 0; i < segs.Count; i++)
             {
                 mats[n++] = segs[i];
-                if (n == mats.Length) { Graphics.DrawMeshInstanced(mesh, 0, mat, mats, n, null, ShadowCastingMode.Off, false); n = 0; }
+                if (n == mats.Length) { if (!PerfCheck.NoAir) Graphics.DrawMeshInstanced(mesh, 0, mat, mats, n, null, ShadowCastingMode.Off, false); n = 0; }
             }
             segs.Clear();
             for (int i = list.Count - 1; i >= 0; i--)
@@ -94,9 +94,9 @@ namespace Atsuko.BloodFlow
                 float len = d.S > 0f ? Mathf.Min(w + sp * d.S, w * 40f) : Mathf.Min(w + sp * 0.004f, w * 6f);   // stretched by its speed (a gush's drops: long)
                 var r = sp > 0.01f ? Quaternion.LookRotation(v / sp) : Quaternion.identity;
                 mats[n++] = Matrix4x4.TRS(p, r, new Vector3(w, w, len));
-                if (n == mats.Length) { Graphics.DrawMeshInstanced(mesh, 0, mat, mats, n, null, ShadowCastingMode.Off, false); n = 0; }
+                if (n == mats.Length) { if (!PerfCheck.NoAir) Graphics.DrawMeshInstanced(mesh, 0, mat, mats, n, null, ShadowCastingMode.Off, false); n = 0; }
             }
-            if (n > 0) Graphics.DrawMeshInstanced(mesh, 0, mat, mats, n, null, ShadowCastingMode.Off, false);
+            if (n > 0) if (!PerfCheck.NoAir) Graphics.DrawMeshInstanced(mesh, 0, mat, mats, n, null, ShadowCastingMode.Off, false);
         }
 
         internal static string Summary() => $"drops in the air {list.Count} (made {Made}, most at once {Peak}, gush pieces most at once {SegPeak})";

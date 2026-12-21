@@ -120,7 +120,7 @@ namespace Atsuko.BloodFlow
             mesh.SetVertices(vs); mesh.SetUVs(0, uvs); mesh.SetUVs(1, infos);
             mesh.SetTriangles(tris, 0, false);
             mesh.bounds = new Bounds(cam, Vector3.one * 200f);
-            Graphics.DrawMesh(mesh, Matrix4x4.identity, mat, 0, null, 0, null, ShadowCastingMode.Off, false);
+            if (!PerfCheck.NoAir) Graphics.DrawMesh(mesh, Matrix4x4.identity, mat, 0, null, 0, null, ShadowCastingMode.Off, false);
         }
 
         internal static string Summary() => $"mist clouds {Made} (most at once {Peak})";

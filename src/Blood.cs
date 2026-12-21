@@ -18,7 +18,8 @@ namespace Atsuko.BloodFlow
         static int seenFrame;
         static readonly Dictionary<string, int> faults = new Dictionary<string, int>();
         static readonly Stopwatch sw = new Stopwatch();
-        static double msSum, msMax;
+        static double msSum, msMax, prevMs;   // 1.2.91.47 prevMs: hitch log
+        static int lastGc, hitchLines; static long lastHeapH; static float nextHitchReset;
         static readonly string[] partNames = { "bodies", "arteries", "gushes", "spray+landings", "gush ribbons", "drops in air", "wound bursts", "mist", "splashes", "body paint", "upload", "corpse detail" };
         static readonly double[] partSum = new double[12], partMax = new double[12];
         // 1.2.73 (user: 226 MB of garbage in 30 s under heavy fire): memory made by each part, written in the [Alloc] line
@@ -163,6 +164,17 @@ namespace Atsuko.BloodFlow
             // 1.0.57: the game's real frame time too (the mod's own time above can't show GPU / physics cost)
             double fdt = Time.unscaledDeltaTime * 1000.0;
             fSum += fdt; fN++; if (fdt > fMax) fMax = fdt; if (fdt > 25.0) f25++; if (fdt > 50.0) f50++;
+            // 1.2.91.47 (user: fps dips after head blowouts): every frame over 30 ms gets a line with what this mod did round it
+            int gcNow = GC.CollectionCount(0);
+            if (fdt > 30.0 && Plugin.Report.Value && hitchLines < 6)
+            {
+                hitchLines++;
+                long heap = AllocMeter.Heap();
+                Plugin.Log.LogInfo($"[Hitch] frame {fdt:0} ms: Blood & Gore update {prevMs:0.0} / {ms:0.0} ms (last / this frame), gore update {Atsuko.Gore.Plugin.FrameMs:0.0} ms (most: {Atsuko.Gore.Plugin.FrameTop}), gore late {Atsuko.Gore.Plugin.LateMs:0.0} ms; garbage collections {gcNow - lastGc}; heap {(heap - lastHeapH) / 1048576.0:+0.0;-0.0} MB; bodies {Bodies.Count}");
+                lastHeapH = heap;
+            }
+            if (Time.time >= nextHitchReset) { nextHitchReset = Time.time + 30f; hitchLines = 0; lastHeapH = AllocMeter.Heap(); }
+            lastGc = gcNow; prevMs = ms;
             // 1.0.60: what the cameras draw of the bodies (sampled every 5 s, averaged in the 30 s line)
             try { ShaderCensus.Tick(); } catch { }   // 1.1.10 material census (log only)
             if (Plugin.Report.Value && Time.time >= nextDrawn)

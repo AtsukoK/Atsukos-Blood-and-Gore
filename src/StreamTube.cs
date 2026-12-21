@@ -58,7 +58,7 @@ namespace Atsuko.BloodFlow
             mesh.Clear();
             mesh.SetVertices(v); mesh.SetNormals(nm); mesh.SetUVs(0, uv); mesh.SetUVs(1, uv2);
             mesh.SetTriangles(tri, 0, true);
-            Graphics.DrawMesh(mesh, Matrix4x4.identity, mat, 0, null, 0, null, UnityEngine.Rendering.ShadowCastingMode.Off, false);
+            if (!PerfCheck.NoAir) Graphics.DrawMesh(mesh, Matrix4x4.identity, mat, 0, null, 0, null, UnityEngine.Rendering.ShadowCastingMode.Off, false);
         }
 
         void Run(int s, int e)

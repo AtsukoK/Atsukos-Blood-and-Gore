@@ -376,6 +376,7 @@ namespace Atsuko.Gore
 
         // 1.1.11: shader holes follow their bones after animation and ragdoll physics
         private void LateUpdate() { long a = Atsuko.BloodFlow.AllocMeter.Now(); try { LateInner(); } finally { Atsuko.BloodFlow.AllocMeter.End(Atsuko.BloodFlow.AllocMeter.PGoreLate, a); } }   // 1.2.25
+        internal static double FrameMs, LateMs; internal static string FrameTop = "-";
         private void LateInner()
         {
             // 1.2.91.35: timed too (the late part was in no time line)
@@ -386,6 +387,7 @@ namespace Atsuko.Gore
             long t2 = partWatch.ElapsedTicks;
             double f = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             lateHoles += (t1 - t0) * f; lateOpen += (t2 - t1) * f; lateMax = Math.Max(lateMax, (t2 - t0) * f);
+            LateMs = (t2 - t0) * f;
             try { Atsuko.BloodFlow.RenderStats.Tick(); } catch { }
         }
 
@@ -401,13 +403,16 @@ namespace Atsuko.Gore
             }
             catch (Exception e) { Log.LogError("[Gore] test: " + e); }
             // 1.0.94: time by part (the gore side had none; the blood side's [BloodFlow] line has its own), every 30 s
+            double frame = 0, top = 0; string topName = "-";
             for (int i = 0; i < parts.Length; i++)
             {
                 long t0 = partWatch.ElapsedTicks;
                 Run(parts[i].what, parts[i].run);
                 double ms = (partWatch.ElapsedTicks - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
                 partSum[i] += ms; if (ms > partMax[i]) partMax[i] = ms;
+                frame += ms; if (ms > top) { top = ms; topName = parts[i].what; }
             }
+            FrameMs = frame; FrameTop = $"{topName} {top:0.0} ms";   // 1.2.91.47 hitch log
             partFrames++;
             if (Time.time >= nextPartReport)
             {
