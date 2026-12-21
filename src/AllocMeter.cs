@@ -20,10 +20,18 @@ namespace Atsuko.BloodFlow
 
         // 1.2.91.45: a part's own allocations = bytes this thread allocated during it (the heap size counted every other thread's too:
         // the stumps merge's worker threads, the game's, other mods'); the heap size only for the report's "grew"
-        static bool threadBroken;
+        static bool threadBroken, threadTested; static byte[] probe;
         internal static long Now()
         {
             if (broken) return 0;
+            if (!threadTested)
+            {
+                // 1.2.91.46: Unity's runtime answered 0 every time (no error): tried once with a known allocation
+                threadTested = true;
+                try { long a = GC.GetAllocatedBytesForCurrentThread(); probe = new byte[4096]; long b = GC.GetAllocatedBytesForCurrentThread(); if (b - a < 4096) threadBroken = true; }
+                catch { threadBroken = true; }
+                Plugin.Log.LogInfo("[Alloc] counting " + (threadBroken ? "the heap size (all threads)" : "this thread's own allocations"));
+            }
             if (!threadBroken) { try { return GC.GetAllocatedBytesForCurrentThread() + 1; } catch { threadBroken = true; } }
             return Heap();
         }

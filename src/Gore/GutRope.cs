@@ -27,6 +27,7 @@ namespace Atsuko.Gore
             public Vector3 A0, A1, B0, B1;                                  // the held points, in the bone's space
             public Vector3 Up;
             public Transform Root; public Transform[] Bones; public SkinnedMeshRenderer Skin; public Vector3 Scale;
+            public GameObject Frozen; public MeshRenderer FR; public Mesh FM;   // 1.2.91.45: a baked copy while asleep
         }
 
         Transform hang; bool hung; Vector3 cL, zL; float rad;
@@ -152,19 +153,27 @@ namespace Atsuko.Gore
         }
 
         void Awake() { awakeSince = Time.time; }
-        void OnDestroy() { all.Remove(this); }
+        void OnDestroy() { all.Remove(this); foreach (var o in ropes) { if (o.Frozen != null) GutsFrozen--; if (o.FM != null) Destroy(o.FM); } }
 
         void LateUpdate()
         {
             if (hung && hang == null) { Destroy(gameObject); return; }
             bool show = hang.gameObject.activeInHierarchy;
-            if (show != shown) { shown = show; foreach (var o in ropes) if (o.Skin != null) o.Skin.enabled = show; }
+            if (show != shown) { shown = show; foreach (var o in ropes) { if (o.Skin != null) o.Skin.enabled = show; if (o.Frozen != null) o.Frozen.SetActive(show && !suspended); } }
             if (!show) return;
             float now = Time.time;
             if (asleep)
             {
-                if ((hang.position - sleepP).sqrMagnitude < 0.004f * 0.004f && Quaternion.Angle(hang.rotation, sleepQ) < 1.5f) return;
+                if ((hang.position - sleepP).sqrMagnitude < 0.004f * 0.004f && Quaternion.Angle(hang.rotation, sleepQ) < 1.5f)
+                {
+                    // 1.2.91.45: lying still: drawn from a baked copy (no skinning every frame); its shadow follows the switch
+                    if (!frozen && BodyFreeze.On && now >= freezeAt) Freeze();
+                    else if (frozen && !BodyFreeze.On) Unfreeze();
+                    if (frozen) foreach (var o in ropes) if (o.FR != null && o.Skin != null && o.FR.shadowCastingMode != o.Skin.shadowCastingMode) o.FR.shadowCastingMode = o.Skin.shadowCastingMode;
+                    return;
+                }
                 asleep = false; calm = 0f; awakeSince = now; acc = 0f; since = 0;
+                Unfreeze();
             }
             acc = Mathf.Min(acc + Time.deltaTime, H * 3.01f);
             bool any = false; float most = 0f;
@@ -176,7 +185,53 @@ namespace Atsuko.Gore
             // still, or 7 s of small twitching while the body itself lies still
             bool bodyStill = (hang.position - sleepP).sqrMagnitude < 0.004f * 0.004f;
             if (!bodyStill) { awakeSince = now; sleepP = hang.position; since = 0; }
-            if (calm > 0.7f || now - awakeSince > 7f) { asleep = true; sleepP = hang.position; sleepQ = hang.rotation; }
+            if (calm > 0.7f || now - awakeSince > 7f) { asleep = true; sleepP = hang.position; sleepQ = hang.rotation; freezeAt = now + 0.5f; }
+        }
+
+        // 1.2.91.45: the strips baked as they lie (a plain mesh each), the skinned ones not drawn; undone when it wakes
+        bool frozen; float freezeAt; static bool suspended;
+        void Freeze()
+        {
+            frozen = true;
+            foreach (var o in ropes)
+            {
+                if (o.Skin == null || o.Frozen != null) continue;
+                try
+                {
+                    var m = new Mesh { name = "Gore hanging guts (gore frozen)" };
+                    o.Skin.BakeMesh(m); m.UploadMeshData(true);
+                    var go = new GameObject("gut (gore frozen)") { layer = o.Skin.gameObject.layer };
+                    go.transform.SetParent(o.Skin.transform, false);
+                    go.AddComponent<MeshFilter>().sharedMesh = m;
+                    var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = o.Skin.sharedMaterial; r.shadowCastingMode = o.Skin.shadowCastingMode;
+                    if (o.Skin.HasPropertyBlock()) { var pb = new MaterialPropertyBlock(); o.Skin.GetPropertyBlock(pb); r.SetPropertyBlock(pb); }
+                    o.Frozen = go; o.FR = r; o.FM = m;
+                    if (suspended) go.SetActive(false); else o.Skin.forceRenderingOff = true;
+                    GutsFrozen++;
+                }
+                catch (System.Exception e) { if (freezeLogs++ < 5) Plugin.Log.LogWarning("[Gore] freezing hanging guts: " + e.Message); }
+            }
+        }
+        void Unfreeze()
+        {
+            if (!frozen) return;
+            frozen = false;
+            foreach (var o in ropes)
+            {
+                if (o.Frozen != null) { Destroy(o.Frozen); o.Frozen = null; o.FR = null; GutsFrozen--; }
+                if (o.FM != null) { Destroy(o.FM); o.FM = null; }
+                if (o.Skin != null) o.Skin.forceRenderingOff = false;
+            }
+        }
+        static int freezeLogs;
+        internal static int GutsFrozen;
+        // performance check: drawn skinned for a moment
+        internal static void SuspendAll(bool on)
+        {
+            suspended = on;
+            foreach (var b in all)
+                foreach (var o in b.ropes)
+                    if (o.Frozen != null) { o.Frozen.SetActive(!on && b.shown); if (o.Skin != null) o.Skin.forceRenderingOff = !on; }
         }
 
         // one step of 1/60 s; returns the fastest point (m/s)

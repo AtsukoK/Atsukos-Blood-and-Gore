@@ -41,7 +41,7 @@ namespace Atsuko.Gore
         internal static string Summary()
         {
             int tw = 0; foreach (var b in order) if (b.Frozen) tw += b.Tw.Count;
-            return $"frozen still bodies: {Frozen} now ({tw} meshes), {Baked} baked so far, {Thaws} woken";
+            return $"frozen still bodies: {Frozen} now ({tw} meshes), {Baked} baked so far, {Thaws} woken; hanging gut strips frozen {GutRope.GutsFrozen}";
         }
 
         // a shot landed here: bodies near it wake (their holes, gear or mesh may change in the next moments)
@@ -59,6 +59,7 @@ namespace Atsuko.Gore
         {
             if (suspended == on) return;
             suspended = on;
+            try { GutRope.SuspendAll(on); } catch { }   // 1.2.91.46
             foreach (var b in order)
                 if (b.Frozen) foreach (var t in b.Tw) Show(t, !on);
         }
