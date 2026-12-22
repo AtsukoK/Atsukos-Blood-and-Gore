@@ -321,7 +321,7 @@ namespace Atsuko.BloodFlow
             bool neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack;
             bool bare = hi == null || hi.Material == MaterialType.Body;
             float cal = s.BulletDiameterMilimeters > 0.5f ? Mathf.Clamp(s.BulletDiameterMilimeters / 7.62f, 0.6f, 1.6f) : 1f;
-            float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(s.VelocitySqrMagnitude));
+            float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(FarShot.V2(s)));
             float strength = cal * (0.7f + 0.6f * energy);
             float punch = Mathf.Max(Mathf.Clamp(strength / 0.92f, 0.5f, 2f), Plugin.MinPunch.Value) * Atsuko.Gore.Shots.Power;
             strength = Mathf.Max(strength, 0.92f * punch);
@@ -360,12 +360,12 @@ namespace Atsuko.BloodFlow
             var bone = col != null ? col.transform : bpc.transform;
             bool neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack;
             float cal = s.BulletDiameterMilimeters > 0.5f ? Mathf.Clamp(s.BulletDiameterMilimeters / 7.62f, 0.6f, 1.6f) : 1f;
-            float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(s.VelocitySqrMagnitude));
+            float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(FarShot.V2(s)));
             float strength = cal * (0.7f + 0.6f * energy);
             // (0.12.7, user) the round's energy where it hit: punch 1 = a 5.45 rifle round (strength ~0.92 as before), 9x19 ~0.7,
             // 7.62x39 ~1.15, 7.62x54R ~1.35, .338 ~1.7; wounds and exits follow it
             float mass = Plugin.WoundsByEnergy.Value ? BulletMass(s) : 0f;
-            float joules = mass > 0f ? 0.5f * mass * 0.001f * s.VelocitySqrMagnitude : 0f;
+            float joules = mass > 0f ? 0.5f * mass * 0.001f * FarShot.V2(s) : 0f;
             float punch = joules > 1f ? Mathf.Clamp(Mathf.Pow(joules / 1300f, 1f / 3f), 0.4f, 2.2f) : Mathf.Clamp(strength / 0.92f, 0.5f, 2f);
             if (joules > 1f) strength = 0.92f * punch;
             // (0.14.17, user) weak rounds (pistols) hit like "Weakest round counts as" (1 = a 5.45): size, exits and spray like a rifle

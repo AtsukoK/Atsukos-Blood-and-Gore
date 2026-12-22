@@ -452,7 +452,7 @@ namespace Atsuko.BloodFlow
         }
 
         // ---------------- drawing ----------------
-        static GUIStyle sHelp, sKey, sHead, sStage, sSmall, sTitle, sEv, sEvOn, sBox, sTiny;
+        static GUIStyle sHelp, sKey, sHead, sStage, sSmall, sTitle, sEv, sEvOn, sBox, sTiny, sRound;
         static void Styles()
         {
             if (sHelp != null) return;
@@ -697,44 +697,57 @@ namespace Atsuko.BloodFlow
             }
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Every calibre's power back to 1", GUILayout.Width(240))) foreach (var rd in Dummy.Rounds) if (Mathf.Abs(PowerPage.Get(rd.Cal) - 1f) > 1e-4f) PowerPage.Set(rd.Cal, 1f);
-            GUILayout.Label("  energy = the round's own (at the muzzle);  power = its energy's power → with your sliders", sSmall);
             GUILayout.EndHorizontal();
-            powerScroll = GUILayout.BeginScrollView(powerScroll);
+            GUILayout.Label("energy = the round's own (at the muzzle);  power = its energy's power → with your sliders", sSmall, GUILayout.Width(Mathf.Max(200f, r.width - 20f)));
+            // 1.3.0.16 (user: the round power page needed the horizontal scroll to see a whole line; bigger round names, buttons fitted):
+            // only a vertical scrollbar; everything in a column as wide as the page: name + energy, then slider + buttons, the switches
+            // wrapped in rows that fit, and the text lines wrapped to the width
+            if (sRound == null) { sRound = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, richText = true, wordWrap = true }; sRound.normal.textColor = new Color(0.95f, 0.95f, 0.92f); }
+            float w = Mathf.Max(260f, r.width - 30f), inner = w - 14f;
+            powerScroll = GUILayout.BeginScrollView(powerScroll, false, true, GUIStyle.none, GUI.skin.verticalScrollbar);
+            GUILayout.BeginVertical(GUILayout.Width(w));
             foreach (var rd in Dummy.Rounds)
             {
                 var row = PowerPage.Of(rd);
                 float v = PowerPage.Get(rd.Cal);
                 bool ch = Mathf.Abs(v - 1f) > 1e-3f;
-                GUILayout.BeginVertical(sBox);
+                GUILayout.BeginVertical(sBox, GUILayout.Width(w));
                 GUILayout.BeginHorizontal();
-                GUILayout.Label((ch ? "<color=#ff6b6b>" : "") + "<b>" + rd.Name + "</b>" + (ch ? "</color>" : ""), GUILayout.Width(150));
-                GUILayout.Label(row.Joules > 1f ? $"{row.Joules:0} J" : "", sSmall, GUILayout.Width(60));
-                float nv = GUILayout.HorizontalSlider(v, 0f, 3f, GUILayout.ExpandWidth(true));
+                GUILayout.Label((ch ? "<color=#ff6b6b>" : "") + rd.Name + (ch ? "</color>" : ""), sRound, GUILayout.Width(inner - 90f));
+                GUILayout.FlexibleSpace();
+                GUILayout.Label(row.Joules > 1f ? $"{row.Joules:0} J" : "", sSmall, GUILayout.Width(80));
+                GUILayout.EndHorizontal();
+                GUILayout.BeginHorizontal();
+                GUILayout.Label("power", sSmall, GUILayout.Width(44));
+                float nv = GUILayout.HorizontalSlider(v, 0f, 3f, GUILayout.Width(Mathf.Max(60f, inner - 44f - 50f - 30f - 74f - 16f)), GUILayout.Height(20));
                 nv = Mathf.Round(nv * 20f) / 20f;
                 GUILayout.Label($"x{nv:0.00}", GUILayout.Width(50));
-                if (GUILayout.Button("1", GUILayout.Width(24))) nv = 1f;
+                if (GUILayout.Button("1", GUILayout.Width(26))) nv = 1f;
                 if (GUILayout.Button("its page", GUILayout.Width(70))) { powerPage = false; calMode = true; calQuick = true; calSel = rd.Cal; texts.Clear(); PickRound(Dummy.IndexOf(rd.Cal)); }
                 GUILayout.EndHorizontal();
                 if (Mathf.Abs(nv - v) > 1e-4f) PowerPage.Set(rd.Cal, nv);
                 // 1.2.74 (user: keep a round's power, only choose what it may do): on / off per round; off = that calibre knob at 0,
                 // on again = 1 (a value other than 0 or 1 set on the round's own page shows as on, and is kept until switched off)
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("this round may:", sSmall, GUILayout.Width(110));
-                foreach (var (id, label) in powerSwitches)
+                GUILayout.Label("this round may:", sSmall);
+                int perRow = Mathf.Clamp(Mathf.FloorToInt(inner / 210f), 1, powerSwitches.Length);
+                float tw = inner / perRow - 4f;
+                for (int i = 0; i < powerSwitches.Length; i++)
                 {
+                    if (i % perRow == 0) GUILayout.BeginHorizontal();
+                    var (id, label) = powerSwitches[i];
                     int k = CalMods.K(id); float kv = CalMods.Get(rd.Cal, k); bool on = kv > 0f;
                     var c0 = GUI.color; if (!on) GUI.color = new Color(1f, 0.42f, 0.42f);
-                    bool non = GUILayout.Toggle(on, " " + label + (on && Mathf.Abs(kv - 1f) > 1e-3f ? $" (x{kv:0.##})" : ""), GUILayout.ExpandWidth(false));
+                    bool non = GUILayout.Toggle(on, " " + label + (on && Mathf.Abs(kv - 1f) > 1e-3f ? $" (x{kv:0.##})" : ""), GUILayout.Width(tw));
                     GUI.color = c0;
-                    GUILayout.Space(10);
                     if (non != on) { CalMods.Set(rd.Cal, k, non ? 1f : 0f); PowerPage.Dirty(); }
+                    if (i % perRow == perRow - 1 || i == powerSwitches.Length - 1) GUILayout.EndHorizontal();
                 }
-                GUILayout.EndHorizontal();
-                GUILayout.Label($"power {row.Raw:0.00} → <b>{row.P:0.00}</b>{(row.Pellets ? "  (per pellet; shotgun pellets have their own settings)" : "")}", sSmall);
-                if (!string.IsNullOrEmpty(row.Line1)) GUILayout.Label(row.Line1, sHelp);
-                if (!string.IsNullOrEmpty(row.Line2)) GUILayout.Label(row.Line2, sHelp);
+                GUILayout.Label($"power {row.Raw:0.00} → <b>{row.P:0.00}</b>{(row.Pellets ? "  (per pellet; shotgun pellets have their own settings)" : "")}", sSmall, GUILayout.Width(inner));
+                if (!string.IsNullOrEmpty(row.Line1)) GUILayout.Label(row.Line1, sHelp, GUILayout.Width(inner));
+                if (!string.IsNullOrEmpty(row.Line2)) GUILayout.Label(row.Line2, sHelp, GUILayout.Width(inner));
                 GUILayout.EndVertical();
             }
+            GUILayout.EndVertical();
             GUILayout.EndScrollView();
         }
 
@@ -1551,6 +1564,20 @@ namespace Atsuko.BloodFlow
             GUILayout.Label($"{Plugin.ShotDist.Value:0.0} m", GUILayout.Width(44));
             float nd = Mathf.Round(GUILayout.HorizontalSlider(Plugin.ShotDist.Value, 0.5f, 8f, GUILayout.Width(80), GUILayout.Height(20)) * 10f) / 10f;
             if (Mathf.Abs(nd - Plugin.ShotDist.Value) > 0.01f) Set(Plugin.ShotDist, nd);
+            GUILayout.EndHorizontal();
+            // 1.3.0.16: rounds arrive as if shot from further away (the game's drag for that round)
+            GUILayout.BeginHorizontal();
+            float far = Plugin.RangeFarDist.Value;
+            GUILayout.Label(far < 1f ? "Simulated distance: off" : $"Simulated distance {far:0} m", GUILayout.Width(170));
+            float nf = Mathf.Round(GUILayout.HorizontalSlider(far, 0f, 1000f, GUILayout.Width(160), GUILayout.Height(20)) / 25f) * 25f;
+            if (Mathf.Abs(nf - far) > 0.1f) Set(Plugin.RangeFarDist, nf);
+            var fl = Dummy.Rounds.Count > 0 ? Dummy.Load(roundIx, LoadIx) : null;
+            if (fl != null && far >= 1f && fl.InitialSpeed > 0f)
+            {
+                float v1 = FarShot.Slow(fl.InitialSpeed, fl.BulletMassGram, fl.BulletDiameterMilimeters, fl.BallisticCoeficient, far);
+                float j0 = 0.5f * fl.BulletMassGram * 0.001f * fl.InitialSpeed * fl.InitialSpeed, j1 = 0.5f * fl.BulletMassGram * 0.001f * v1 * v1;
+                GUILayout.Label($"{fl.ShortName ?? fl.Name}: {fl.InitialSpeed:0} -> {v1:0} m/s, {j0:0} -> {j1:0} J", sSmall);
+            }
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
             GUILayout.Label($"Dummies turned {Plugin.RangeDummyTurn.Value:0}°", GUILayout.Width(132));

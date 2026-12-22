@@ -101,12 +101,12 @@ namespace Atsuko.Gore
                 var col = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();
                 var bone = col != null ? col.transform : bpc.transform;
                 float cal = s.BulletDiameterMilimeters > 0.5f ? Mathf.Clamp(s.BulletDiameterMilimeters / 7.62f, 0.6f, 1.6f) : 1f;
-                float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(s.VelocitySqrMagnitude));
+                float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(Atsuko.BloodFlow.FarShot.V2(s)));
                 Vector3 dir = s.Direction.sqrMagnitude > 1e-6f ? s.Direction.normalized : -s.HitNormal;
                 bool alive = Living(p);
                 // (0.8.4) the round's energy where it hit (J): drives the killing-shot burst and how much of the head goes
                 float mass = Mass(s);
-                float e = mass > 0f ? 0.5f * mass * 0.001f * s.VelocitySqrMagnitude : 0f;
+                float e = mass > 0f ? 0.5f * mass * 0.001f * Atsuko.BloodFlow.FarShot.V2(s) : 0f;
                 string shooter0 = !string.IsNullOrEmpty(s.PlayerProfileID) ? s.PlayerProfileID : s.Player?.iPlayer?.ProfileId;
                 if (!alive)
                 {
@@ -140,7 +140,7 @@ namespace Atsuko.Gore
                 pending.Add(new Pending
                 {
                     Auth = GoreSync.Authority(shooter), Cal = Atsuko.BloodFlow.CalMods.CurrentCal,
-                    P = p, Bone = bone, Col = col, Part = bpc.BodyPartType, Round = round, Shooter = shooter0, Born = Time.time, Dist = Vector3.Distance(s.MasterOrigin, s.HitPoint),
+                    P = p, Bone = bone, Col = col, Part = bpc.BodyPartType, Round = round, Shooter = shooter0, Born = Time.time, Dist = Vector3.Distance(s.MasterOrigin, s.HitPoint) + Atsuko.BloodFlow.FarShot.Metres,
                     Pel = hb != null ? new List<(Vector3, Vector3, float)> { (hb.InverseTransformPoint(s.HitPoint), hb.InverseTransformDirection(dir), e) } : null,
                     Neck = neck,
                     At = bone.InverseTransformPoint(s.HitPoint), Dir = bone.InverseTransformDirection(dir), N = bone.InverseTransformDirection(s.HitNormal),
@@ -397,7 +397,7 @@ namespace Atsuko.Gore
             lb.Wake();
             Vector3 dir = s.Direction.sqrMagnitude > 1e-6f ? s.Direction.normalized : -s.HitNormal;
             float mass = Mass(s);
-            float e = mass > 0f ? 0.5f * mass * 0.001f * s.VelocitySqrMagnitude : 1500f;
+            float e = mass > 0f ? 0.5f * mass * 0.001f * Atsuko.BloodFlow.FarShot.V2(s) : 1500f;
             // Visceral Combat pushes loose rigidbodies itself (our ragdoll pushes are off then): only a piece that was frozen gets ours
             if (true)   // 1.0.43: always (our own objects: nothing else pushes them)
             {

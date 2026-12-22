@@ -19,7 +19,7 @@ namespace Atsuko.BloodFlow
     //  - runs down walls under big stains, drips from ceilings
     // World blood uses the game's own deferred decal material (vanilla or HollywoodFX's) with this mod's own shapes, drawn by the
     // game's DeferredDecalRenderer, so it shows in both eyes like any game decal. No shaders of its own.
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.3.0.15")]   // SPT Forge rule: name = ForgeUser-ModName
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.3.0.16")]   // SPT Forge rule: name = ForgeUser-ModName
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -56,6 +56,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<string> RangeWallBehind, RangeExplosive;
         internal static ConfigEntry<KeyboardShortcut> RangeWallCloserKey, RangeWallFurtherKey;
         internal static ConfigEntry<float> RangeDummyTurn, ShotSide, ShotAbove, ShotDist;   // 1.2.4
+        internal static ConfigEntry<float> RangeFarDist;   // 1.3.0.16
         internal static ConfigEntry<KeyboardShortcut> RangeTurnLeftKey, RangeTurnRightKey;
         internal static ConfigEntry<string> FlightPathsCfg;   // 1.2.5 flight path editor
         internal static ConfigEntry<float> PoolArms, PoolArmLen, PoolArmWidth, PoolVary, SplashArms, RunWidth, RunsPerSplat, RunChance, RunVary, RunMinSize, ExitChance, StreakChance, StreakLen, StreakWidth, DragStrength, DragWidth, DragLength, RainWashMin, RainBodyFloor, RainMin, FootSteps, FootRange, FootSize, CeilDrips, CeilDripSize, CeilDripTime, CeilSize;   // 1.2.19 pools, runs, ceiling
@@ -272,6 +273,7 @@ RangeSpacing = Config.Bind(Layout.S(W, "Test range dummies apart (m)"), "Test ra
             RangeTurnRightKey = Config.Bind(Layout.S(W, "Test range turn dummy right key"), "Test range turn dummy right key", new KeyboardShortcut(KeyCode.End), "1.2.4: in the test range, turns the dummies 15 degrees the other way. None = off.");
             ShotSide = Config.Bind(Layout.S(W, "Test shot from the side (degrees)"), "Test shot from the side (degrees)", 0f, new ConfigDescription("1.2.4: where the hit designer's test rounds come from, round the dummy: 0 = from the front (your side of the range), 90 / -90 = from its sides, 180 = from behind. Your own shots come from wherever you stand.", new AcceptableValueRange<float>(-180f, 180f)));
             ShotAbove = Config.Bind(Layout.S(W, "Test shot from above (degrees)"), "Test shot from above (degrees)", 0f, new ConfigDescription("1.2.4: the test rounds come down at this angle (0 = level, 45 = from high up, negative = from below).", new AcceptableValueRange<float>(-40f, 75f)));
+            RangeFarDist = Config.Bind(Layout.S(W, "Test range: simulated distance (m)"), "Test range: simulated distance (m)", 0f, new ConfigDescription("1.3.0.16: in the test range, every round (yours and the test shots) reaches the dummy as if it had flown this many metres further: slowed by the game's own drag for that round, so its energy, wounds, head blowout odds and the 'big rounds still blow heads' check follow. Penetration stays. Only blood and gore; the game's damage is not changed. 0 = off (the real few metres). Also on the hit designer's test page.", new AcceptableValueRange<float>(0f, 1000f)));
             ShotDist = Config.Bind(Layout.S(W, "Test shot distance (m)"), "Test shot distance (m)", 2.6f, new ConfigDescription("1.2.4: how far from the dummy the test rounds start (they start closer when a wall is in the way).", new AcceptableValueRange<float>(0.5f, 8f)));
 DesignerOpacity = Config.Bind(Layout.S(W, "Hit designer window opacity"), "Hit designer window opacity", 0.95f, new ConfigDescription("1.2.26: how solid the hit designer window's background is (the text stays solid). Also on the window's top bar.", new AcceptableValueRange<float>(0.2f, 1f)));
 RangeFreeMemGB = Config.Bind(Layout.S(W, "Test range memory clean-up past (GB)"), "Test range memory clean-up past (GB)", 4f, new ConfigDescription("1.2.25 (user: memory leak in the test range, 23 GB+): the game turns its garbage collector off in raids and the range counts as one, so memory only grows there. Once it has grown this much since you came in, one clean-up is forced (a short pause), and one when you leave the range. 0 = never.", new AcceptableValueRange<float>(0f, 20f)));
