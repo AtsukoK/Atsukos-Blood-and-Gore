@@ -452,7 +452,7 @@ namespace Atsuko.BloodFlow
         }
 
         // ---------------- drawing ----------------
-        static GUIStyle sHelp, sKey, sHead, sStage, sSmall, sTitle, sEv, sEvOn, sBox, sTiny, sRound;
+        static GUIStyle sHelp, sKey, sHead, sStage, sSmall, sTitle, sEv, sEvOn, sBox, sTiny, sRound, sRowA, sRowB;
         static void Styles()
         {
             if (sHelp != null) return;
@@ -702,16 +702,26 @@ namespace Atsuko.BloodFlow
             // 1.3.0.16 (user: the round power page needed the horizontal scroll to see a whole line; bigger round names, buttons fitted):
             // only a vertical scrollbar; everything in a column as wide as the page: name + energy, then slider + buttons, the switches
             // wrapped in rows that fit, and the text lines wrapped to the width
+            // 1.3.0.18 (user: every round in the same colour made the long list hard to scan): rows alternate between two backgrounds
+            if (sRowA == null || sRowA.normal.background == null)
+            {
+                Texture2D Tex1(Color c) { var t = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave }; t.SetPixel(0, 0, c); t.Apply(); return t; }
+                sRowA = new GUIStyle(sBox) { padding = new RectOffset(10, 10, 6, 8), margin = new RectOffset(2, 2, 3, 5) };
+                sRowA.normal.background = Tex1(new Color(0.10f, 0.11f, 0.13f, 0.97f));
+                sRowB = new GUIStyle(sRowA);
+                sRowB.normal.background = Tex1(new Color(0.18f, 0.20f, 0.25f, 0.97f));
+            }
             if (sRound == null) { sRound = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, richText = true, wordWrap = true }; sRound.normal.textColor = new Color(0.95f, 0.95f, 0.92f); }
             float w = Mathf.Max(260f, r.width - 30f), inner = w - 14f;
             powerScroll = GUILayout.BeginScrollView(powerScroll, false, true, GUIStyle.none, GUI.skin.verticalScrollbar);
             GUILayout.BeginVertical(GUILayout.Width(w));
+            int rowN = 0;
             foreach (var rd in Dummy.Rounds)
             {
                 var row = PowerPage.Of(rd);
                 float v = PowerPage.Get(rd.Cal);
                 bool ch = Mathf.Abs(v - 1f) > 1e-3f;
-                GUILayout.BeginVertical(sBox, GUILayout.Width(w));
+                GUILayout.BeginVertical(rowN++ % 2 == 0 ? sRowA : sRowB, GUILayout.Width(w));
                 GUILayout.BeginHorizontal();
                 GUILayout.Label((ch ? "<color=#ff6b6b>" : "") + rd.Name + (ch ? "</color>" : ""), sRound, GUILayout.Width(inner - 90f));
                 GUILayout.FlexibleSpace();
