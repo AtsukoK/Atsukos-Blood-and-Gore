@@ -384,6 +384,34 @@ namespace Atsuko.BloodFlow
             DrawLegend(new Rect(Screen.width - 292, 12, 280, 0), true);
             if (Time.unscaledTime < noteUntil && Note.Length > 0)
                 GUI.Label(new Rect(Screen.width / 2f - 300f, Screen.height * 0.18f, 600, 34), Note, small);
+            DrawHint();
+        }
+
+        // 1.3.0.20 (user: a larger text showing how to open the editor in the test range, the right mouse button to open/close it):
+        // a big line at the bottom of the screen; switch: "Test range: big hit designer hint"
+        static GUIStyle hint, hintKey;
+        static void DrawHint()
+        {
+            if (Plugin.RangeHint != null && !Plugin.RangeHint.Value) return;
+            if (hint == null)
+            {
+                hint = new GUIStyle(GUI.skin.box) { fontSize = 24, alignment = TextAnchor.MiddleCenter, richText = true, wordWrap = false, padding = new RectOffset(22, 22, 10, 10) };
+                hint.normal.textColor = new Color(0.95f, 0.95f, 0.92f);
+            }
+            var k = Plugin.HitDesignerKey;
+            string key = k == null || k.Value.MainKey == KeyCode.None ? null : k.Value.ToString();
+            bool rc = Plugin.RangeRightClick != null && Plugin.RangeRightClick.Value;
+            string txt;
+            if (rc && !WeaponOut) txt = $"<color=#ff9a6b><b>RIGHT CLICK</b></color>  opens / closes the hit designer{(key != null ? $"   <size=18>(or {key})</size>" : "")}";
+            else if (rc) txt = key != null ? $"<color=#ff9a6b><b>{key}</b></color>  opens the hit designer   <size=18>(right click works with the weapon away)</size>" : "Put the weapon away, then <color=#ff9a6b><b>RIGHT CLICK</b></color> opens the hit designer";
+            else if (key != null) txt = $"<color=#ff9a6b><b>{key}</b></color>  opens / closes the hit designer";
+            else return;
+            var c = new GUIContent(txt);
+            var sz = hint.CalcSize(c);
+            float w = Mathf.Min(sz.x, Screen.width - 40f);
+            var bg = GUI.backgroundColor; GUI.backgroundColor = new Color(0f, 0f, 0f, 0.85f);
+            GUI.Label(new Rect((Screen.width - w) / 2f, Screen.height - sz.y - Screen.height * 0.06f, w, sz.y), c, hint);
+            GUI.backgroundColor = bg;
         }
         static string hudText, hudFor; static float nextText; static Vector2 hudSize;
         static string HudText()
