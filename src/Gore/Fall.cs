@@ -13,6 +13,11 @@ namespace Atsuko.Gore
         public float Rest = 0.05f;               // how far its middle lies above the floor
         static int mask = -2;
 
+        // 1.3.0.15 (user: cut limbs hung in the air in the test range, then with 1.3.0.14 vanished): 'fallen out of the world' was
+        // y < -1000, but the test room is built 1500 m under the map, so every limb there counted as lost the moment it was cut (frozen
+        // in the air by LimbBody, destroyed by Fall). Now: 200 m under the test room's floor while it exists, else -1000.
+        internal static bool Lost(float y) => y < (Atsuko.BloodFlow.TestRoom.Built ? Atsuko.BloodFlow.TestRoom.O.y - 200f : -1000f);
+
         static int Mask()
         {
             if (mask == -2)
@@ -39,7 +44,7 @@ namespace Atsuko.Gore
             }
             transform.position += step;
             transform.RotateAround(transform.TransformPoint(Middle), Spin.normalized, Spin.magnitude * dt);
-            if (transform.position.y < -1000f) Destroy(gameObject);
+            if (Lost(transform.position.y)) Destroy(gameObject);
         }
 
         void Land(Vector3 mid, RaycastHit hit)

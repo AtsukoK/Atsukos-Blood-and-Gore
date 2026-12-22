@@ -670,6 +670,9 @@ namespace Atsuko.BloodFlow
         internal static int ClearBlood()
         {
             int n = 0;
+            // 1.3.0.15 (user: blood pools were not always cleaned up): only the marks already made went; pools still spreading, drops
+            // in the air, runs, drips, gushes and jets painted new ones right after. Now those stop first (as Body Cleanup's ClearBlood).
+            try { Spray.Reset(); Artery.Reset(); NeckSoak.Clear(); Footprints.Clear(); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] room clear: under way " + e.Message); }
             try { n += World.ClearIn(Box); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] room clear: " + e.Message); }
             try { n += Atsuko.Gore.GoreApi.ClearIn(Box); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] room gore clear: " + e.Message); }
             Clear();

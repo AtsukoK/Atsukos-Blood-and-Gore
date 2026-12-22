@@ -162,7 +162,7 @@ namespace Atsuko.Gore
             if (rb.velocity.sqrMagnitude < 0.01f && rb.angularVelocity.sqrMagnitude < 0.05f) { if (stillSince < 0f) stillSince = now; }
             else stillSince = -1f;
             bool old = now - born > Plugin.LimbKeep.Value;
-            if (old && (stillSince >= 0f && now - stillSince > 3f || now - born > Plugin.LimbKeep.Value + 20f) || transform.position.y < -1000f)
+            if (old && (stillSince >= 0f && now - stillSince > 3f || now - born > Plugin.LimbKeep.Value + 20f) || Fall.Lost(transform.position.y))
             {
                 rb.isKinematic = true;   // 1.0.33: the collider stays (it can still be shot); players never touch it (IgnorePlayers)
                 stillSince = -1f;
