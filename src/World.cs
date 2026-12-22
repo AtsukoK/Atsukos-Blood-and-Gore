@@ -594,6 +594,7 @@ namespace Atsuko.BloodFlow
         internal static void PutOwn(Kind k, int slot, Vector3 c, Vector3 size, Vector3 right, Vector3 up, Vector3 along, Vector4 data, Vector4 d3, Vector4 d4, Vector4 d5)
         {
             if (k == null || slot < 0 || slot >= k.Cap) return;
+            if (OnWorld(k) && size.x > 1e-4f) WinterSnow.Lift(ref c, up);   // 1.3.0.21: onto Winter Outbreak snow
             if (Crowded(k, slot, c, Mathf.Max(size.x, size.z)))
             {
                 // 1.2.91.14: left out on a full spot: the slot goes back (the old decal stays) and a few small drops land
@@ -1100,6 +1101,8 @@ namespace Atsuko.BloodFlow
 
         // a box: centre, its up (the surface's normal), its right and forward along the surface; half sizes across / along, half height
         // 0.14.28: every decal of the game's decal shader (drops, stains, needles, runs, flows, smears, pools, spatter) at "Blood size (everything)"
+        // 1.3.0.21: kinds that land on the world (not on bodies), the ones lifted onto Winter Outbreak snow
+        static bool OnWorld(Kind k) => k != Wounds && k != Flesh && k != CutEdges;
         internal static void Put(Kind k, int slot, Vector3 pos, Vector3 up, Vector3 right, Vector3 fwd, float halfX, float halfZ, float halfH, int tile)
         {
             float all = Plugin.AllSize.Value;
@@ -1108,6 +1111,7 @@ namespace Atsuko.BloodFlow
         static void PutRaw(Kind k, int slot, Vector3 pos, Vector3 up, Vector3 right, Vector3 fwd, float halfX, float halfZ, float halfH, int tile)
         {
             if (slot < 0 || slot >= k.Cap) return;
+            if (OnWorld(k) && halfX > 1e-4f) WinterSnow.Lift(ref pos, up);   // 1.3.0.21: onto Winter Outbreak snow
             int ci = slot / k.ChunkSize;
             var m = k.Meshes[ci];
             if (m == null || m.Mesh == null) return;
