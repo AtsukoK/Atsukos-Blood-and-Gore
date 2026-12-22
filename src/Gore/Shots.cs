@@ -16,7 +16,7 @@ namespace Atsuko.Gore
         {
             public Player P; public Transform Bone; public Collider Col; public EBodyPart Part; public bool Neck, WasAlive;
             public Vector3 At, Dir, N;           // in the bone's space
-            public float Strength, Due, Until, Energy, Pen; public int Tries, Frame, Pellets = 1;   // 1.3.0.1: Pen = the round's penetration (0 = not known)
+            public float Strength, Due, Until, Energy, Pen; public int Tries, Frame, Pellets = 1; public object ShotRef;   // 1.3.0.17: the bullet itself   // 1.3.0.1: Pen = the round's penetration (0 = not known)
             public string Cal;   // 1.2.20: the round's calibre (its own settings when the gore is made)
             // 1.2.49 shotguns: pellets in the shell (1 = not a shotgun), who fired, how far, every pellet that hit this part (head: in the head bone's space)
             public int Round = 1; public string Shooter; public float Born, Dist; public List<(Vector3 At, Vector3 Dir, float E)> Pel;
@@ -89,6 +89,7 @@ namespace Atsuko.Gore
             return true;
         }
 
+        static int sameBulletLogs;
         static void Take(Shot s, BodyPartCollider bpc)
         {
             try
@@ -129,6 +130,16 @@ namespace Atsuko.Gore
                 foreach (var q in pending)
                     if (q.P == p && q.Part == bpc.BodyPartType && (q.Frame == Time.frameCount || round > 1 && q.Round > 1 && q.Shooter == shooter0 && Time.time - q.Born < 0.05f))
                     {
+                        // 1.3.0.17 (user: realistic ballistics never acted in the range; log: 5.45 head shots at 5800-6850 J, 7.62x39 at
+                        // 12000 J): one bullet going through several hit boxes of the same part (skull, back of the head, eyes, jaw ...)
+                        // is reported once per box; each was added as if it were another pellet / bullet (energy x4-5). The same bullet
+                        // again: nothing added, its highest energy kept
+                        if (ReferenceEquals(q.ShotRef, s))
+                        {
+                            q.Energy = Mathf.Max(q.Energy, e); q.Pen = Mathf.Max(q.Pen, s.PenetrationPower);
+                            if (sameBulletLogs++ < 10) Plugin.Detail($"[Gore] same bullet hit {p.Profile?.Nickname} {bpc.BodyPartType} again ({bpc.BodyPartColliderType}): not added ({e:0} J)");
+                            return;
+                        }
                         if (hb != null) (q.Pel ?? (q.Pel = new List<(Vector3, Vector3, float)>())).Add((hb.InverseTransformPoint(s.HitPoint), hb.InverseTransformDirection(dir), e));
                         if (q.Neck && !neck) { q.Neck = false; q.Bone = bone; q.Col = col; q.At = bone.InverseTransformPoint(s.HitPoint); q.Dir = bone.InverseTransformDirection(dir); q.N = bone.InverseTransformDirection(s.HitNormal); }   // a pellet in the face beats one in the neck
                         q.Energy += e; q.Pen = Mathf.Max(q.Pen, s.PenetrationPower); q.Pellets++; q.Strength = Mathf.Max(q.Strength, cal * (0.7f + 0.6f * energy)) + 0.08f;
@@ -144,7 +155,7 @@ namespace Atsuko.Gore
                     Pel = hb != null ? new List<(Vector3, Vector3, float)> { (hb.InverseTransformPoint(s.HitPoint), hb.InverseTransformDirection(dir), e) } : null,
                     Neck = neck,
                     At = bone.InverseTransformPoint(s.HitPoint), Dir = bone.InverseTransformDirection(dir), N = bone.InverseTransformDirection(s.HitNormal),
-                    Strength = cal * (0.7f + 0.6f * energy), Due = Time.time + (round > 1 ? 0.04f : 0f), Until = Time.time + 2.5f /* 1.0.47: the Deck host's word on a death came up to 1023 ms late: the 1 s wait dropped those kills' gore */, WasAlive = alive || killedNow, Energy = e, Pen = s.PenetrationPower, Frame = Time.frameCount
+                    Strength = cal * (0.7f + 0.6f * energy), Due = Time.time + (round > 1 ? 0.04f : 0f), Until = Time.time + 2.5f /* 1.0.47: the Deck host's word on a death came up to 1023 ms late: the 1 s wait dropped those kills' gore */, WasAlive = alive || killedNow, Energy = e, Pen = s.PenetrationPower, Frame = Time.frameCount, ShotRef = s
                 });
             }
             catch (Exception e) { Plugin.Log.LogError("[Gore] hit: " + e.Message); }
