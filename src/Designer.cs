@@ -844,14 +844,21 @@ namespace Atsuko.BloodFlow
                     Q(Atsuko.Gore.Plugin.HeadFull, "the whole head can explode"),
                     Q(Atsuko.Gore.Plugin.HeadFullChance, "chance of the whole head on a burst"),
                     Q(Atsuko.Gore.Plugin.HeadTunnel, "dynamic head: chance of a clean tunnel through"),
-                    Q(Atsuko.Gore.Plugin.RealBallistics, "realistic ballistics: hard penetrators (M995, M993, BP) tunnel through heads more, burst them less"),
-                    Q(Atsuko.Gore.Plugin.RealSoftPen, "realistic ballistics: rounds under this penetration expand (not changed)"),
-                    Q(Atsuko.Gore.Plugin.RealCleanPen, "realistic ballistics: full change from this penetration"),
-                    Q(Atsuko.Gore.Plugin.RealCleanKeep, "realistic ballistics: head damage a full penetrator keeps (x)"),
-                    Q(Atsuko.Gore.Plugin.RealCleanTunnel, "realistic ballistics: clean tunnel chance of a full penetrator"),
-                    Q(Atsuko.Gore.Plugin.RealBypassJ, "realistic ballistics: rounds this strong (J) still blow heads (0 = off)"),
                     Q(Atsuko.Gore.Plugin.WholeKeptBlood, "a round kept from taking the whole head still throws its pieces and blood"),
                     Q(Atsuko.Gore.Plugin.HelmetShootOff, "helmets can be shot off") }),
+                // 1.3.0.19 (user: realism settings in their own group): everything that makes rounds act more like real ones
+                ("Realism", new[] {
+                    Q(Plugin.WoundsByEnergy, "wound size from the round's real energy (its weight x speed)"),
+                    Q(Atsuko.Gore.Plugin.RealBallistics, "realistic ballistics: hard penetrators (M995, M993, BP) tunnel through heads more, burst them less"),
+                    Q(Atsuko.Gore.Plugin.RealSoftPen, "rounds under this penetration expand (not changed)"),
+                    Q(Atsuko.Gore.Plugin.RealCleanPen, "full change from this penetration"),
+                    Q(Atsuko.Gore.Plugin.RealCleanKeep, "head damage a full penetrator keeps (x)"),
+                    Q(Atsuko.Gore.Plugin.RealCleanTunnel, "clean tunnel chance of a full penetrator"),
+                    Q(Atsuko.Gore.Plugin.RealBypassJ, "rounds this strong (J) still blow heads (0 = off)"),
+                    Q(Atsuko.Gore.Plugin.RealFrag, "rounds that break up (M855, M995, PS, hollow points) are less clean and hit the head harder; needs realistic ballistics on"),
+                    Q(Atsuko.Gore.Plugin.RealFragFrom, "rounds with less fragmentation than this stay whole (not changed)"),
+                    Q(Atsuko.Gore.Plugin.RealFragFull, "full change from this fragmentation"),
+                    Q(Atsuko.Gore.Plugin.RealFragPunch, "extra punch on the head of a fully fragmenting round (x)") }),
                 ("Multiplayer", new[] {
                     Q(Atsuko.Gore.Plugin.SyncGore, "everyone in a Fika raid sees the same gore") }),
             };

@@ -16,7 +16,7 @@ namespace Atsuko.Gore
         {
             public Player P; public Transform Bone; public Collider Col; public EBodyPart Part; public bool Neck, WasAlive;
             public Vector3 At, Dir, N;           // in the bone's space
-            public float Strength, Due, Until, Energy, Pen; public int Tries, Frame, Pellets = 1; public object ShotRef;   // 1.3.0.17: the bullet itself   // 1.3.0.1: Pen = the round's penetration (0 = not known)
+            public float Strength, Due, Until, Energy, Pen, Frag; public int Tries, Frame, Pellets = 1; public object ShotRef;   // 1.3.0.17: the bullet itself   // 1.3.0.1: Pen = the round's penetration (0 = not known)
             public string Cal;   // 1.2.20: the round's calibre (its own settings when the gore is made)
             // 1.2.49 shotguns: pellets in the shell (1 = not a shotgun), who fired, how far, every pellet that hit this part (head: in the head bone's space)
             public int Round = 1; public string Shooter; public float Born, Dist; public List<(Vector3 At, Vector3 Dir, float E)> Pel;
@@ -136,13 +136,13 @@ namespace Atsuko.Gore
                         // again: nothing added, its highest energy kept
                         if (ReferenceEquals(q.ShotRef, s))
                         {
-                            q.Energy = Mathf.Max(q.Energy, e); q.Pen = Mathf.Max(q.Pen, s.PenetrationPower);
+                            q.Energy = Mathf.Max(q.Energy, e); q.Pen = Mathf.Max(q.Pen, s.PenetrationPower); q.Frag = Mathf.Max(q.Frag, s.FragmentationChance);
                             if (sameBulletLogs++ < 10) Plugin.Detail($"[Gore] same bullet hit {p.Profile?.Nickname} {bpc.BodyPartType} again ({bpc.BodyPartColliderType}): not added ({e:0} J)");
                             return;
                         }
                         if (hb != null) (q.Pel ?? (q.Pel = new List<(Vector3, Vector3, float)>())).Add((hb.InverseTransformPoint(s.HitPoint), hb.InverseTransformDirection(dir), e));
                         if (q.Neck && !neck) { q.Neck = false; q.Bone = bone; q.Col = col; q.At = bone.InverseTransformPoint(s.HitPoint); q.Dir = bone.InverseTransformDirection(dir); q.N = bone.InverseTransformDirection(s.HitNormal); }   // a pellet in the face beats one in the neck
-                        q.Energy += e; q.Pen = Mathf.Max(q.Pen, s.PenetrationPower); q.Pellets++; q.Strength = Mathf.Max(q.Strength, cal * (0.7f + 0.6f * energy)) + 0.08f;
+                        q.Energy += e; q.Pen = Mathf.Max(q.Pen, s.PenetrationPower); q.Frag = Mathf.Max(q.Frag, s.FragmentationChance); q.Pellets++; q.Strength = Mathf.Max(q.Strength, cal * (0.7f + 0.6f * energy)) + 0.08f;
                         return;
                     }
                 string shooter = shooter0;
@@ -155,7 +155,7 @@ namespace Atsuko.Gore
                     Pel = hb != null ? new List<(Vector3, Vector3, float)> { (hb.InverseTransformPoint(s.HitPoint), hb.InverseTransformDirection(dir), e) } : null,
                     Neck = neck,
                     At = bone.InverseTransformPoint(s.HitPoint), Dir = bone.InverseTransformDirection(dir), N = bone.InverseTransformDirection(s.HitNormal),
-                    Strength = cal * (0.7f + 0.6f * energy), Due = Time.time + (round > 1 ? 0.04f : 0f), Until = Time.time + 2.5f /* 1.0.47: the Deck host's word on a death came up to 1023 ms late: the 1 s wait dropped those kills' gore */, WasAlive = alive || killedNow, Energy = e, Pen = s.PenetrationPower, Frame = Time.frameCount, ShotRef = s
+                    Strength = cal * (0.7f + 0.6f * energy), Due = Time.time + (round > 1 ? 0.04f : 0f), Until = Time.time + 2.5f /* 1.0.47: the Deck host's word on a death came up to 1023 ms late: the 1 s wait dropped those kills' gore */, WasAlive = alive || killedNow, Energy = e, Pen = s.PenetrationPower, Frag = s.FragmentationChance, Frame = Time.frameCount, ShotRef = s
                 });
             }
             catch (Exception e) { Plugin.Log.LogError("[Gore] hit: " + e.Message); }
@@ -197,15 +197,29 @@ namespace Atsuko.Gore
         // 1.3.0.1 (tester tuning for realism: M995 / M993 / BP blew heads open like soft rounds, because head blowouts follow calibre x
         // speed only): optional "Realistic ballistics". 0 = the round expands / tumbles (as before), 1 = a hard penetrator that goes
         // clean through. Off, unknown penetration (network hits, mod weapons), shotgun pellets, or energy past the bypass: 0.
-        static float PenT(Pending d) => d == null ? 0f : PenT(d.Pen, d.Energy, d.Round > 1);
-        static float PenScale(Pending d) => PenScaleOf(PenT(d));
+        static float PenT(Pending d) => d == null ? 0f : PenT(d.Pen, d.Energy, d.Round > 1, d.Frag);
+        static float PenScale(Pending d) => d == null ? 1f : PenScaleOf(PenT(d)) * FragX(d.Frag, d.Energy, d.Round > 1);
+        // 1.3.0.19 (user: take the round's build into account, optional under realistic ballistics): the game's fragmentation chance
+        // per round (5.45 BS 0.17, 7N1 0.08, M993 0.13: hard cores stay whole; M855 0.5, M995 0.42, 5.45 PS 0.4, HP / SP 0.35-0.9 break
+        // up). 0 = stays whole (under 'fragments from'), 1 = breaks up fully ('fully at' and over). Off, unknown (0), pellets, or past
+        // the big round energy: 0.
+        internal static float FragT(float frag, float energyJ, bool pellets)
+        {
+            if (Plugin.RealBallistics == null || !Plugin.RealBallistics.Value || Plugin.RealFrag == null || !Plugin.RealFrag.Value || frag <= 0f || pellets) return 0f;
+            if (Plugin.RealBypassJ.Value > 0f && energyJ >= Plugin.RealBypassJ.Value) return 0f;
+            float lo = Plugin.RealFragFrom.Value, hi = Mathf.Max(lo + 0.02f, Plugin.RealFragFull.Value);
+            return Mathf.InverseLerp(lo, hi, frag);
+        }
+        // a round that breaks up tears the head more: its punch on the head x up to 'fragmenting rounds hit the head harder'
+        internal static float FragX(float frag, float energyJ, bool pellets) { float f = FragT(frag, energyJ, pellets); return f <= 0f ? 1f : Mathf.Lerp(1f, Plugin.RealFragPunch.Value, f); }
         // also used by the hit designer's round power page (same sums)
-        internal static float PenT(float pen, float energyJ, bool pellets)
+        internal static float PenT(float pen, float energyJ, bool pellets, float frag = 0f)
         {
             if (Plugin.RealBallistics == null || !Plugin.RealBallistics.Value || pen <= 0f || pellets) return 0f;
             if (Plugin.RealBypassJ.Value > 0f && energyJ >= Plugin.RealBypassJ.Value) return 0f;
             float lo = Plugin.RealSoftPen.Value, hi = Mathf.Max(lo + 0.5f, Plugin.RealCleanPen.Value);
-            return Mathf.InverseLerp(lo, hi, pen);
+            // 1.3.0.19: a hard round that still breaks up (5.56 M995 / M855A1) is less clean: x (1 - its fragmentation)
+            return Mathf.InverseLerp(lo, hi, pen) * (1f - FragT(frag, energyJ, pellets));
         }
         // how much of the round's punch the head still feels (1 = all, the "left for clean rounds" setting at full penetration)
         internal static float PenScaleOf(float t) => t <= 0f ? 1f : Mathf.Lerp(1f, Mathf.Clamp01(Plugin.RealCleanKeep.Value), t);
@@ -273,7 +287,7 @@ namespace Atsuko.Gore
         {
             bool limb = d.Part == EBodyPart.LeftArm || d.Part == EBodyPart.RightArm || d.Part == EBodyPart.LeftLeg || d.Part == EBodyPart.RightLeg;
             if (!limb || !Plugin.Dismember.Value) return;
-            owed.Add(new Pending { P = d.P, Bone = d.Bone, Part = d.Part, At = d.At, Dir = d.Dir, Strength = d.Strength, Energy = d.Energy, Pen = d.Pen, Seed = d.Seed ^ 0x5bd1e995, Until = Time.time + 1.5f, WasAlive = true, Cal = d.Cal });
+            owed.Add(new Pending { P = d.P, Bone = d.Bone, Part = d.Part, At = d.At, Dir = d.Dir, Strength = d.Strength, Energy = d.Energy, Pen = d.Pen, Frag = d.Frag, Seed = d.Seed ^ 0x5bd1e995, Until = Time.time + 1.5f, WasAlive = true, Cal = d.Cal });
         }
         static void OwedTick()
         {
@@ -485,7 +499,7 @@ namespace Atsuko.Gore
             if (small) for (int i = 0; i < n && i < Mathf.Min(Plugin.PelletHoles.Value, 14); i++) One(head.TransformPoint(d.Pel[i].At), head.TransformDirection(d.Pel[i].Dir), raw * Power, false);
             else { float x = Mathf.Max(least, raw) * Power; One(at, dir, x, tunnel || !tight && (x >= 0.85f || UnityEngine.Random.value < 0.35f), tunnel); }
 
-            if (headLogs++ < 40) Plugin.Detail($"[Gore] head shot on {d.P.Profile?.Nickname}{(d.WasAlive ? " (killing)" : "")}: {Atsuko.BloodFlow.CalMods.CurrentCal}, {d.Energy:0} J{(d.Round > 1 ? $", {n} of {d.Round} pellets within {wide * 100f:0} cm at {d.Dist:0} m: {(tight ? "TIGHT GROUP" : small ? "small holes" : "added together")}" : "")}, power {punch:0.00}{(penT > 0f ? $" (pen {d.Pen:0}: realistic x{penS:0.00}, tunnel {tunnelChance * 100f:0}%)" : "")}, burst chance {chance * 100f:0}% -> {((flags & FExplode) != 0 ? "WHOLE HEAD" : tunnel ? "clean tunnel (dynamic)" : through ? "clean hole through" : kill ? "BURST" : "no burst")}");
+            if (headLogs++ < 40) Plugin.Detail($"[Gore] head shot on {d.P.Profile?.Nickname}{(d.WasAlive ? " (killing)" : "")}: {Atsuko.BloodFlow.CalMods.CurrentCal}, {d.Energy:0} J{(d.Round > 1 ? $", {n} of {d.Round} pellets within {wide * 100f:0} cm at {d.Dist:0} m: {(tight ? "TIGHT GROUP" : small ? "small holes" : "added together")}" : "")}, power {punch:0.00}{(penT > 0f || Mathf.Abs(penS - 1f) > 1e-4f ? $" (pen {d.Pen:0}{(d.Frag > 0f && Plugin.RealFrag.Value ? $", frag {d.Frag:0.00}" : "")}: realistic x{penS:0.00}, tunnel {tunnelChance * 100f:0}%)" : "")}, burst chance {chance * 100f:0}% -> {((flags & FExplode) != 0 ? "WHOLE HEAD" : tunnel ? "clean tunnel (dynamic)" : through ? "clean hole through" : kill ? "BURST" : "no burst")}");
             Vector3 la = head.InverseTransformPoint(at), lb = head.InverseTransformDirection(dir), lc = head.InverseTransformPoint(ep); var fa = f.ToArray(); int seed = UnityEngine.Random.Range(1, int.MaxValue);
             if (d.Auth == 1) GoreOps.SendHead(d.P, seed, flags, n, la, lb, lc, fa);
             GoreOps.Seeded(seed, () => HeadDo(d.P, b, head, flags, at, dir, ep, fa));

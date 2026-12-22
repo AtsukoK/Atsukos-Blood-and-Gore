@@ -46,7 +46,7 @@ namespace Atsuko.BloodFlow
                 float P = Atsuko.Gore.Shots.Punch(row.Joules, 0.92f);
                 row.Raw = raw; row.P = P;
                 // 1.3.0.1 Realistic ballistics: the head feels hard penetrators less (PH), and they tunnel more (same sums as Shots.HeadShot)
-                float penT = Atsuko.Gore.Shots.PenT(a.PenetrationPower, row.Joules, row.Pellets), PH = P * Atsuko.Gore.Shots.PenScaleOf(penT), rawH = raw * Atsuko.Gore.Shots.PenScaleOf(penT);
+                float penT = Atsuko.Gore.Shots.PenT(a.PenetrationPower, row.Joules, row.Pellets, a.FragmentationChance), fx = Atsuko.Gore.Shots.FragX(a.FragmentationChance, row.Joules, row.Pellets), PH = P * Atsuko.Gore.Shots.PenScaleOf(penT) * fx, rawH = raw * Atsuko.Gore.Shots.PenScaleOf(penT) * fx;
                 float burst = CalMods.X("headburst");
                 bool dyn = Atsuko.Gore.Head.Blowouts;
                 // head: the killing shot
@@ -70,7 +70,7 @@ namespace Atsuko.BloodFlow
                 if (!row.Pellets && CalMods.X("headfull") <= 0f) head += "; whole head: never (switched off for this round)" + (G.WholeKeptBlood.Value && CalMods.X("wholeblood") > 0f ? ", its pieces and blood still come" : "");
                 float hx = Mathf.Max(G.HeadWeakest.Value, rawH) * Atsuko.Gore.Shots.Power;
                 if (!row.Pellets) head += hx >= 0.85f ? "; exit wound: always" : "; exit wound: 35%";
-                if (penT > 0f) head += $"; realistic ballistics: pen {a.PenetrationPower:0}, head feels x{PH / Mathf.Max(1e-4f, P):0.00}";
+                if (penT > 0f || fx > 1.0001f) head += $"; realistic ballistics: pen {a.PenetrationPower:0}{(G.RealFrag.Value ? $", frag {a.FragmentationChance:0.00}" : "")}, head feels x{PH / Mathf.Max(1e-4f, P):0.00}";
                 else if (G.RealBallistics.Value && !row.Pellets && a.PenetrationPower > 0f) head += G.RealBypassJ.Value > 0f && row.Joules >= G.RealBypassJ.Value ? $"; realistic ballistics: big round, not changed" : $"; realistic ballistics: pen {a.PenetrationPower:0}, expands (not changed)";
                 // body
                 float strength = 0.92f * P;
