@@ -5,11 +5,6 @@ using UnityEngine.Rendering;
 
 namespace Atsuko.Gore
 {
-    // 1.2.91.45 (perf: 388 skinned meshes drawn with 73 bodies, each skinned again every frame though nothing moves): a dead body
-    // that has lain still for a moment is drawn from a baked copy of its skinned meshes (a plain mesh in the same place, same
-    // materials, same property block); the skinned ones are switched off with forceRenderingOff. Undone at once when a few probe
-    // bones of the body move, its mesh is swapped (cuts), someone shows the skinned one again, or a shot lands near it.
-    // Level-of-detail groups get the copy in the skinned one's place. Only meshes on screen are baked (off screen nothing is skinned).
     internal static class BodyFreeze
     {
         sealed class Twin
@@ -44,7 +39,6 @@ namespace Atsuko.Gore
             return $"frozen still bodies: {Frozen} now ({tw} meshes), {Baked} baked so far, {Thaws} woken; hanging gut strips frozen {GutRope.GutsFrozen}";
         }
 
-        // a shot landed here: bodies near it wake (their holes, gear or mesh may change in the next moments)
         internal static void HitNear(Vector3 p)
         {
             foreach (var b in order)
@@ -54,17 +48,15 @@ namespace Atsuko.Gore
             }
         }
 
-        // performance check: drawn the normal way for a moment (the copies are kept)
         internal static void Suspend(bool on)
         {
             if (suspended == on) return;
             suspended = on;
-            try { GutRope.SuspendAll(on); } catch { }   // 1.2.91.46
+            try { GutRope.SuspendAll(on); } catch { }
             foreach (var b in order)
                 if (b.Frozen) foreach (var t in b.Tw) Show(t, !on);
         }
 
-        // 1.3.0.2: the skin is hidden because its frozen twin is drawn (HalfSplit's lower-half copy must not copy that hide)
         internal static bool IsFrozen(SkinnedMeshRenderer s)
         {
             if (s == null) return false;
@@ -90,7 +82,6 @@ namespace Atsuko.Gore
             }
             if (order.Count == 0) return;
             bool check = Atsuko.BloodFlow.PerfCheck.Running;
-            // each body about every 3rd frame; at most one bake a frame
             int n = Mathf.Max(1, (order.Count + 2) / 3); bool baked = false;
             Vector3 eye = Vector3.zero; bool eyeOk = false;
             try { var e = Atsuko.BloodFlow.Blood.Eye(); if (e != null) { eye = e.position; eyeOk = true; } } catch { }
@@ -104,7 +95,6 @@ namespace Atsuko.Gore
                 {
                     if (moved) { Thaw(b); b.StillSince = now; continue; }
                     if (!Valid(b, check)) { Thaw(b); b.StillSince = now; b.NoFreezeUntil = now + 2f; continue; }
-                    // meshes that came on screen since (another level of detail, a turn of the head)
                     if (!baked && !suspended && now >= b.NextAdd) { b.NextAdd = now + 2f; if (AddMore(b)) baked = true; }
                     continue;
                 }
@@ -116,7 +106,6 @@ namespace Atsuko.Gore
             }
         }
 
-        // a few bones of each skinned mesh: the root bone, first, middle and last
         static void Probes(Body b)
         {
             var set = new HashSet<Transform>();
@@ -150,20 +139,22 @@ namespace Atsuko.Gore
         static bool Freezable(SkinnedMeshRenderer s)
         {
             if (s == null || !s.enabled || !s.gameObject.activeInHierarchy || s.forceRenderingOff || s.sharedMesh == null || !s.isVisible) return false;
+            if (s.name.StartsWith("solid body")) return false;
+            if (s.name.EndsWith("(gore muscle layer)")) return false;
             var sc = s.transform.lossyScale;
-            if (Mathf.Abs(sc.x - 1f) > 0.01f || Mathf.Abs(sc.y - 1f) > 0.01f || Mathf.Abs(sc.z - 1f) > 0.01f) return false;   // baked meshes are unscaled
+            if (Mathf.Abs(sc.x - 1f) > 0.01f || Mathf.Abs(sc.y - 1f) > 0.01f || Mathf.Abs(sc.z - 1f) > 0.01f) return false;
             return true;
         }
 
         static bool Freeze(Body b)
         {
-            Probes(b);   // the meshes it has now (cuts, insides) and their bones
+            Probes(b);
             b.Root.GetComponentsInChildren(false, smrTmp);
             int made = 0; bool rest = false;
             budget.Restart();
             foreach (var s in smrTmp)
             {
-                if (budget.Elapsed.TotalMilliseconds > 1.5) { rest = true; break; }   // the rest a little later (no hitch)
+                if (budget.Elapsed.TotalMilliseconds > 1.5) { rest = true; break; }
                 if (Freezable(s) && Make(b, s)) made++;
             }
             if (made == 0) return false;
@@ -192,7 +183,7 @@ namespace Atsuko.Gore
             {
                 var m = new Mesh { name = s.sharedMesh.name + " (gore frozen)" };
                 s.BakeMesh(m);
-                m.UploadMeshData(true);   // only on the graphics card
+                m.UploadMeshData(true);
                 var go = new GameObject(s.name + " (gore frozen)") { layer = s.gameObject.layer };
                 go.transform.SetParent(s.transform, false);
                 go.AddComponent<MeshFilter>().sharedMesh = m;
@@ -200,7 +191,7 @@ namespace Atsuko.Gore
                 s.GetSharedMaterials(matA); r.sharedMaterials = matA.ToArray();
                 r.shadowCastingMode = s.shadowCastingMode; r.receiveShadows = s.receiveShadows;
                 r.lightProbeUsage = s.lightProbeUsage; r.reflectionProbeUsage = s.reflectionProbeUsage; r.probeAnchor = s.probeAnchor;
-                r.renderingLayerMask = s.renderingLayerMask; r.motionVectorGenerationMode = MotionVectorGenerationMode.Camera;   // 1.2.91.49 (user, VR: frozen bodies shook, see-through edges): ForceNoMotion wrote ZERO motion, so the temporal AA / upscaler smeared them whenever the head moved (always in VR); Camera = moves with the view like the rest of the still world
+                r.renderingLayerMask = s.renderingLayerMask; r.motionVectorGenerationMode = MotionVectorGenerationMode.Camera;
                 r.allowOcclusionWhenDynamic = s.allowOcclusionWhenDynamic;
                 if (s.HasPropertyBlock()) { s.GetPropertyBlock(mpb); r.SetPropertyBlock(mpb); }
                 var t = new Twin { S = s, Go = go, R = r, M = m, From = s.sharedMesh, Lod = s.GetComponentInParent<LODGroup>() };
@@ -229,7 +220,6 @@ namespace Atsuko.Gore
             if (t.Go != null) t.Go.SetActive(frozen);
         }
 
-        // still right? the skinned mesh still there, on this body, its mesh unchanged and nobody showed it again
         static bool Valid(Body b, bool check)
         {
             foreach (var t in b.Tw)
@@ -252,7 +242,6 @@ namespace Atsuko.Gore
             return true;
         }
 
-        // shader holes wrote a new property block to a skinned mesh: the copy gets it too
         internal static void BlockChanged(Renderer r)
         {
             if (Frozen == 0 || !(r is SkinnedMeshRenderer s)) return;

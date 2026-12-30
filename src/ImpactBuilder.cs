@@ -6,32 +6,21 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.22 custom impact builder (user: "let a user create a custom blood impact from scratch, where users can pick all the
-    // available categories in drops/decals. And then create their own list of decals that spawn on a specific hit on the body /
-    // floor / wall").
-    //  - an IMPACT is a named list of splats: each = a kind of splat picture (DecalPick groups), which of its pictures, how many,
-    //    how big, how far scattered, turned along the shot or any way, and a chance. Impacts are one library for every calibre
-    //    ("Impact builder impacts" setting, master only).
-    //  - SLOTS say where an impact is used: a body is hit (on the floor under it / the wall behind it), a drop lands on the floor /
-    //    a wall / the ceiling. Landing slots add to the normal splat or replace it. The slots are one setting in the Splat pictures
-    //    stage, so a calibre can use other impacts (PER CALIBRE, CalOwn).
-    //  - stamps go through World.Stamp with the item's pictures forced (DecalPick.Force); at most 60 a frame from here
     internal static class ImpactBuilder
     {
         internal sealed class Item
         {
-            public int Kind;                  // DecalPick group
-            public bool[] Pics;               // null = the kind's pictures as picked on the sheets page
+            public int Kind;
+            public bool[] Pics;
             public int CountMin = 1, CountMax = 1;
-            public float SizeMin = 0.08f, SizeMax = 0.15f;   // half size (m)
-            public float Scatter = 0.2f;      // m round the point
-            public bool Along = true;         // tail along the shot / flight (else any turn)
+            public float SizeMin = 0.08f, SizeMax = 0.15f;
+            public float Scatter = 0.2f;
+            public bool Along = true;
             public float Chance = 1f;
             public Item Clone() { var i = (Item)MemberwiseClone(); i.Pics = Pics == null ? null : (bool[])Pics.Clone(); return i; }
         }
         internal sealed class Impact { public string Name; public List<Item> Items = new List<Item>(); }
 
-        // ---------------- the library ----------------
         static readonly CultureInfo C = CultureInfo.InvariantCulture;
         static string F(float f) => f.ToString("0.###", C);
         static float P(string s, float d) => float.TryParse(s, NumberStyles.Float, C, out var f) ? f : d;
@@ -69,13 +58,9 @@ namespace Atsuko.BloodFlow
         {
             return string.Join("|", lib.Select(imp => Uri.EscapeDataString(imp.Name ?? "Impact") + ":" + string.Join(";", imp.Items.Select(i =>
                 string.Join(",", i.Kind.ToString(C), i.Pics == null ? "" : new string(i.Pics.Select(b => b ? '1' : '0').ToArray()), i.CountMin.ToString(C), i.CountMax.ToString(C),
-                    F(i.SizeMin), F(i.SizeMax), F(i.Scatter), i.Along ? "1" : "0", F(i.Chance), "0")))));   // last field: room for later
+                    F(i.SizeMin), F(i.SizeMax), F(i.Scatter), i.Along ? "1" : "0", F(i.Chance), "0")))));
         }
 
-        // ---------------- 1.2.37 built-in looks to copy ----------------
-        // (user: let users copy a preset of the default impacts and slowly edit them). The built-in splats are worked out per landing
-        // (size, speed, how far it flew, the angle), not stored lists; these are lists made to look like each of them at its usual
-        // size, as a starting point. Sizes are half sizes (m), as on the page.
         static Item I(int kind, int c0, int c1, float s0, float s1, float scatter, bool along = true, float chance = 1f)
             => new Item { Kind = kind, CountMin = c0, CountMax = c1, SizeMin = s0, SizeMax = s1, Scatter = scatter, Along = along, Chance = chance };
         internal static readonly (string Name, string Help, Func<Item[]> Items)[] Builtins =
@@ -102,9 +87,7 @@ namespace Atsuko.BloodFlow
                 () => new[] { I(DecalPick.GBlast, 1, 1, 0.3f, 0.6f, 0f, false), I(DecalPick.GDrops, 3, 6, 0.05f, 0.12f, 0.8f, false) }),
         };
 
-        // ---------------- the slots ----------------
         internal sealed class Slot { public string Id, Name, Help; public bool Landing; }
-        // the ids are stored: never rename one
         internal static readonly Slot[] Slots =
         {
             new Slot { Id = "bodyfloor", Name = "A body is hit: on the floor under it", Help = "Once per hit on a body, on the floor below the hit point." },
@@ -136,7 +119,6 @@ namespace Atsuko.BloodFlow
             return string.Join(";", parts);
         }
 
-        // ---------------- in use ----------------
         static string libText, usesText; static Dictionary<string, Impact> lib = new Dictionary<string, Impact>();
         static readonly Dictionary<string, Use[]> usesCache = new Dictionary<string, Use[]>();
         static Use[] uses = ParseUses("");
@@ -145,7 +127,7 @@ namespace Atsuko.BloodFlow
         {
             string lt = Plugin.ImpactLib != null ? Plugin.ImpactLib.Value ?? "" : "";
             if (lt != libText) { libText = lt; lib = new Dictionary<string, Impact>(); foreach (var i in ParseLib(lt)) lib[i.Name] = i; }
-            string ut = Plugin.ImpactUses != null ? Plugin.ImpactUses.Value ?? "" : "";   // a calibre's own uses are poked in by CalOwn
+            string ut = Plugin.ImpactUses != null ? Plugin.ImpactUses.Value ?? "" : "";
             if (!ReferenceEquals(ut, usesText) && ut != usesText)
             {
                 usesText = ut;
@@ -155,8 +137,6 @@ namespace Atsuko.BloodFlow
         }
         static int frame, madeThisFrame;
         internal static int Made, Replaced;
-        // 1.2.35 (user: how can I tell they are active? I see no difference): what each place did last, shown on the builder page and
-        // under the test buttons, and logged (at most once a second a place)
         internal static readonly string[] SlotNote = new string[5];
         internal static readonly float[] SlotAt = { -1f, -1f, -1f, -1f, -1f };
         internal static readonly int[] SlotMade = new int[5], SlotTimes = new int[5];
@@ -175,7 +155,6 @@ namespace Atsuko.BloodFlow
         internal static void ResetStatus() { for (int i = 0; i < 5; i++) { SlotNote[i] = null; SlotAt[i] = -1f; SlotMade[i] = SlotTimes[i] = 0; } }
         static bool Budget() { if (Time.frameCount != frame) { frame = Time.frameCount; madeThisFrame = 0; } return madeThisFrame < 60; }
 
-        // a body was hit (Hooks.Hit, under the round's calibre)
         internal static void OnBodyHit(Vector3 at, Vector3 dir)
         {
             if (!World.Ready || !World.Stamps) return;
@@ -200,7 +179,6 @@ namespace Atsuko.BloodFlow
             }
             else if (!string.IsNullOrEmpty(uw.Impact)) Note(1, $"'{uw.Impact}' not found or empty", 0);
         }
-        // a drop / blob landed (Spray.Land): true = the normal splat is replaced
         internal static bool OnLand(Vector3 p, Vector3 n, Vector3 dir, bool big)
         {
             if (Plugin.ImpactUses == null) return false;
@@ -239,7 +217,6 @@ namespace Atsuko.BloodFlow
                     {
                         var o = UnityEngine.Random.insideUnitCircle * it.Scatter;
                         Vector3 cand = p + t1 * o.x + t2 * o.y;
-                        // onto the surface there (a scattered splat must not hang in the air past an edge)
                         if (Physics.Raycast(cand + n * 0.15f, -n, out var h, 0.4f, Spray.WorldMask, QueryTriggerInteraction.Ignore) && Vector3.Dot(h.normal, n) > 0.8f) q = h.point;
                         else { off++; continue; }
                     }

@@ -1,19 +1,16 @@
-# Blood Flow 0.14.33: the angled drop impacts (A, ImpactAtlas.png cells 32-63) from a sheet of directional drops (sheet16, the same art
-# as the small slashes since 0.14.32): heavy end at v 0.22, tail up. 16 cells + their mirror images = 32. Round impacts (0-31) untouched.
-# usage: python tools/replace_angled.py "Sourceart/Generated sheets/sheet16_small_slashes.jfif" 4 4
 import sys, os, numpy as np
 from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src, rows, cols = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 code = open(os.path.join(ROOT, 'tools', 'make_impact_atlas.py'), encoding='utf-8').read()
-code = code[code.index('CELL, GRID'):code.index('rnd = [')]     # CELL/GRID, load, cuts, cells, place
+code = code[code.index('CELL, GRID'):code.index('rnd = [')]
 src_dir = os.path.dirname(src)
 exec(code)
 sheet_name = os.path.basename(src); src = src_dir
 d = load(sheet_name)
-d[d < 0.06] = 0                                                  # paper grain
+d[d < 0.06] = 0
 from scipy import ndimage as nd
-SKIP = [int(v) for v in os.environ.get('SKIP', '0,5,8,10').split(',') if v.strip()]   # sheet16: rows of separate dots, no slash
+SKIP = [int(v) for v in os.environ.get('SKIP', '0,5,8,10').split(',') if v.strip()]
 def place2(c):
     m = c > 0.5
     lab, n = nd.label(m)
@@ -23,7 +20,6 @@ def place2(c):
     r = np.sqrt(areas[big - 1] / np.pi)
     ys, xs = np.nonzero(c > 0.06)
     up = max(hy - np.percentile(ys, 0.5), 8)
-    # the heavy drop ~0.09 of the cell across its radius (as the old angled sheet); the tail must fit in the 0.74 above the hit
     s_ = min(CELL * 0.09 / max(r, 2), CELL * 0.74 / up)
     img = Image.fromarray(c).resize((max(1, int(c.shape[1] * s_)), max(1, int(c.shape[0] * s_))), Image.LANCZOS)
     a = np.asarray(img).astype(np.float32)

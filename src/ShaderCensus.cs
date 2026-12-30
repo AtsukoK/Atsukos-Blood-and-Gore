@@ -7,10 +7,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.1.10 (one-raid question, 2026-12-13): which material kinds (shaders) the game draws bodies, clothes and gear with, and how many
-    // cuts land on each. Answers whether "swap to our own copy that can leave holes out" would cover most hits with a few copies.
-    // Read only: nothing is changed. Each body is looked at once alive and once dead. Table written to
-    // BepInEx/BloodAndGore_shaders.txt (overwritten) and a short line in the log when new kinds turn up.
     internal static class ShaderCensus
     {
         sealed class Kind
@@ -67,7 +63,6 @@ namespace Atsuko.BloodFlow
             }
         }
 
-        // a cut tried on this mesh (the shot line came near it)
         internal static void Cut(Renderer r, bool gear)
         {
             try

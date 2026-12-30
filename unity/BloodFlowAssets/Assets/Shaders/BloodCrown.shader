@@ -1,10 +1,3 @@
-// Blood Flow 0.14.6: the splash where a heavy drop lands (Crown.cs builds the mesh each frame, world space).
-// Crown mode (info.w = 0): a thin ring wall of blood rising round the hit point, leaning out; its rim is torn into points, holes open
-// in it as it sinks back (k = age 0..1), so it breaks into strands and is gone in a quarter of a second.
-// Ripple mode (info.w = 1): a flat ring spreading over a pool of our own: only tips the surface's normal (a wave you see in the
-// light), in the pool's colour, and fades as it spreads.
-// uv = (round the ring 0..1, up the wall / across the ring 0..1); info = (k, seed, points round the rim, mode).
-// Same own deferred G-buffer pass as the wound bursts (BloodSquib.shader).
 Shader "Atsuko/BloodFlow/Crown"
 {
     Properties
@@ -64,7 +57,6 @@ Shader "Atsuko/BloodFlow/Crown"
                 float u = i.uv.x, v = i.uv.y;
                 if (i.info.w > 0.5)
                 {
-                    // ripple: a band, darkest wave in the middle; breaks up and fades as it spreads
                     float band = sin(saturate(v) * 3.14159);
                     float nz = n1(float2(u * 40, seed));
                     clip(band * (1 - k) * (0.7 + 0.6 * nz) - 0.25);
@@ -73,13 +65,11 @@ Shader "Atsuko/BloodFlow/Crown"
                     gout o = gpack(_Color.rgb * 0.95, 0.95, n, 1);
                     return o;
                 }
-                // the rim: points round the ring (each a tooth of its own height), the sheet thinnest at the top
                 float x = u * pts + seed;
-                float tooth = abs(frac(x) - 0.5) * 2;                 // 0 at a point, 1 between two
-                float tall = 0.7 + 0.3 * h1(float2(floor(x), seed));  // some points higher than others
+                float tooth = abs(frac(x) - 0.5) * 2;
+                float tall = 0.7 + 0.3 * h1(float2(floor(x), seed));
                 float top = tall * (1 - 0.42 * pow(tooth, 1.4)) - 0.12 * n1(float2(u * 31, seed * 3.1));
                 clip(top - v);
-                // tearing: holes open low in the wall first (the sheet drains), then everywhere; tips stay longest
                 float tear = n1(float2(u * 17, v * 5 + seed)) * 0.6 + n1(float2(u * 41, v * 11 + seed * 2.3)) * 0.4;
                 float bar = saturate((k - 0.4) / 0.5) * 1.15;
                 clip(tear + (v / max(top, 0.05)) * 0.35 - bar);

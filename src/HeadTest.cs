@@ -5,11 +5,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.91.47 (user: fps drops from 200 to 160 after head blowouts; "can't you make an automated test in the test range that does it
-    // all by itself?"): in the test range, one switch runs it all. Fresh dummies, a baseline, every dummy's head blown with a .338
-    // (the next hit kills), the frame time every 5 s for a minute after, then fresh dummies again, blown again, and right after that a
-    // short performance check of the parts a blowout adds (heads, blood in the air, gore, wounds, wall blood). The player only stands
-    // still and looks at the dummies. Result in the log ("[Head test]") and as a message.
     internal static class HeadTest
     {
         enum St { Off, Fresh, Settle, Base, Blow, Curve, Fresh2, Settle2, Blow2, Check }
@@ -19,7 +14,6 @@ namespace Atsuko.BloodFlow
         static double baseMs; static float baseWorst;
         static readonly double[] curve = new double[12]; static readonly float[] curveWorst = new float[12];
         static int bucket, shots;
-        // the parts a blowout adds: heads, blood in the air, gore pieces, wounds on bodies, wall / floor blood
         static readonly int[] checkSteps = { 10, 11, 5, 0, 1 };
 
         internal static bool Running => st != St.Off;
@@ -87,7 +81,6 @@ namespace Atsuko.BloodFlow
             return true;
         }
 
-        // every dummy's head: a .338 (Lapua) round, the next hit kills
         static void BlowAll()
         {
             int round = Dummy.IndexOf("Caliber86x70");

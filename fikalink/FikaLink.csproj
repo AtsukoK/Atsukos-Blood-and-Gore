@@ -1,7 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- 1.0.55: everything that names Fika types lives here, NOT in Atsuko.BloodAndGore.dll. This DLL is embedded in the main one as a
-       resource and loaded only when Fika is installed: without Fika, a type in the main DLL that names Fika types cannot load, and
-       other mods that read every type of every DLL (Newtonsoft's Unity converters, Continuous Load Ammo...) then fail. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
     <AssemblyName>Atsuko.BloodAndGore.Fika</AssemblyName>

@@ -5,11 +5,6 @@ using UnityEngine.Scripting;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.25 (user: "a huge memory leak as I exited the tester", 23 GB+; the Freeze Probe log: heap 1.2 -> 31 GB in 25 min in the
-    // test range, GC mode Disabled: EFT turns the garbage collector off in raids and the range counts as one, so every allocation
-    // stays). Measures who allocates: the mono heap in use (only grows while the GC is off) before / after each of our parts,
-    // and how much it grew in all (every mod + the game), written every 30 s. Plus a safety net for the test range: past
-    // "Test range memory clean-up past (GB)" of growth one collection is forced (and one when leaving the range).
     internal static class AllocMeter
     {
         internal const int PUpdate = 0, PLate = 1, PGui = 2, PGore = 3, PGoreLate = 4, PHits = 5, PCams = 6;
@@ -18,15 +13,12 @@ namespace Atsuko.BloodFlow
         static readonly int[] calls = new int[names.Length];
         static bool broken;
 
-        // 1.2.91.45: a part's own allocations = bytes this thread allocated during it (the heap size counted every other thread's too:
-        // the stumps merge's worker threads, the game's, other mods'); the heap size only for the report's "grew"
         static bool threadBroken, threadTested; static byte[] probe;
         internal static long Now()
         {
             if (broken) return 0;
             if (!threadTested)
             {
-                // 1.2.91.46: Unity's runtime answered 0 every time (no error): tried once with a known allocation
                 threadTested = true;
                 try { long a = GC.GetAllocatedBytesForCurrentThread(); probe = new byte[4096]; long b = GC.GetAllocatedBytesForCurrentThread(); if (b - a < 4096) threadBroken = true; }
                 catch { threadBroken = true; }
@@ -67,8 +59,7 @@ namespace Atsuko.BloodFlow
             lastHeap = heap; lastAt = now; nextReport = now + 30f;
         }
 
-        // ---------------- test range safety net ----------------
-        static long rangeBase; static bool wasActive;
+        static long rangeBase; static bool wasActive; static float quietAt;
         static void RangeSafety(float now)
         {
             bool act = Range.Active;
@@ -76,7 +67,9 @@ namespace Atsuko.BloodFlow
             if (!act && wasActive) Collect("left the test range");
             wasActive = act;
             if (!act || Plugin.RangeFreeMemGB == null || Plugin.RangeFreeMemGB.Value <= 0f) return;
-            if (Heap() - rangeBase > (long)(Plugin.RangeFreeMemGB.Value * 1073741824.0)) Collect("test range heap grew past " + Plugin.RangeFreeMemGB.Value.ToString("0.#") + " GB");
+            if (Airborne.Count > 0) quietAt = now + 3f;
+            long over = Heap() - rangeBase - (long)(Plugin.RangeFreeMemGB.Value * 1073741824.0);
+            if (over > 0 && (now >= quietAt || over > 1073741824L)) Collect("test range heap grew past " + Plugin.RangeFreeMemGB.Value.ToString("0.#") + " GB");
         }
         internal static void Collect(string why)
         {

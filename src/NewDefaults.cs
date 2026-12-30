@@ -4,9 +4,6 @@ using BepInEx.Configuration;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.91.24 (user: "Atsuko's 1.3 defaults" are the mod's defaults now). BepInEx keeps the values saved in the settings file, so
-    // people who already have the mod would never see the new defaults: once per install, a setting still on its OLD default goes
-    // to the new one. Anything somebody set themselves stays. The old defaults: defaults/Old defaults (1.2.91.23).cfg.
     internal static class NewDefaults
     {
         static int moved;
@@ -20,9 +17,23 @@ namespace Atsuko.BloodFlow
         {
             Run(cfg, "Atsuko.BloodAndGore.defaults-1.3.done", "1.2.91.24", All);
             Run(cfg, "Atsuko.BloodAndGore.defaults-1.3.0.done", "1.3.0", Release130);
+            Run(cfg, "Atsuko.BloodAndGore.defaults-1.3.9.6.done", "1.3.9.6", Release1396);
         }
 
-        // 1.3.0 public release: the user's own settings shipped as defaults.
+        static void Release1396()
+        {
+            Move(Atsuko.Gore.Plugin.Wounds, Atsuko.Gore.Plugin.WoundMode.PaintThenCut);
+            Move(Atsuko.Gore.Plugin.FullInsides, false);
+            Move(Atsuko.Gore.Plugin.RimPhoto, false);
+            Move(Atsuko.Gore.Plugin.RimSheet, "Sheet 1 torn and fat_bigrow2");
+            Move(Atsuko.Gore.Plugin.SkinPaint, false);
+            Move(Atsuko.Gore.Plugin.VoxelWounds, false);
+            Move(Atsuko.Gore.Plugin.NewWounds, true);
+            Move(Atsuko.Gore.Plugin.CutHoleScale, 0.8f);
+            Move(Atsuko.Gore.Plugin.SolidBody, false);
+            Move(Atsuko.Gore.Plugin.LayerBody, false);
+        }
+
         static void Release130()
         {
             Move(Atsuko.Gore.Plugin.ShaderHoles, false);

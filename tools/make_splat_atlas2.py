@@ -1,9 +1,3 @@
-# Makes the splat atlas from BOTH Gemini sheets (2026-12-04): Assets/Textures/SplatAtlas.png (8 x 8 cells of 256 px, a signed
-# distance field: 0.5 = the edge, 1 px = 1/128 of the value), Assets/Shaders/SplatCells.cginc (SPLAT_GRID + per cell size) and
-# Assets/BloodShared/SplatCells.cs (which cells are which kind + their sizes; used by the plugin and the Unity preview).
-# Kinds: round (crowned drop, main blob radius 0.22 cell), blob (irregular / several blobs), slash (pointing +v, head at v 0.2,
-# size = head half width), burst (radial star, size = main blob radius), mist (fine spray, fitted to 0.45 cell, size 0).
-# usage: python make_splat_atlas2.py <SourceArt dir> <Assets dir> <debug png>
 import sys, math, numpy as np
 from PIL import Image
 from scipy import ndimage as nd
@@ -35,7 +29,7 @@ def sdf(m):
     d = (nd.distance_transform_edt(~m) - nd.distance_transform_edt(m)) / SS
     return d.reshape(CELL, SS, CELL, SS).mean(axis=(1, 3))
 
-cells = []   # (kind, mask, size)
+cells = []
 
 def centred(sheet, box, kind, fit, use_pixels=False):
     ink, lab, comps = sheet
@@ -73,7 +67,6 @@ def slash(sheet, head, tip, near=45):
     head_w = -sdf(cell)[int(0.8 * CELL) - 25:int(0.8 * CELL) + 25, 100:156].min() / CELL
     cells.append(('slash', cell, head_w))
 
-# ---- sheet 1 (black on white): the old cells ----
 s1 = load(src_dir + '/gemini_splats_bw_1.png', 0.5)
 for b in [(53, 78, 218, 245), (308, 95, 454, 226), (549, 119, 622, 193), (688, 94, 796, 217), (890, 80, 1096, 227)]:
     centred(s1, b, 'round', 0)
@@ -82,7 +75,6 @@ for h, t in [((350, 455), (578, 327)), ((600, 465), (858, 295)), ((865, 470), (1
 for b in [(43, 572, 260, 760), (290, 572, 505, 760), (565, 572, 830, 760), (845, 540, 1085, 760), (1100, 540, 1360, 760)]:
     centred(s1, b, 'mist', 0.45, True)
 
-# ---- sheet 2 (dark red on white, 1376 x 768) ----
 s2 = load(src_dir + '/gemini_splats_colour_2.png', 0.5)
 for b in [(130, 26, 205, 99), (216, 23, 296, 98), (308, 14, 407, 106), (418, 12, 524, 112), (548, 15, 644, 122), (674, 12, 771, 116),
           (321, 162, 385, 226), (932, 146, 1026, 234), (24, 264, 120, 361), (236, 171, 283, 213)]:

@@ -2,11 +2,6 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.3.0.9 (user: cut limbs stay stuck in the air, legs left standing; log: the pieces did not move at all): Tarkov runs its physics
-    // itself (PhysicsExtensions.Simulation, Physics.simulationMode = Script) and only steps it while a rigidbody it was told about is
-    // awake and on screen (UpdateController.SupportRigidbody: ragdolls, grenades, doors...). Our limbs, gibs and head chunks were never
-    // told, so once the body's own ragdoll had settled nothing moved them. This tells the game about the rigidbody while it is loose
-    // and takes it off again when it rests, goes kinematic or is destroyed.
     internal sealed class GamePhysics : MonoBehaviour
     {
         Rigidbody rb; bool on; float next;

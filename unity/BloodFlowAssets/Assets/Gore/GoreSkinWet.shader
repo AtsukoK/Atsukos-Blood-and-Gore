@@ -1,6 +1,3 @@
-// Atsuko's Gore 1.2.49: the wet layer over a head's own skin round its wounds (HeadShape.Skin): patchy running blood, raw flesh at the
-// torn edge and on the skin's thickness. Lies half a millimetre over the skin; where it is dry nothing is drawn, so the face stays the
-// game's. colour r = blood, g = raw flesh; uv1 = the place on the unhurt head (the pattern does not swim when the head changes).
 Shader "Atsuko/Gore/SkinWet"
 {
     Properties
@@ -17,6 +14,7 @@ Shader "Atsuko/Gore/SkinWet"
         Pass
         {
             Tags { "LightMode" = "Deferred" }
+            Stencil { Ref 1 WriteMask 3 Comp Always Pass Replace }
             Cull Off
             Offset -1, -1
             CGPROGRAM
@@ -47,6 +45,7 @@ Shader "Atsuko/Gore/SkinWet"
                 float3 blood = lerp(_Blood.rgb, _BloodDark.rgb, thick);
                 float3 flesh = lerp(_Raw.rgb, _RawDark.rgb, fbm(p * 400));
                 float3 col = lerp(lerp(blood, flesh, raw), blood, bl * (1 - raw * 0.5));
+                col *= lerp(1, float3(1.55, 1.3, 1.3), i.c.b);
                 float hgt = raw > 0.5 ? fbm(p * 420) * 0.0006 : thick * 0.0004;
                 return gpack(col, lerp(0.62, 0.84, bl), bumpFromHeight(i.g.wp, n, hgt), 1);
             }

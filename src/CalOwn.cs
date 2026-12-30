@@ -6,14 +6,6 @@ using BepInEx.Configuration;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.20 (user: "the current per caliber settings is too simple ... let the full adjustability remain available for the per calibre
-    // setting"): a calibre can have its own value for any blood / gore setting, not only the x-master knobs (CalMods). Settings it has
-    // no own value for follow the master.
-    //  - stored in one setting (saved with the main presets): calibre -> setting key -> value (BepInEx text form), escaped
-    //  - used: while the work of one calibre's hit runs (CalMods.Enter ... Done: the hit itself, its queued bursts, drops in flight and
-    //    landing, the body's bleeding, the delayed gore), its own values are written straight into the settings' value fields (no
-    //    SettingChanged, no save) and the master values put back right after. Plugin.Update / OnGUI put them back too, so the F12 menu,
-    //    the designer and saving only ever see the master values.
     internal static class CalOwn
     {
         static readonly Dictionary<string, Dictionary<string, string>> byCal = new Dictionary<string, Dictionary<string, string>>();
@@ -76,7 +68,7 @@ namespace Atsuko.BloodFlow
                 var list = new List<(ConfigEntryBase, object)>();
                 foreach (var s in kv.Value)
                 {
-                    if (!all.TryGetValue(s.Key, out var e)) continue;   // a setting no longer there: kept in the text, not used
+                    if (!all.TryGetValue(s.Key, out var e)) continue;
                     try { list.Add((e, TomlTypeConverter.ConvertToValue(s.Value, e.SettingType))); } catch { }
                 }
                 if (list.Count > 0) live[kv.Key] = list;
@@ -84,9 +76,7 @@ namespace Atsuko.BloodFlow
         }
         static void Write() { Off(); loadedFrom = Serialize(byCal); Rebuild(); Designer.SetCalOwn(loadedFrom); }
 
-        // ---------------- read / change (the designer) ----------------
         internal static bool Has(string cal, ConfigEntryBase e) { Sync(); return cal != null && e != null && byCal.TryGetValue(cal, out var d) && d.ContainsKey(e.Definition.Key); }
-        // the calibre's own value, or the master value
         internal static object Value(string cal, ConfigEntryBase e)
         {
             Sync();
@@ -111,7 +101,6 @@ namespace Atsuko.BloodFlow
             if (d.Count == 0) byCal.Remove(cal);
             Write();
         }
-        // 1.2.49: a slug without values of its own uses its shell's (its first own value starts from a copy of them)
         static string Shell(string cal) => !HasOwn(cal) ? CalMods.ShellOf(cal) : null;
         internal static bool HasOwn(string cal) => cal != null && byCal.ContainsKey(cal);
         internal static void Split(string cal) { Sync(); var sh = Shell(cal); if (sh != null && byCal.TryGetValue(sh, out var d)) { byCal[cal] = new Dictionary<string, string>(d); Write(); } }
@@ -135,7 +124,6 @@ namespace Atsuko.BloodFlow
             Write();
         }
 
-        // ---------------- in use while a calibre's work runs ----------------
         static string applied;
         static readonly List<(ConfigEntryBase e, object master)> saved = new List<(ConfigEntryBase, object)>();
         static readonly Dictionary<Type, FieldInfo> fields = new Dictionary<Type, FieldInfo>();

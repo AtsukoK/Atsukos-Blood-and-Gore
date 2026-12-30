@@ -1,4 +1,3 @@
-// made by tools/make_splat_atlas2.py - do not edit
 namespace Atsuko.BloodFlow
 {
     public static class SplatCells

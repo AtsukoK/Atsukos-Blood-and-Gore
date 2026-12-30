@@ -4,9 +4,6 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.2.91.18 (user screenshot: a halved body with its jacket pulled out into long flat sheets; cause not found): after a body was cut
-    // in half its shown skins are looked at a few times; triangles pulled out long are taken out of the mesh, and the log says which
-    // clothing, which bones and how long after the cut, so the cause can be found.
     internal static partial class Cutter
     {
         sealed class StretchJob { public Player P; public SkinnedMeshRenderer S; public float At, Next; public int Step; public bool Seen; }
@@ -20,7 +17,6 @@ namespace Atsuko.Gore
                 if (s != null) stretch.Add(new StretchJob { P = p, S = s, At = Time.time, Next = Time.time + stretchAt[0] });
         }
 
-        // one skin a frame at most
         internal static void TickStretch()
         {
             if (stretch.Count == 0) return;

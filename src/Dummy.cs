@@ -15,26 +15,14 @@ using EFT.AssetsManager;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.0 test range (Range.cs): a body standing at the far end of the room under the hideout that does not die (unless a test or
-    // "next hit kills" asks for it), hit by real rounds (the game's ballistics: every Blood & Gore part runs as on a real hit), knife
-    // hits, blasts and the player's own shots. The hideout has no bot spawner, so the body is made the way the game makes a raid bot's
-    // (LocalPlayer.Create, as LocalGame.CreateBotByProfile) with no AI brain at all: it just stands. Its profile: a scav from the SPT
-    // server (session.LoadBots); if that does not come back, a copy of your own profile (new id, no gear: only the clothes).
-    // Gone: unregistered, disposed and back to the game's pool (as BaseLocalGame.CleanUp does with bots).
-    // 1.2.1: two dummies side by side: 0 = the plain one (left), 1 = the lines one (right: every drop thrown from it leaves a coloured
-    // line along its real flight, TestRoom.Flew). The designer's test hits go to the one picked (Target).
     internal static partial class Dummy
     {
         internal static readonly Player[] Ps = new Player[2];
-        internal static readonly bool[] DirtyA = new bool[2];            // hit since it was put up
+        internal static readonly bool[] DirtyA = new bool[2];
         internal static readonly string[] States = { "none", "none" };
         static readonly bool[] spawningA = new bool[2];
         static readonly float[] spawnStartedA = new float[2];
         static readonly float[] readyAt = new float[2];
-        // 1.3.0.12 (user: a fresh dummy sometimes never comes, only the white stand-in, often after closing menus): a put-up that failed,
-        // timed out or was cut short left a message as its state and EnsureAll only puts up dummies in state "none", so it never tried
-        // again. Now a failed one is tried again after 2 s (then 10 s), every failure is logged, and a put-up that finishes after it was
-        // given up (gen changed) is thrown away instead of becoming a second dummy.
         static readonly int[] gen = new int[2], tries = new int[2];
         static readonly float[] failAt = new float[2];
         static void Failed(int i, string why)
@@ -42,13 +30,12 @@ namespace Atsuko.BloodFlow
             States[i] = why; failAt[i] = Time.unscaledTime; tries[i]++;
             Plugin.Log.LogWarning($"[Blood & Gore] test range {Name(i)}: {why} (try {tries[i]}, trying again soon)");
         }
-        // 1.2.5: a new body's hit colliders are only in place a moment after it is made (rounds fired at once went through nothing)
         internal static bool Ready => P != null && Time.unscaledTime >= readyAt[Mathf.Clamp(Target, 0, 1)];
         static readonly Rigidbody[][] deadRbs = new Rigidbody[2][];
         static readonly bool[] deadLogged = new bool[2];
         static readonly int[] caught = new int[2];
-        internal static int Target;                                       // which one the designer's test hits go to
-        internal static bool KillNext;                                    // the next damage on the target kills (a killing blow test)
+        internal static int Target;
+        internal static bool KillNext;
         static float killUntil; static int killSlot = -1;
         static Profile baseProfile; static bool baseIsMine;
         static System.Threading.Tasks.Task<Profile> fetchTask;
@@ -77,8 +64,6 @@ namespace Atsuko.BloodFlow
                 Vector3 st = TestRoom.StandOf(i);
                 if (p != null && AliveAt(i))
                 {
-                    // keep it standing on its spot, facing the shooter (-z) turned by the setting. 1.2.4: the body itself is turned
-                    // too (the game turns the body only when the look is far off it, so new dummies stood any way)
                     if ((p.Position - st).sqrMagnitude > 0.35f * 0.35f) try { p.Teleport(st, false); } catch { }
                     float yaw = 180f + (Plugin.RangeDummyTurn != null ? Plugin.RangeDummyTurn.Value : 0f);
                     var q = Quaternion.Euler(0f, yaw, 0f);
@@ -91,8 +76,6 @@ namespace Atsuko.BloodFlow
             }
         }
 
-        // 1.2.5: dead bodies fell through the range floor (cause unknown: their layer does hit the floor's). A dead dummy's body is
-        // lifted back onto the floor when it sinks under it; what its physics looked like is written to the log once.
         static void Catch(int i, Player p)
         {
             float floorY = TestRoom.O.y;
@@ -109,8 +92,6 @@ namespace Atsuko.BloodFlow
                 try { foreach (var c in p.GetComponentsInChildren<Collider>(false)) { if (c == null || !c.enabled || c.isTrigger) continue; cols++; layers.Add(LayerMask.LayerToName(c.gameObject.layer)); } } catch { }
                 Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)} died: {rbs.Length} rigidbodies ({kin} kinematic), {cols} solid colliders on {string.Join(", ", layers)}; body at y {p.Position.y - floorY:0.00} m over the floor");
             }
-            // 1.2.8 safety net (the real floor fix is the physics bounds, TestRoom.Broadphase, 1.2.15): only a real fall-through (25 cm under), at most 3 lifts, the body keeps moving (1.2.6 lifted on a few cm of normal
-            // contact and stopped it every time: the bodies bounced and froze in the air)
             if (caught[i] >= 3) return;
             float min = float.MaxValue;
             foreach (var rb in rbs) if (rb != null && !rb.isKinematic) min = Mathf.Min(min, rb.worldCenterOfMass.y);
@@ -126,14 +107,13 @@ namespace Atsuko.BloodFlow
             Plugin.Log.LogWarning($"[Blood & Gore] test range {Name(i)}: its body fell {-(min - floorY):0.00} m through the floor, lifted back ({caught[i]} of 3)");
         }
 
-        // every dummy that should be there and is not: put up
         internal static void EnsureAll()
         {
             for (int i = 0; i < Count; i++)
             {
                 if (Ps[i] != null || spawningA[i]) continue;
                 if (States[i] == "none") { SpawnAt(i); continue; }
-                if (failAt[i] > 0f && Time.unscaledTime - failAt[i] > (tries[i] < 4 ? 2f : 10f)) { failAt[i] = 0f; States[i] = "none"; SpawnAt(i); }   // 1.3.0.12
+                if (failAt[i] > 0f && Time.unscaledTime - failAt[i] > (tries[i] < 4 ? 2f : 10f)) { failAt[i] = 0f; States[i] = "none"; SpawnAt(i); }
             }
         }
 
@@ -168,7 +148,7 @@ namespace Atsuko.BloodFlow
                 States[i] = "putting it up...";
                 var prof = BaseOf(i).Clone();
                 prof.Id = MongoID.Generate(true).ToString();
-                Dress(i, prof);   // 1.2.91.18
+                Dress(i, prof);
                 if (baseIsMine || Plugin.RangeStripDummy.Value) Strip(prof);
                 await HideoutPlayer.UpdateHideoutBundles(prof, JobYieldPriority.Low);
                 if (!Range.Active || i >= Count) { States[i] = "none"; return; }
@@ -179,7 +159,7 @@ namespace Atsuko.BloodFlow
                     () => 1f, () => 1f, new DumbStatisticsManager(), ThirdPersonCustomizationFilter.Default, null, ELocalMode.TRAINING, false, true);
                 if (lp == null) { if (g == gen[i]) Failed(i, "the game made no body"); return; }
                 if (g != gen[i] || Ps[i] != null)
-                {   // given up on meanwhile (took too long) or another one is up: this body goes
+                {
                     Plugin.Log.LogInfo($"[Blood & Gore] test range {Name(i)}: a late body thrown away");
                     try { if (gw.RegisteredPlayers.Contains(lp)) gw.UnregisterPlayer(lp); } catch { }
                     try { lp.Dispose(); } catch { }
@@ -198,8 +178,6 @@ namespace Atsuko.BloodFlow
             finally { if (g == gen[i]) spawningA[i] = false; }
         }
 
-        // 1.2.3: a bot body starts hidden (LocalPlayer.botPlayerCulling, mode Auto, not seen yet) and only the raid's culling system
-        // ever marks it seen; the hideout has none, so the dummies stood there invisible. Culling off = always drawn.
         static FieldInfo cullF;
         static void ShowBody(LocalPlayer lp)
         {
@@ -232,7 +210,6 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range: no scav from the server (" + e.GetBaseException().Message + "), the dummies are copies of you"); return null; }
         }
 
-        // everything worn or carried off (the clothes are not items: they stay)
         static void Strip(Profile prof)
         {
             int n = 0;
@@ -250,7 +227,6 @@ namespace Atsuko.BloodFlow
 
         internal static void Remove() { RemoveAt(0); RemoveAt(1); KillNext = false; }
 
-        // a dummy gone: out of the world, disposed, back to the pool; its blood registry entry freed
         internal static void RemoveAt(int i)
         {
             var p = Ps[i];
@@ -275,7 +251,6 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy corpse: " + e.Message); }
             try { if (gw != null && gw.RegisteredPlayers.Contains(p)) gw.UnregisterPlayer(p); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy unregister: " + e.Message); }
             try { p.Dispose(); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy dispose: " + e.Message); }
-            // 1.2.8: destroyed, not back to the game's pool (a cut-up / blown-apart body came back out of the pool as the next dummy)
             try { UnityEngine.Object.Destroy(p.gameObject); }
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] dummy destroy: " + e.Message); try { p.gameObject.SetActive(false); } catch { } }
         }
@@ -286,12 +261,8 @@ namespace Atsuko.BloodFlow
             KillNext = false; baseProfile = null; fetchTask = null; Target = 0; ClothesReset();
         }
 
-        // ---------------- 1.2.8: a dummy's death must not cut its killing hit short ----------------
-        // no kill credit for a dummy (stats, quests, achievements of the shooter)
         internal static bool KilledByPre(Player __instance) => !Is(__instance);
         static int deadErrs;
-        // anything in the game's death code that fails on a dummy (no bot brain, the hideout) is written down and swallowed, so the
-        // hit goes on to its impact effect and the blood
         internal static Exception OnDeadFinalizer(Player __instance, Exception __exception)
         {
             if (__exception == null || !Is(__instance)) return __exception;
@@ -305,25 +276,21 @@ namespace Atsuko.BloodFlow
             return __exception;
         }
 
-        // ---------------- damage: none, unless this test kills ----------------
         internal static void DamagePre(ActiveHealthController __instance, ref float damage, DamageInfo damageInfo)
         {
             if (__instance == null) return;
             int i = SlotOf(__instance.Player);
             if (i < 0) return;
-            // 1.2.5: only a real hit can be the killing blow (a fresh dummy settling took fall damage, and "next hit kills" killed it
-            // with no round ever landing)
             const EDamageType hits = EDamageType.Bullet | EDamageType.Melee | EDamageType.Explosion | EDamageType.GrenadeFragment | EDamageType.Sniper
                 | EDamageType.Blunt | EDamageType.Landmine | EDamageType.Impact | EDamageType.ThermobaricExplosion | EDamageType.Artillery | EDamageType.Btr;
             if ((damageInfo.DamageType & hits) == 0) { damage = 0f; return; }
             DirtyA[i] = true; Range.Hit();
-            if (Mortal(i)) return;   // 1.2.7: this one takes the real damage
+            if (Mortal(i)) return;
             if (Range.KillArmed) { Range.KillArmed = false; killUntil = Time.time + 0.3f; killSlot = i; }
             bool kill = (KillNext && i == Target) || (Time.time < killUntil && i == killSlot);
             damage = kill ? damage * 60f + 200f : 0f;
         }
 
-        // ---------------- where to aim ----------------
         internal static Collider Part(EBodyPartColliderType t)
         {
             if (P == null) return null;
@@ -338,10 +305,8 @@ namespace Atsuko.BloodFlow
             return null;
         }
 
-        // ---------------- rounds (1.2.4: every caliber in the game, every load) ----------------
         internal sealed class Round { public string Cal, Name; public List<AmmoTemplate> Loads = new List<AmmoTemplate>(); public int Default; }
         internal static List<Round> Rounds = new List<Round>();
-        // the six rounds of 1.1.26 (the events' defaults point at these)
         internal static readonly string[] Legacy = { "Caliber9x19PARA", "Caliber545x39", "Caliber762x39", "Caliber762x54R", "Caliber86x70", "Caliber12g" };
 
         static readonly Dictionary<string, string> names = new Dictionary<string, string>
@@ -378,16 +343,14 @@ namespace Atsuko.BloodFlow
                 foreach (var kv in Singleton<ItemFactory>.Instance.ItemTemplates)
                 {
                     if (!(kv.Value is AmmoTemplate a) || string.IsNullOrEmpty(a.Caliber) || a.Damage <= 0f) continue;
-                    // 1.2.79 (user: .338 missing): the game flags .338 Lapua, .50 BMG and 12.7x108 as "grenader" too; only real grenades stay out
                     if (a.ammoType == "grenade" || (a.HasGrenaderComponent && a.ExplosionStrength > 0f)) continue;
-                    string ck = CalMods.KeyOf(a);   // 1.2.49: slugs apart from buckshot
+                    string ck = CalMods.KeyOf(a);
                     if (!by.TryGetValue(ck, out var r)) by[ck] = r = new Round { Cal = ck, Name = Pretty(ck) };
                     r.Loads.Add(a);
                 }
                 foreach (var r in by.Values)
                 {
                     r.Loads.Sort((x, y) => (y.Damage * Mathf.Max(1, y.ProjectileCount)).CompareTo(x.Damage * Mathf.Max(1, x.ProjectileCount)));
-                    // the default load: the hardest-hitting one (12 gauge: buckshot, as before)
                     r.Default = 0;
                     if (r.Cal == "Caliber12g") { int b = r.Loads.FindIndex(x => x.ProjectileCount >= 2); if (b >= 0) r.Default = b; }
                     else { int b = r.Loads.FindIndex(x => x.ProjectileCount <= 1); if (b >= 0) r.Default = b; }
@@ -415,13 +378,14 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] ammo item: " + e.Message); return null; }
         }
 
-        // a real round from 'from' through 'to'; buckshot fires its pellets
         internal static string Shoot(int roundIx, int loadIx, Vector3 from, Vector3 to)
         {
             var gw = Singleton<GameWorld>.Instance;
             if (gw == null) return "no game world";
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             var tpl = Load(roundIx, loadIx);
             var ammo = tpl != null ? MakeAmmo(tpl._id.ToString()) : null;
+            long t1 = System.Diagnostics.Stopwatch.GetTimestamp(); if (KillPhases.On) KillPhases.Add("shot: make the round", (t1 - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
             if (ammo == null) return "no round found";
             string who = gw.MainPlayer != null ? gw.MainPlayer.ProfileId : null;
             Vector3 dir = (to - from).normalized;
@@ -434,12 +398,18 @@ namespace Atsuko.BloodFlow
                     Vector3 d = pellets > 1 ? (dir * 100f + UnityEngine.Random.insideUnitSphere * 2.2f).normalized : dir;
                     calc.Shoot(ammo, from, d, who, null, 1f, i * 2);
                 }
+                if (KillPhases.On) KillPhases.Add("shot: fire it", (System.Diagnostics.Stopwatch.GetTimestamp() - t1) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
                 return null;
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test round: " + e); return "shot failed (log)"; }
         }
 
-        // a knife hit on a part (the blood and gore of a knife hit; no damage)
+        internal static string KillPlain()
+        {
+            var p = Ps[Target]; if (p == null || p.ActiveHealthController == null) return "no dummy";
+            try { p.ActiveHealthController.ApplyDamage(EBodyPart.Head, 1000f, new DamageInfo { DamageType = EDamageType.Fall, Damage = 1000f }); return null; } catch (Exception e) { return e.Message; }
+        }
+
         internal static string Knife(EBodyPartColliderType t, Vector3 from)
         {
             var bpc = PartCollider(t);
@@ -454,8 +424,6 @@ namespace Atsuko.BloodFlow
         }
 
         internal static string BlastName = "";
-        // 1.2.38: "The blast kills" made sure: the blast's own damage may not reach the dummy (cover, its own colliders); then it is
-        // finished off with blast damage to the chest
         internal static bool BlastFinish(Vector3 from)
         {
             var p = Ps[Target];
@@ -472,9 +440,6 @@ namespace Atsuko.BloodFlow
             return true;
         }
 
-        // a real blast (the game's grenade explosion with a grenade launcher round's numbers)
-        // 1.2.38 (user: allow the user to select the grenade): every hand grenade and explosive round in the game, strongest first;
-        // the pick is kept in "Test range explosive"; none picked = the strongest hand grenade
         internal sealed class Boom { public string Tpl, Name, Effect; public bool Grenade; public float Strength, Min, Max; public int Frags; }
         internal static List<Boom> Booms = new List<Boom>();
         internal static void LoadBooms()
@@ -514,10 +479,10 @@ namespace Atsuko.BloodFlow
             var b = CurBoom;
             if (b == null) return "no explosives in the game's items";
             BlastName = $"{b.Name} (strength {b.Strength:0}, reach {b.Min:0.#}-{b.Max:0.#} m, {b.Frags} fragments)";
-            IExplosiveItem ex = null;
+            IExplosiveItem ex = null; Item item = null;
             try
             {
-                var item = Singleton<ItemFactory>.Instance.CreateItem(MongoID.Generate(true).ToString(), b.Tpl, null);
+                item = Singleton<ItemFactory>.Instance.CreateItem(MongoID.Generate(true).ToString(), b.Tpl, null);
                 ex = b.Grenade ? item as ThrowWeap as IExplosiveItem : item?.GetItemComponent<ExplosiveAmmoComponent>();
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] explosive item: " + e.Message); }
@@ -525,7 +490,7 @@ namespace Atsuko.BloodFlow
             try
             {
                 if (Singleton<Effects>.Instantiated && !string.IsNullOrEmpty(b.Effect)) Singleton<Effects>.Instance.EmitGrenade(b.Effect, at, Vector3.up);
-                Grenade.Explosion(null, ex, at, gw.MainPlayer != null ? gw.MainPlayer.ProfileId : null, gw.SharedBallisticsCalculator, null, Vector3.up * 0.08f);
+                Grenade.Explosion(null, ex, at, gw.MainPlayer != null ? gw.MainPlayer.ProfileId : null, gw.SharedBallisticsCalculator, item, Vector3.up * 0.08f);
                 return null;
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test blast: " + e); return "blast failed (log)"; }

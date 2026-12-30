@@ -1,8 +1,3 @@
-// Blood Flow 0.13.0: a stream of blood in the air (a gush, a spurt, the slow pour) drawn as one smooth tube (StreamTube.cs builds it
-// every frame along the drops, thickness changing along it). Wet, glossy, deep red; thin parts lighter and more see-through looking;
-// a faint glow at its edges (light passing through thin blood) so it still reads red in a dark room; small ripples slide along it.
-// uv.x = round the tube, uv.y = metres along it from the source; uv2.x = how old that part is (s), uv2.y = its radius (m).
-// Same own deferred G-buffer pass as the other Blood Flow / Gore shaders (Tarkov's light buffer encoding, _LightBuffer).
 Shader "Atsuko/BloodFlow/Stream"
 {
     Properties
@@ -40,7 +35,7 @@ Shader "Atsuko/BloodFlow/Stream"
             {
                 so o;
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.pos = UnityObjectToClipPos(i.vertex);   // the mesh is in world space (identity matrix)
+                o.pos = UnityObjectToClipPos(i.vertex);
                 o.wp = mul(unity_ObjectToWorld, i.vertex).xyz;
                 o.wn = UnityObjectToWorldNormal(i.normal);
                 o.uv = i.uv; o.info = i.uv2;
@@ -50,16 +45,13 @@ Shader "Atsuko/BloodFlow/Stream"
             {
                 float3 n = normalize(i.wn);
                 float r = i.info.y;
-                // ripples sliding along with the flow (the pattern is tied to the blood: its age), finer round the tube
                 float along = i.uv.y / max(r * 4, 0.004);
                 float h = n1(float2(along * 1.3, i.uv.x * 6)) * 0.6 + n1(float2(along * 3.1 + 7, i.uv.x * 12)) * 0.4;
                 n = bumpFromHeight(i.wp, n, (h - 0.5) * _Ripple);
-                // thin blood lighter and redder; thick darker
                 float thin = saturate(1 - r / 0.008);
                 float3 col = lerp(_Color.rgb, _Thin.rgb, thin * 0.8);
                 col *= 0.9 + 0.2 * n1(float2(along * 0.5, i.uv.x * 3));
                 gout o = gpack(col, _Smooth, n, 1);
-                // the edges glow a little (light through thin blood): added to the light buffer
                 float3 v = normalize(_WorldSpaceCameraPos - i.wp);
                 float rim = pow(1 - saturate(abs(dot(n, v))), 2.5);
                 float3 add = _Thin.rgb * _Glow * (0.35 + rim) * (0.6 + 0.4 * thin);

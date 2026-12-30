@@ -8,13 +8,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.0.66: presets. A preset is a plain text file in BepInEx/config/Atsuko.BloodAndGore presets/<name>.cfg with one
-    // "[Section] Key = value" line per setting (BepInEx's own text form of each value), so presets can be shared and edited.
-    // "Default" is built in: loading it is the same as Reset all to defaults.
-    // The controls are buttons drawn by this mod (F12 and Atsuko's VR Mod Settings both show them). In VR nothing can be typed,
-    // so a new preset is named "Preset N" unless a name was typed into "New preset name" in F12 first.
-    // Left out of presets and of the reset: this section, the internal "Settings copied from the old files" flag, the Atsuko mode
-    // cheat (presets never switch it on) and the one-shot Test switches.
     internal static class Presets
     {
         const string Section = "0. Presets";
@@ -58,8 +51,6 @@ namespace Atsuko.BloodFlow
             if (!names.Contains(selected.Value)) selected.Value = BuiltIn;
         }
 
-        // ---------- drawers (only GUILayout Button / Label: the VR panel copies those) ----------
-        // 1.1.26 hit designer panel
         internal static List<string> Names { get { Rescan(); return names; } }
         internal static string Current => selected != null ? selected.Value : BuiltIn;
         internal static string Status => status;
@@ -106,7 +97,6 @@ namespace Atsuko.BloodFlow
 
         static void Say(string s) { status = s; Plugin.Log.LogInfo("[Presets] " + s); }
 
-        // ---------- actions ----------
         static void Step(int by)
         {
             Rescan();
@@ -127,7 +117,7 @@ namespace Atsuko.BloodFlow
 
         static bool InPreset(ConfigDefinition d) =>
             d.Section != Section
-            && d.Section != QuickF12.Section   // 1.2.79: copies of real settings
+            && d.Section != QuickF12.Section
             && d.Key != "Settings copied from the old files"
             && d.Key != "Atsuko mode"
             && !d.Key.StartsWith("Test", StringComparison.OrdinalIgnoreCase);
@@ -208,9 +198,9 @@ namespace Atsuko.BloodFlow
             {
                 foreach (var kv in Entries())
                 {
-                    // 1.0.99: presets saved before the new F12 layout name the setting's old section
                     if (!values.TryGetValue(kv.Key.Section + "\n" + kv.Key.Key, out var v)
-                        && !(Layout.OldSection(kv.Key) is string os && values.TryGetValue(os + "\n" + kv.Key.Key, out v))) { kept++; continue; }   // setting newer than the preset
+                        && !(Layout.OldSection(kv.Key) is string os && values.TryGetValue(os + "\n" + kv.Key.Key, out v))
+                        && !(Layout.PrevSection(kv.Key) is string ps && values.TryGetValue(ps + "\n" + kv.Key.Key, out v))) { kept++; continue; }
                     try { kv.Value.SetSerializedValue(v); set++; } catch { bad++; }
                 }
             }
@@ -222,7 +212,7 @@ namespace Atsuko.BloodFlow
         {
             int n = 0;
             bool save = cfg.SaveOnConfigSet; cfg.SaveOnConfigSet = false;
-            try { foreach (var kv in Entries()) { if (kv.Value == Plugin.ImpactLib) continue; kv.Value.BoxedValue = value(kv.Value); n++; } }   // 1.2.26: your impact library stays (it is a library, like the presets)
+            try { foreach (var kv in Entries()) { if (kv.Value == Plugin.ImpactLib) continue; kv.Value.BoxedValue = value(kv.Value); n++; } }
             finally { cfg.SaveOnConfigSet = save; cfg.Save(); }
             selected.Value = BuiltIn;
             Say($"All {n} settings back to {what}");

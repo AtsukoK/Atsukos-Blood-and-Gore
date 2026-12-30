@@ -2,22 +2,30 @@
 
 [Discord](https://discord.gg/sPKzxj6j3R) · [Patreon](https://www.patreon.com/cw/AtsukoK) · [Ko-fi](https://ko-fi.com/atsukok)
 
-Client mod for SPT Tarkov, made with VR (SPT-VR) in mind. Blood that lasts and moves,
-wounds and trickles on bodies, pools that spread and pour over edges, directional wall spatter and runs,
-drips, arterial jets, head blowouts and gore (cuts, stumps, gibs) and dynamic body damage with layered skin/flesh/bones/guts/tissue.
+Client mod for SPT Tarkov, made with VR (SPT-VR) in mind, works flat too. Blood that lasts and moves, wounds and trickles on bodies, pools that spread, wall spatter and runs, arterial jets, head blowouts and gore, and bodies that open up with flesh, ribs and organs inside.
 
-- `src/` — the plugin (Atsuko.BloodAndGore.dll), Gore part in `src/Gore`
-- `unity/BloodFlowAssets` — Unity 2022.3.43f1 project that builds the shaders/textures into Atsuko.BloodAndGore.bundle
-- `tools/` — Python scripts that cut the splat/stamp/drip atlases from the source sheets
-- `Sourceart/` — source art sheets
+## Which download do I need?
 
-## Downloads
+| Your SPT version | Download | Source code |
+|---|---|---|
+| **SPT 4.1.x** | [Blood & Gore 1.4.0](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases/tag/v1.4.0) | branch [`spt-4.1`](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/tree/spt-4.1) |
+| **SPT 5.0.x** | [Blood & Gore 5.7.0](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases/tag/v5.7.0) | branch [`spt-5`](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/tree/spt-5) |
 
-Ready-to-use builds: [Releases](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases) (also on SPT Forge).
+The two are **not interchangeable**: the wrong one will not load. Versions that start with **1** are for SPT 4.1, versions that start with **5** are for SPT 5.
 
-## Support
+## Install
 
-Help and questions: [Discord](https://discord.gg/sPKzxj6j3R). Support my work: [Patreon](https://www.patreon.com/cw/AtsukoK) · [Ko-fi](https://ko-fi.com/atsukok)
+1. Close the game.
+2. Unzip into your SPT client folder (the one with `EscapeFromTarkov.exe`) and overwrite.
+3. In Fika, everyone in the raid **and the host** (a headless host too) needs the same version.
+
+Settings are in the F12 menu.
+
+## This branch: SPT 4.1.x
+
+- `src/`: the plugin, gore part in `src/Gore`
+- `fikalink/`: the Fika part, only loaded when Fika is installed
+- `unity/BloodFlowAssets`: Unity 2022.3.43f1 project that builds `Atsuko.BloodAndGore.bundle`
 
 ## Licence
 

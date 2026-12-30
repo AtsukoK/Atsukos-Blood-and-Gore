@@ -6,16 +6,10 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.0.99: only with "Euphoria Style Physics support" on (off by default: our own systems).
-    // 1.0.59: Euphoria Style Physics (amos.euphoriastylephysics) works on the corpse's own ragdoll: muscles while it dies,
-    // corpses near the player kept physical. When it is installed our own ragdoll physics stay off (it does pushes, blasts,
-    // settling). A body we cut in half gets its waist joints rewired, which its muscles would fight, so we take that body over
-    // through its public CorpseLeaseV1 API (stops the dying motion, and it never wakes that corpse again). Reflection only:
-    // nothing here needs ESP to be installed.
     internal static class EspLink
     {
         const string Guid = "amos.euphoriastylephysics", Owner = "atsuko.bloodandgore";
-        static int state = -1;   // -1 not looked yet, 0 absent, 1 present
+        static int state = -1;
         static MethodInfo acquire;
 
         internal static bool Present
@@ -28,7 +22,6 @@ namespace Atsuko.Gore
                     try
                     {
                         bool there = BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(Guid, out var info) && info.Instance != null;
-                        // 1.0.99 (user): our own ragdoll systems by default; ESP is only worked with when its support is turned on
                         if (there && !Plugin.EspSupport.Value) Plugin.Log.LogInfo("[Gore] Euphoria Style Physics installed, its support is off: our own ragdoll physics run (turn \"Euphoria Style Physics support\" on to hand bodies to it)");
                         if (there && Plugin.EspSupport.Value)
                         {
@@ -44,15 +37,11 @@ namespace Atsuko.Gore
             }
         }
 
-        // 1.2.87: ESP says no while it has not taken the corpse in yet (it does a moment after the ragdoll is made); the answer was
-        // never read, so such a body stayed ESP's: it rebuilt it and put the parts "back on their bones" (torso back at the legs).
-        // Now asked again every 0.25 s for 6 s; a body it still will not give is logged.
         sealed class Ask { public Corpse C; public string Who; public float Until, Next; }
         static readonly System.Collections.Generic.List<Ask> asks = new System.Collections.Generic.List<Ask>();
 
         static bool TryLease(Corpse c) => (bool)acquire.Invoke(null, new object[] { c, Owner });
 
-        // stop its motion on this body for good (cut in half). True when it let go or never had it.
         internal static bool Take(Player p)
         {
             if (!Present || acquire == null || p == null) return true;

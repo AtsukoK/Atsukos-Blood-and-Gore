@@ -8,12 +8,10 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.91.18 (user: other scavs on demand in the test range, for more clothing types): a button / key for another random scav from the
-    // server, and arrows through every top and trousers in the game (scavs, PMCs, bosses), for both dummies or each its own.
     internal static partial class Dummy
     {
-        static Profile altProfile;                                              // the right dummy's own scav ("different clothes")
-        static readonly MongoID?[] topOf = new MongoID?[2], legsOf = new MongoID?[2];   // picked clothes (none = the scav's own)
+        static Profile altProfile;
+        static readonly MongoID?[] topOf = new MongoID?[2], legsOf = new MongoID?[2];
         static List<CustomizationClothing> tops, legs;
         static Dictionary<MongoID, CustomizationSuite> suites;
         static bool fetchingScav;
@@ -36,7 +34,6 @@ namespace Atsuko.BloodFlow
             Plugin.Log.LogInfo($"[Blood & Gore] test range clothes: {tops.Count} tops, {legs.Count} trousers");
         }
 
-        // 1.3.0.7 (user: zombie tops / trousers bug the dummy and their heads stay in the range after clean up): left out of the lists
         static bool Zombie(CustomizationClothing c)
         {
             bool Z(string x) => !string.IsNullOrEmpty(x) && (x.IndexOf("zombie", StringComparison.OrdinalIgnoreCase) >= 0 || x.IndexOf("infected", StringComparison.OrdinalIgnoreCase) >= 0);
@@ -59,11 +56,12 @@ namespace Atsuko.BloodFlow
         }
         static string Label(CustomizationClothing c) => (Group(c) == 0 ? "scav / boss: " : Group(c) == 1 ? "PMC: " : "other: ") + NameOf(c);
 
-        // the picked clothes go on the profile before the body is made
         static void Dress(int i, Profile prof)
         {
             try
             {
+                var want = Environment.GetEnvironmentVariable("BG_SKINTEST_TOP");
+                if (!string.IsNullOrEmpty(want) && !topOf[i].HasValue) { Lists(); var c = tops?.FirstOrDefault(x => x.Prefab.path.IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0 || (x.Name ?? "").IndexOf(want, StringComparison.OrdinalIgnoreCase) >= 0); Plugin.Log.LogInfo("[SkinTest] top asked for: " + want + " -> " + (c != null ? c.Prefab.path : "none")); if (c != null) topOf[i] = c.Id; }
                 if (topOf[i].HasValue)
                 {
                     var id = topOf[i].Value;
@@ -127,7 +125,6 @@ namespace Atsuko.BloodFlow
             finally { fetchingScav = false; }
         }
 
-        // the hit designer's rows
         internal static void ClothesRows(GUIStyle small)
         {
             if (!Can) return;

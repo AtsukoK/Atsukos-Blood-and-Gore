@@ -8,16 +8,10 @@ using BepInEx.Configuration;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.27 (user: "a lot of settings cannot be resized larger than one, or like the streaks width can't be wider than 4"):
-    // the top of the range of blood / gore size, amount, length, width, speed... settings is "Setting ranges stretched (x)" times
-    // its old top. Left alone: chances / shares / odds (above 1 means nothing), angles, ranges below 0, whole-number counts and caps
-    // (an unlimited decal cap once crashed the engine), and the general / game blood / performance / test / designer sections.
-    // BepInEx clips a value to its range when the setting is made, so a value above the old top would be lost at the next start:
-    // after widening, such values are read again from the config file.
     internal static class RangeWiden
     {
         static readonly int[] sections = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18 };
-        static readonly string[] skip = { "chance", "share", "odds", "how often", "(0-1)", "opacity", "brightness", "angle", "degree", "squareness", "square on", "tilt", "turn", "skull", "ribcage size", "inside meat", "outer shell", "chip depth", "bulky gear" };   // + body fit measures
+        static readonly string[] skip = { "chance", "share", "odds", "how often", "(0-1)", "opacity", "brightness", "angle", "degree", "squareness", "square on", "tilt", "turn", "skull", "ribcage size", "inside meat", "outer shell", "chip depth", "bulky gear" };
         static readonly string[] want = { "size", "width", "thick", "length", "long", "amount", "how many", "speed", "reach", "strength", "spread", "(m)", "(x)", " x ",
             "radius", "far", "big", "more", "scale", "stretch", "pieces", "drops", "mist", "flow", "pool", "run", "drip", "spray", "splat", "streak", "blood", "push", "fling", "force" };
         static bool done;
@@ -43,7 +37,6 @@ namespace Atsuko.BloodFlow
                 try { accField.SetValue(e.Description, new AcceptableValueRange<float>(r.MinValue, r.MaxValue * k)); widened[e] = r.MaxValue; }
                 catch { }
             }
-            // values above the old top, clipped when the setting was made: back from the file
             int back = 0;
             try
             {

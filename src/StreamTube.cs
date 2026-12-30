@@ -3,11 +3,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // Blood Flow 0.13.0 (user video: the streams were thin black jagged branching lines): a stream of blood drawn as one smooth tube.
-    // Points are given in order along the stream (from its source outward) with a radius and an age; a run breaks where the next point
-    // is far away (Break). Each run is smoothed (the drops' own jitter made the zig-zag), thinned out to at most MaxPts points, rounded
-    // with a Catmull-Rom curve, and swept with a ring of Sides vertices (parallel-transport frame: no twisting), with round ends.
-    // One mesh per stream, in world space, rebuilt every frame and drawn with BloodStream.shader.
     internal sealed class StreamTube
     {
         internal static Shader Shader;
@@ -32,7 +27,6 @@ namespace Atsuko.BloodFlow
         readonly List<Vector3> v = new List<Vector3>(2048), nm = new List<Vector3>(2048);
         readonly List<Vector2> uv = new List<Vector2>(2048), uv2 = new List<Vector2>(2048);
         readonly List<int> tri = new List<int>(8192);
-        // work lists for one run
         readonly List<Vector3> rp = new List<Vector3>(128), cp = new List<Vector3>(128);
         readonly List<float> rr = new List<float>(128), ra = new List<float>(128), cr = new List<float>(128), ca = new List<float>(128);
 
@@ -69,29 +63,25 @@ namespace Atsuko.BloodFlow
             if ((e - 1 - s) % step != 0) { rp.Add(P[e - 1]); rr.Add(R[e - 1]); ra.Add(A[e - 1]); }
             n = rp.Count;
             if (n < 2) return;
-            // smoothing (ends kept): the jitter of the single drops goes, the stream's own curve stays
             for (int pass = 0; pass < 2 && n >= 3; pass++)
             {
                 Vector3 prev = rp[0];
                 for (int i = 1; i < n - 1; i++) { Vector3 cur = rp[i]; rp[i] = prev * 0.25f + cur * 0.5f + rp[i + 1] * 0.25f; prev = cur; }
             }
-            // rounder: a Catmull-Rom point between every two
             cp.Clear(); cr.Clear(); ca.Clear();
             for (int i = 0; i < n; i++)
             {
                 cp.Add(rp[i]); cr.Add(rr[i]); ca.Add(ra[i]);
                 if (i == n - 1) break;
                 Vector3 p0 = rp[Mathf.Max(0, i - 1)], p1 = rp[i], p2 = rp[i + 1], p3 = rp[Mathf.Min(n - 1, i + 2)];
-                cp.Add((-p0 + 9f * p1 + 9f * p2 - p3) / 16f);   // the curve's middle between p1 and p2
+                cp.Add((-p0 + 9f * p1 + 9f * p2 - p3) / 16f);
                 cr.Add((rr[i] + rr[i + 1]) * 0.5f); ca.Add((ra[i] + ra[i + 1]) * 0.5f);
             }
             n = cp.Count;
-            // the frame
             Vector3 t0 = (cp[1] - cp[0]); if (t0.sqrMagnitude < 1e-10f) t0 = Vector3.down; t0.Normalize();
             Vector3 nrm = Vector3.Cross(t0, Mathf.Abs(t0.y) < 0.9f ? Vector3.up : Vector3.right).normalized;
             int first = v.Count;
             float dist = 0f;
-            // round start: a point a little before the first ring
             AddCap(cp[0] - t0 * cr[0] * 0.8f, t0, ca[0], -cr[0] * 0.8f);
             for (int i = 0; i < n; i++)
             {
@@ -110,7 +100,6 @@ namespace Atsuko.BloodFlow
                 t0 = t;
             }
             AddCap(cp[n - 1] + t0 * cr[n - 1] * 0.8f, t0, ca[n - 1], dist + cr[n - 1] * 0.8f);
-            // triangles: start cap, the rings, end cap (vertex layout: cap0, n rings of Sides, cap1)
             int c0 = first, ring0 = first + 1, c1 = ring0 + n * Sides;
             for (int k = 0; k < Sides; k++) { int k2 = (k + 1) % Sides; tri.Add(c0); tri.Add(ring0 + k2); tri.Add(ring0 + k); }
             for (int i = 0; i < n - 1; i++)

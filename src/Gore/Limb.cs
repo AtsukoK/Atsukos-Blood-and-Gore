@@ -4,31 +4,21 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.0.30 (user: arms and legs had no meat or bones inside, only the damage layers): the first time a limb (upper arm, forearm,
-    // thigh, calf) is hit in cut mode it gets insides, fitted to its drawn skin:
-    //  - a muscle SHELL: an outer tube just under the skin (86 % of the measured radius, station by station, so it follows the limb's
-    //    shape) and an inner tube hugging the bone. Inside faces only (as the rib meat): never seen from outside; through a hole you
-    //    see meat; where a wound's tunnel cuts it, its walls look solid and the bone stays hidden behind the inner tube until the wound
-    //    is deep enough to cut that too.
-    //  - the bone along the joint line (shaft + thicker ends), never cut.
-    // Hits: small holes are skin + cloth only (no red cup: the meat inside shows). A big round, or a second hit within 6 cm, tears a
-    // gash (three overlapping skin holes along the limb + the painted torn edge); hits into a gash eat down to the bone (bone shards
-    // and meat fly out when it gets there) and widen it. A limb that comes off takes its insides with it (Drop; the stump has its own).
     internal static class Limb
     {
         internal sealed class Ins
         {
-            public Transform Bone;                // the limb's cut bone (first bone of the segment)
+            public Transform Bone;
             public GameObject Muscle, BoneGo;
             public MeshRenderer MuscleR;
-            public bool Solid; public MeatMesh.Body Shaped;   // 1.2.91.19: how its meat was made (the settings may change later)
-            public Vector3 A, B;                  // the bone line, local to Bone (joint to next joint)
-            public float Rb, Ri, R0;              // bone radius, inner tube radius, mean limb radius
+            public bool Solid; public MeatMesh.Body Shaped;
+            public Vector3 A, B;
+            public float Rb, Ri, R0;
             public readonly List<Gash> Gashes = new List<Gash>();
         }
         internal sealed class Gash
         {
-            public Vector3 At, In, N;             // skin point, inward direction, outward normal: local to the limb bone
+            public Vector3 At, In, N;
             public float R, SkinR, Depth, ToBone, Long = 0.7f; public int Hits; public bool BoneHit;
         }
 
@@ -48,11 +38,8 @@ namespace Atsuko.Gore
             Vector3 ax = axis / len;
             Vector3 e1 = Vector3.Cross(ax, Mathf.Abs(ax.y) > 0.9f ? Vector3.right : Vector3.up).normalized, e2 = Vector3.Cross(ax, e1);
 
-            // the limb's skin round each station along it: middle and mean radius
             var skin = Cutter.LimbSkin(p, cut);
             var C = new Vector3[K]; var R = new float[K]; var ok = new bool[K];
-            // 1.1.7 (user: the meat tube still popped out on a cut): the skin's radius per sector round each station (limbs are oval, and
-            // gear on one side made the mean too big): the tube follows the nearest skin in each direction, never the mean
             var RS = new float[K, Seg]; var secs = new List<float>[Seg];
             for (int s = 0; s < Seg; s++) secs[s] = new List<float>();
             float sumR = 0f; int nR = 0;
@@ -89,18 +76,17 @@ namespace Atsuko.Gore
                     var l = secs[s];
                     if (l.Count == 0) { RS[k, s] = -1f; continue; }
                     l.Sort();
-                    RS[k, s] = l[Mathf.Min(l.Count - 1, l.Count / 6)];   // a low share: the body's own skin, not the gear over it
+                    RS[k, s] = l[Mathf.Min(l.Count - 1, l.Count / 6)];
                     l.Clear();
                 }
                 C[k] = mid; R[k] = Mathf.Clamp(rs / Mathf.Max(rn, 1), 0.02f, 0.12f); ok[k] = true; sumR += R[k]; nR++;
             }
             if (nR < 3) { Plugin.Detail($"[Gore] limb insides: {cut.name} skin not found ({nR} stations)"); b.Limbs[cut] = new Ins { Bone = cut }; return null; }
             float r0 = sumR / nR;
-            for (int k = 0; k < K; k++) if (!ok[k]) R[k] = r0;   // stations without skin (gaps): the mean, on the bone line
+            for (int k = 0; k < K; k++) if (!ok[k]) R[k] = r0;
             float rb = Mathf.Clamp(r0 * 0.2f, 0.008f, 0.02f), ri = rb * 1.4f;
 
             var ins = new Ins { Bone = cut, Rb = rb, Ri = ri, R0 = r0 };
-            // the pieces: children of the limb bone, unscaled
             GameObject Child(string name)
             {
                 var g = new GameObject(name);
@@ -110,7 +96,6 @@ namespace Atsuko.Gore
                 b.Made.Add(g);
                 return g;
             }
-            // the muscle shell: outer tube (faces out) + inner tube round the bone (faces in)
             var mus = Child("Gore limb muscle");
             var T = mus.transform;
             var ro = new float[K]; var co = new Vector3[K]; var ci = new Vector3[K]; var rin = new float[K];
@@ -119,13 +104,12 @@ namespace Atsuko.Gore
             {
                 float t = Mathf.Lerp(0.07f, 0.93f, k / (K - 1f));
                 Vector3 onBone = P0 + ax * len * t;
-                ro[k] = Mathf.Min(Mathf.Max(R[k] * 0.86f * Plugin.InsideSize.Value, Vector3.Distance(C[k], onBone) + ri + 0.004f), R[k] * 0.9f);   // 1.0.35: smaller, never past 90 % of the skin
-                // 1.1.7: the two stations at each end narrow (the joint bends after the tube is made: the knee / elbow skin folds in)
+                ro[k] = Mathf.Min(Mathf.Max(R[k] * 0.86f * Plugin.InsideSize.Value, Vector3.Distance(C[k], onBone) + ri + 0.004f), R[k] * 0.9f);
                 float endK = k == 0 || k == K - 1 ? 0.78f : k == 1 || k == K - 2 ? 0.9f : 1f;
                 for (int s = 0; s < Seg; s++)
                 {
                     float sr = ok[k] ? RS[k, s] : -1f;
-                    if (sr <= 0f)   // no skin found that way: the smallest neighbour, else the station's mean
+                    if (sr <= 0f)
                     {
                         float a = ok[k] ? RS[k, (s + Seg - 1) % Seg] : -1f, b2 = ok[k] ? RS[k, (s + 1) % Seg] : -1f;
                         sr = a > 0f && b2 > 0f ? Mathf.Min(a, b2) : a > 0f ? a : b2 > 0f ? b2 : R[k];
@@ -137,14 +121,11 @@ namespace Atsuko.Gore
             }
             Vector3 lax = T.InverseTransformDirection(ax).normalized, le1 = T.InverseTransformDirection(e1).normalized, le2 = T.InverseTransformDirection(e2).normalized;
             var outer = Tube(co, ros, lax, le1, le2, false);
-            // 1.2.77 Solid insides (experimental): only the outer tube, drawn as solid meat minus the gash tunnels (the bone shows where
-            // a gash reaches it); its limit for the shader: the bone line out past the tube's ends, as thick as its thickest point
             var shaped = MeatMesh.OnLimbs ? MeatMesh.Ensure(p, b) : null; bool solid = Plugin.SolidInsides.Value && shaped == null;
             ins.Solid = solid; ins.Shaped = shaped;
             Mesh mesh;
             if (shaped != null)
             {
-                // 1.2.91.19: the body's own surface, shrunk (MeatMesh); here only its bone
                 Object.Destroy(outer);
                 MeatMesh.Mark(shaped);
             }
@@ -156,8 +137,9 @@ namespace Atsuko.Gore
                 Clip.Fill(fm, 2f, new Vector3(rmax * 1.05f, 0f, 0f), T.InverseTransformPoint(P0 - ax * rmax), T.InverseTransformPoint(P1 + ax * rmax));
                 mus.AddComponent<MeshFilter>().sharedMesh = mesh;
                 var fmr = mus.AddComponent<MeshRenderer>(); fmr.sharedMaterial = fm;
-                Clip.ApplyFill(fmr, new List<(Vector3, Vector3, float)>());   // 1.2.91: shows under the skin's holes before any gash
+                Clip.ApplyFill(fmr, new List<(Vector3, Vector3, float)>());
             }
+            else if (Voxels.Walls) Object.Destroy(outer);
             else
             {
                 var inner = Tube(ci, rin, lax, le1, le2, true);
@@ -166,11 +148,10 @@ namespace Atsuko.Gore
                 mus.AddComponent<MeshRenderer>().sharedMaterial = MeatMat();
             }
             var mr = mus.GetComponent<MeshRenderer>();
-            OwnedMesh.OwnRenderer(mus);   // 1.2.84
-            if (mr != null) mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // none with the shaped meat
+            OwnedMesh.OwnRenderer(mus);
+            if (mr != null) mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             ins.Muscle = mus; ins.MuscleR = mr;
 
-            // the bone: a shaft along the joint line with thicker ends, never cut
             var bone = Child("Gore limb bone");
             var BT = bone.transform;
             var bc = new Vector3[K]; var br = new float[K];
@@ -178,7 +159,7 @@ namespace Atsuko.Gore
             {
                 float t = Mathf.Lerp(0.05f, 0.95f, k / (K - 1f));
                 bc[k] = BT.InverseTransformPoint(P0 + ax * len * t);
-                float endK = Mathf.Max(0f, 1f - Mathf.Min(k, K - 1 - k) / 1.5f);   // the two stations at each end swell
+                float endK = Mathf.Max(0f, 1f - Mathf.Min(k, K - 1 - k) / 1.5f);
                 br[k] = rb * (1f + 0.6f * endK);
             }
             var bm = Tube(bc, br, BT.InverseTransformDirection(ax).normalized, BT.InverseTransformDirection(e1).normalized, BT.InverseTransformDirection(e2).normalized, false);
@@ -187,51 +168,43 @@ namespace Atsuko.Gore
             var bR = bone.AddComponent<MeshRenderer>();
             bR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             Gibs.Paint(bone, Gibs.Kind.Bone);
-            OwnedMesh.OwnRenderer(bone);   // 1.2.84 (its mesh; the bone material is shared)
+            OwnedMesh.OwnRenderer(bone);
             ins.BoneGo = bone;
             ins.A = cut.InverseTransformPoint(P0); ins.B = cut.InverseTransformPoint(P1);
             b.Limbs[cut] = ins;
-            ApplyCuts(ins);   // 1.0.36: nothing drawn until a gash opens
+            ApplyCuts(ins);
             Plugin.Detail($"[Gore] limb insides on {p.Profile?.Nickname} {cut.name}: {len:0.000} m long, radius {r0:0.000} m ({nR}/{K} stations), bone {rb:0.000} m");
             return ins;
         }
 
-        // a hit on a limb (cut mode, it did not come off): true = handled
-        // gate (1.0.31): 2 = cut-only mode (rules below); Paint then cut: 1 = the painted wound is deep enough (open a gash), 0 = paint
-        // only (nothing cut, unless it lands in a gash), -1 = no paint there (hit rules, but no plain holes)
         internal static bool Hit(Player p, GoreBody b, Transform hitBone, Vector3 at, Vector3 n, Vector3 dir, bool exits, Vector3 ep, Vector3 en, float strength, bool full, int gate = 2)
         {
             if (gate == 0)
             {
-                // only a hit into a gash already open does something
                 var cb = Cutter.CutBone(hitBone);
                 if (cb == null || !b.Limbs.TryGetValue(cb, out var have) || have.Muscle == null || have.Gashes.Count == 0) return true;
             }
-            // 1.2.89 (user: big arm blowouts with see-through insides do not fit): arms get no gashes. A hit stays painted (paint then
-            // cut) or makes a small shallow hole; the arm can still come off whole (Shots.LimbOpened lets arms through).
             if (IsArm(hitBone))
             {
                 if (gate != 2 || full) return true;
-                try { Ensure(p, b, hitBone); } catch { }   // 1.2.91: the arm's meat, seen through its small holes
-                float ra = Mathf.Min(Plugin.ShotHole.Value * strength, 0.012f);
+                try { Ensure(p, b, hitBone); } catch { }
+                float ra = Mathf.Min(Plugin.HoleR(strength), 0.012f);
                 Cutter.PlainHole(p, b, at, n, hitBone, ra, true);
-                if (exits) Cutter.PlainHole(p, b, ep, en, hitBone, Mathf.Min(ra * 1.4f, 0.015f), true);
+                if (exits) Cutter.PlainHole(p, b, ep, en, hitBone, Plugin.RealSizes.Value ? ra * Plugin.ExitMul(strength) : Mathf.Min(ra * 1.4f, 0.015f), true);
                 return true;
             }
             var ins = Ensure(p, b, hitBone);
             if (ins == null) return false;
             var L = ins.Bone;
-            // into a gash: it eats down to the bone and widens
-            foreach (var g in ins.Gashes)
+            if (!NoGrow) foreach (var g in ins.Gashes)
             {
                 Vector3 gc = L.TransformPoint(g.At);
                 Vector3 gin = L.TransformDirection(g.In).normalized;
-                // near the gash's line from the skin to its bottom
                 float k = Mathf.Clamp(Vector3.Dot(at - gc, gin), -0.02f, Mathf.Max(g.Depth, 0.02f));
                 Vector3 la = L.TransformDirection((ins.B - ins.A).normalized);
                 Vector3 off = at - (gc + gin * k);
-                off -= la * Mathf.Clamp(Vector3.Dot(off, la), -g.R, g.R);   // along the gash (it is long)
-                if (off.magnitude > g.R + 0.03f) continue;
+                off -= la * Mathf.Clamp(Vector3.Dot(off, la), -g.R, g.R);
+                if (off.magnitude > (NoGrow || Voxels.OwnHoles ? g.SkinR * 0.8f : g.R + 0.03f)) continue;
                 Carve(p, b, ins, g, strength);
                 return true;
             }
@@ -244,13 +217,11 @@ namespace Atsuko.Gore
                 Open(p, b, ins, at, n, dir, strength);
                 return true;
             }
-            if (gate != 2) return true;   // paint then cut: small hits stay painted (no plain holes)
-            // a plain hole: skin and cloth only (no red cup), the meat inside shows; an exit the same
+            if (gate != 2) return true;
             if (full) return true;
-            float r = Plugin.ShotHole.Value * strength;
-            // 1.1.9: beside a hole: torn longer toward the hit (Cutter.PlainHole)
+            float r = Plugin.HoleR(strength);
             if (!NearGash(ins, at, 0.03f)) Cutter.PlainHole(p, b, at, n, hitBone, r, true);
-            if (exits && !NearGash(ins, ep, 0.03f)) Cutter.PlainHole(p, b, ep, en, hitBone, r * Mathf.Lerp(1.3f, 2.2f, Mathf.InverseLerp(0.8f, 1.6f, strength)), true);
+            if (exits && !NearGash(ins, ep, 0.03f)) Cutter.PlainHole(p, b, ep, en, hitBone, r * Plugin.ExitMul(strength), true);
             return true;
         }
 
@@ -260,13 +231,14 @@ namespace Atsuko.Gore
             return false;
         }
 
+        static bool NoGrow => Voxels.OwnHoles;
         internal static bool NearGash(Ins ins, Vector3 at, float margin)
         {
-            foreach (var g in ins.Gashes) if ((ins.Bone.TransformPoint(g.At) - at).magnitude < g.SkinR * 1.8f + margin) return true;
+            if (NoGrow) return false;
+            foreach (var g in ins.Gashes) if ((ins.Bone.TransformPoint(g.At) - at).magnitude < (Voxels.OwnHoles ? g.SkinR * 0.8f : g.SkinR * 1.8f + margin)) return true;
             return false;
         }
 
-        // the point on the bone line nearest to w
         static Vector3 OnBone(Ins ins, Vector3 w)
         {
             Vector3 a = ins.Bone.TransformPoint(ins.A), bb = ins.Bone.TransformPoint(ins.B), d = bb - a;
@@ -281,9 +253,8 @@ namespace Atsuko.Gore
             Vector3 bp = OnBone(ins, at);
             Vector3 inw = bp - at; float dist = inw.magnitude;
             inw = dist > 1e-4f ? inw / dist : -n;
-            float r = Mathf.Clamp(ins.R0 * (0.2f + 0.15f * power * power) * Plugin.LimbGashSize.Value * Plugin.CutScale.Value, 0.008f, 0.05f);   // 1.0.36: smaller (user: way too large)
-            bool tear = power >= Plugin.CutAtOnce.Value;   // 1.0.36: only big rounds tear a long gash; others one round opening
-            // three overlapping skin holes along the limb: a long tear
+            float r = Mathf.Clamp(ins.R0 * (0.2f + 0.15f * power * power) * Plugin.LimbGashSize.Value * Plugin.CutScale.Value, 0.008f, 0.05f);
+            bool tear = power >= Plugin.CutAtOnce.Value;
             Vector3 c = Cutter.Hole(p, at, n, L, r, true, 0.02f, 0.1f, false, false);
             if (tear) for (int s = -1; s <= 1; s += 2) Cutter.Hole(p, c + la * s * r * 0.7f, n, L, r * 0.8f, true, 0.02f, 0.1f, false, false);
             float toBone = Mathf.Max(0.005f, (OnBone(ins, c) - c).magnitude - ins.Ri);
@@ -312,8 +283,9 @@ namespace Atsuko.Gore
             Vector3 c = L.TransformPoint(g.At), inw = L.TransformDirection(g.In).normalized, n = L.TransformDirection(g.N).normalized;
             float pw = Mathf.Clamp(power, 0.6f, 2.5f) * Mathf.Max(0.1f, Plugin.CutEase.Value);
             g.Depth = Mathf.Min(g.Depth + g.ToBone * 0.4f * pw, g.ToBone + ins.Rb * 3f);
-            g.R = Mathf.Min(g.R * (1f + 0.07f * pw), Mathf.Max(g.SkinR, ins.R0 * 0.55f));   // 1.0.36: grows less
-            if (g.R > g.SkinR * 1.15f)
+            bool noGrow = Voxels.OwnHoles;
+            if (!noGrow) g.R = Mathf.Min(g.R * (1f + 0.07f * pw), Mathf.Max(g.SkinR, ins.R0 * 0.55f));
+            if (!noGrow && g.R > g.SkinR * 1.15f)
             {
                 Cutter.Hole(p, c, n, L, g.R, true, 0.02f, 0.1f, false, false);
                 g.SkinR = g.R;
@@ -331,8 +303,6 @@ namespace Atsuko.Gore
             Plugin.Detail($"[Gore] limb gash on {p.Profile?.Nickname} {L.name} hit {g.Hits}: r {g.R:0.000} m, depth {g.Depth:0.000} / {g.ToBone:0.000} m{(g.BoneHit ? ", bone showing" : "")}");
         }
 
-        // the muscle shell takes each gash as two tunnels: a sausage along the limb at the skin (the long tear) and one from the skin
-        // inward as deep as the gash (once it passes the inner tube the bone shows)
         static readonly List<(Vector3 a, Vector3 b, float r)> tun = new List<(Vector3, Vector3, float)>();
         static readonly List<Renderer> one = new List<Renderer>(1);
         static MaterialPropertyBlock keepBlock;
@@ -340,7 +310,7 @@ namespace Atsuko.Gore
         static readonly List<MeatMesh.Wound> dents = new List<MeatMesh.Wound>();
         static void ApplyCuts(Ins ins)
         {
-            if (ins.MuscleR == null && ins.Shaped == null) return;
+            if (ins.MuscleR == null && ins.Shaped == null) { if (ins.BoneGo != null) ins.BoneGo.SetActive(ins.Gashes.Count > 0 || !Plugin.PaintFirst); return; }
             var L = ins.Bone;
             Vector3 la = L.TransformDirection((ins.B - ins.A).normalized);
             tun.Clear();
@@ -356,7 +326,7 @@ namespace Atsuko.Gore
                 foreach (var g in ins.Gashes)
                 {
                     Vector3 c = L.TransformPoint(g.At), inw = L.TransformDirection(g.In).normalized;
-                    float deep = Mathf.Min(Mathf.Max(g.Depth, g.R * 0.65f), ins.R0 * 1.15f);   // to the bone, never out of the far side
+                    float deep = Mathf.Min(Mathf.Max(g.Depth, g.R * 0.65f), ins.R0 * 1.15f);
                     dents.Add(MeatMesh.At(L, c, inw, g.R * 0.95f, deep, false));
                     dents.Add(MeatMesh.At(L, c, inw, g.R * 0.75f, deep * 0.6f, false, la, g.R * g.Long));
                 }
@@ -364,11 +334,8 @@ namespace Atsuko.Gore
                 if (ins.BoneGo != null) ins.BoneGo.SetActive(ins.Gashes.Count > 0 || !Plugin.PaintFirst);
                 return;
             }
-            if (ins.Solid) Clip.ApplyFill(ins.MuscleR, tun);   // 1.2.91: + the skin's shader holes
+            if (ins.Solid) Clip.ApplyFill(ins.MuscleR, tun);
             else { one.Clear(); one.Add(ins.MuscleR); Clip.Apply(one, tun); }
-            // 1.0.36 (user: a slight outline of the meat through the limb's skin, and big black rings round the legs seen from the feet:
-            // the tube's open ends / where it pokes out at a narrow ankle or bent knee): the muscle is drawn only in balls round the
-            // gashes (as the torso lining), nowhere else; the bone only once there is a gash
             var mt = ins.MuscleR.transform; float sc = Mathf.Max(1e-5f, mt.lossyScale.x);
             int n = 0;
             for (int i = ins.Gashes.Count - 1; i >= 0 && n < Clip.Slots; i--)
@@ -384,12 +351,11 @@ namespace Atsuko.Gore
             ins.MuscleR.GetPropertyBlock(keepBlock);
             keepBlock.SetVectorArray("_Keep", keeps);
             keepBlock.SetFloat("_KeepCount", n);
-            keepBlock.SetFloat("_KeepOn", Plugin.PaintFirst ? 1f : 0f);   // cut-only mode makes plain holes too: all of it drawn there
+            keepBlock.SetFloat("_KeepOn", Plugin.PaintFirst ? 1f : 0f);
             ins.MuscleR.SetPropertyBlock(keepBlock);
             if (ins.BoneGo != null) ins.BoneGo.SetActive(ins.Gashes.Count > 0 || !Plugin.PaintFirst);
         }
 
-        // the limb came off (Cutter.Sever): its insides and everything below go
         internal static void Drop(GoreBody b, HashSet<Transform> below)
         {
             var gone = new List<Transform>();
@@ -412,10 +378,7 @@ namespace Atsuko.Gore
             return mm;
         }
 
-        // ---------------- meshes ----------------
 
-        // a closed tube through the stations (centres c, radii r), capped with a point a little past each end. Faces out (inward = true:
-        // faces in). Every triangle is turned to face away from (or towards) its station's centre.
         static Mesh Tube(Vector3[] c, float[] r, Vector3 ax, Vector3 e1, Vector3 e2, bool inward)
         {
             var rr = new float[c.Length, Seg];
@@ -423,7 +386,6 @@ namespace Atsuko.Gore
             return Tube(c, rr, ax, e1, e2, inward);
         }
 
-        // 1.1.7: a radius per station and sector (sector s points along e1 cos a + e2 sin a, a = s / Seg of a turn)
         static Mesh Tube(Vector3[] c, float[,] r, Vector3 ax, Vector3 e1, Vector3 e2, bool inward)
         {
             var v = new List<Vector3>(); var uv = new List<Vector2>(); var tri = new List<int>(); var ref_ = new List<Vector3>();

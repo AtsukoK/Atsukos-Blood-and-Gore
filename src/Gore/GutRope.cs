@@ -3,11 +3,6 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.2.91.23 (user: simple physics intestines hanging from the torso splits): the user's six gut strips on ropes. A rope = N points
-    // (Verlet), the first two held inside the cut (some ropes are held at both ends: a loop; some have torn loose). The strip's mesh is
-    // skinned to the points, so the bending is done by the graphics card. One bunch per half of a body: the ropes lie on the floor and
-    // on each other, keep out of their own half, and cost nothing once they lie still; they wake when the body moves.
-    // Not parented to the body (it would be taken for one of its skins): goes with the bone it hangs on. Only local, not over Fika.
     internal sealed class GutRope : MonoBehaviour
     {
         const int N = 13;
@@ -21,20 +16,19 @@ namespace Atsuko.Gore
 
         sealed class Rope
         {
-            public Vector3[] P = new Vector3[N], Q = new Vector3[N];           // now, one step ago
-            public Vector3[] Cp = new Vector3[N], Cn = new Vector3[N]; public bool[] On = new bool[N];   // the surface under / in front of it
+            public Vector3[] P = new Vector3[N], Q = new Vector3[N];
+            public Vector3[] Cp = new Vector3[N], Cn = new Vector3[N]; public bool[] On = new bool[N];
             public float Seg, R, Curl; public bool Pin, Loop; public int Marks;
-            public Vector3 A0, A1, B0, B1;                                  // the held points, in the bone's space
+            public Vector3 A0, A1, B0, B1;
             public Vector3 Up;
             public Transform Root; public Transform[] Bones; public SkinnedMeshRenderer Skin; public Vector3 Scale;
-            public GameObject Frozen; public MeshRenderer FR; public Mesh FM;   // 1.2.91.45: a baked copy while asleep
+            public GameObject Frozen; public MeshRenderer FR; public Mesh FM;
         }
 
         Transform hang; bool hung; Vector3 cL, zL; float rad;
         readonly List<Rope> ropes = new List<Rope>();
         float acc, calm, awakeSince, dieAt; bool asleep, shown = true; Vector3 sleepP; Quaternion sleepQ; int tick, since;
 
-        // ---- the strips out of the one model: loose parts, length along z, resting middle line at x = y = 0 ----
         internal static bool Ready()
         {
             if (tried) return strips != null;
@@ -66,7 +60,7 @@ namespace Atsuko.Gore
                     {
                         int i = l[k]; var p = new Vector3(v[i].x - b.center.x, v[i].y - b.center.y, v[i].z - b.min.z);
                         V.Add(p); Nn.Add(nr[i]); U.Add(uv[i]); if (tg.Length > i) T.Add(tg[i]);
-                        U1.Add(p + Vector3.right * done.Count);   // its place at rest: the blood pattern sticks to it (shader _Rest)
+                        U1.Add(p + Vector3.right * done.Count);
                         float t = p.z / seg; int c = Mathf.Clamp(Mathf.RoundToInt(t), 0, N - 1); float f = Mathf.Clamp(t - c, -0.5f, 0.5f);
                         W[k] = new BoneWeight
                         {
@@ -93,8 +87,25 @@ namespace Atsuko.Gore
             return strips != null;
         }
 
-        // C: the middle of the cut (world), z: out of this half, r: the cut's radius, vel: how this half was thrown
-        internal static GutRope Spawn(Transform bone, Vector3 C, Vector3 z, float r, int count, Vector3 vel)
+        bool loose; Transform owner;
+        internal static GutRope Fly(Transform body, Vector3 C, Vector3 dir, int count, float speed) => Spawn(body, C, dir, 0.07f, count, dir * speed, true);
+        internal static int Release(HashSet<Transform> bones, Transform body, Vector3 C)
+        {
+            int n = 0;
+            foreach (var g in all)
+            {
+                if (g == null || g.loose || g.hang == null || !bones.Contains(g.hang)) continue;
+                g.Unfreeze(); g.loose = true; g.owner = body; g.transform.SetPositionAndRotation(g.hang.position, Quaternion.identity); g.hang = g.transform; n++;
+                g.asleep = false; g.calm = 0f; g.acc = 0f; g.since = 0; g.awakeSince = Time.time; g.sleepP = g.hang.position; g.sleepQ = g.hang.rotation;
+                foreach (var o in g.ropes)
+                {
+                    o.Pin = o.Loop = false; Vector3 v = ((o.P[N / 2] - C).normalized + Random.insideUnitSphere + Vector3.up).normalized * Random.Range(1.5f, 4f);
+                    for (int i = 0; i < N; i++) { o.On[i] = false; o.Q[i] = o.P[i] - (v * (0.6f + 0.6f * i / (N - 1f)) + Random.insideUnitSphere * 0.4f) * H; }
+                }
+            }
+            return n;
+        }
+        internal static GutRope Spawn(Transform bone, Vector3 C, Vector3 z, float r, int count, Vector3 vel, bool free = false)
         {
             if (bone == null || count <= 0 || !Ready()) return null;
             if (mat == null) mat = Gibs.GutStripMat();
@@ -103,6 +114,7 @@ namespace Atsuko.Gore
             z.Normalize();
             var g = new GameObject("Gore hanging guts"); g.transform.position = C;
             var b = g.AddComponent<GutRope>();
+            if (free) { b.loose = true; b.owner = bone; bone = g.transform; }
             b.hang = bone; b.hung = true; b.cL = bone.InverseTransformPoint(C); b.zL = bone.InverseTransformDirection(z); b.rad = r;
             b.dieAt = float.MaxValue;
             Vector3 e1 = Vector3.Cross(z, Mathf.Abs(z.y) > 0.9f ? Vector3.right : Vector3.up).normalized, e2 = Vector3.Cross(z, e1);
@@ -114,15 +126,15 @@ namespace Atsuko.Gore
                 float th = Random.Range(0.5f, 0.72f), ln = th * Random.Range(1f, 1.35f);
                 var o = new Rope { Seg = s.Len * ln / (N - 1), R = s.Rad * th * 0.85f, Scale = new Vector3(th, th, ln), Curl = Random.Range(1.6f, 1.9f) };
                 float roll = Random.value;
-                o.Pin = k == 0 || roll > 0.12f; o.Loop = o.Pin && roll > 0.72f;
+                o.Pin = !free && (k == 0 || roll > 0.12f); o.Loop = o.Pin && roll > 0.72f;
                 float a = a0 + k * 2.4f + Random.Range(-0.4f, 0.4f), d = r * Random.Range(0.1f, 0.5f);
                 Vector3 at = C + Side(a) * d, lean = (z + Side(a) * Random.Range(0f, 0.5f)).normalized;
                 o.A0 = bone.InverseTransformPoint(at - z * (o.Seg * 0.75f)); o.A1 = bone.InverseTransformPoint(at + lean * (o.Seg * 0.25f));
                 float a2 = a + Random.Range(1.2f, 2.6f); Vector3 at2 = C + Side(a2) * (r * Random.Range(0.25f, 0.5f));
                 o.B0 = bone.InverseTransformPoint(at2 - z * (o.Seg * 0.75f)); o.B1 = bone.InverseTransformPoint(at2 + z * (o.Seg * 0.25f));
-                // starts as a small coil in the cut and spills out
                 float cr = o.Seg * 0.75f, ph = Random.Range(0f, 6.28f);
                 Vector3 push = vel + lean * Random.Range(0.4f, 1.5f) + Side(Random.Range(0f, 6.28f)) * 0.4f;
+                if (free) push += Random.insideUnitSphere * 2f;
                 if (!o.Pin) push += lean * Random.Range(0.8f, 2f) + Vector3.up * 0.5f;
                 for (int i = 0; i < N; i++)
                 {
@@ -134,7 +146,7 @@ namespace Atsuko.Gore
                 var rg = new GameObject("gut"); rg.transform.SetParent(g.transform, false); o.Root = rg.transform;
                 o.Bones = new Transform[N];
                 for (int i = 0; i < N; i++) { var t = new GameObject("p").transform; t.SetParent(o.Root, false); t.localScale = o.Scale; o.Bones[i] = t; }
-                var sk = rg.AddComponent<SkinnedMeshRenderer>(); ShadowSwitch.Add(sk);   // 1.2.91.42
+                var sk = rg.AddComponent<SkinnedMeshRenderer>(); ShadowSwitch.Add(sk);
                 sk.sharedMesh = s.M; sk.bones = o.Bones; sk.rootBone = o.Root; sk.sharedMaterial = mat; sk.quality = SkinQuality.Bone4;
                 sk.skinnedMotionVectors = false; sk.updateWhenOffscreen = false;
                 sk.localBounds = new Bounds(Vector3.zero, Vector3.one * (o.Seg * (N - 1) * 1.3f));
@@ -157,8 +169,8 @@ namespace Atsuko.Gore
 
         void LateUpdate()
         {
-            if (hung && hang == null) { Destroy(gameObject); return; }
-            bool show = hang.gameObject.activeInHierarchy;
+            if (hung && hang == null || loose && owner == null) { Destroy(gameObject); return; }
+            bool show = (loose ? owner : hang).gameObject.activeInHierarchy;
             if (show != shown) { shown = show; foreach (var o in ropes) { if (o.Skin != null) o.Skin.enabled = show; if (o.Frozen != null) o.Frozen.SetActive(show && !suspended); } }
             if (!show) return;
             float now = Time.time;
@@ -166,7 +178,6 @@ namespace Atsuko.Gore
             {
                 if ((hang.position - sleepP).sqrMagnitude < 0.004f * 0.004f && Quaternion.Angle(hang.rotation, sleepQ) < 1.5f)
                 {
-                    // 1.2.91.45: lying still: drawn from a baked copy (no skinning every frame); its shadow follows the switch
                     if (!frozen && BodyFreeze.On && now >= freezeAt) Freeze();
                     else if (frozen && !BodyFreeze.On) Unfreeze();
                     if (frozen) foreach (var o in ropes) if (o.FR != null && o.Skin != null && o.FR.shadowCastingMode != o.Skin.shadowCastingMode) o.FR.shadowCastingMode = o.Skin.shadowCastingMode;
@@ -178,20 +189,16 @@ namespace Atsuko.Gore
             acc = Mathf.Min(acc + Time.deltaTime, H * 3.01f);
             bool any = false; float most = 0f;
             while (acc >= H) { acc -= H; most = Mathf.Max(most, Step()); any = true; }
-            // 1.3.0.11 (user: guts move in slow frames): drawn every frame, between the last two steps (the physics stays 60 a second,
-            // a VR headset shows 90+); before, frames without a step showed the old pose again
-            transform.position = hang.position;   // the test room clears by place
+            transform.position = hang.position;
             float alpha = Mathf.Clamp01(acc / H);
             foreach (var o in ropes) Draw(o, alpha);
             if (!any) return;
             calm = most < 0.03f ? calm + Time.deltaTime : 0f;
-            // still, or 7 s of small twitching while the body itself lies still
             bool bodyStill = (hang.position - sleepP).sqrMagnitude < 0.004f * 0.004f;
             if (!bodyStill) { awakeSince = now; sleepP = hang.position; since = 0; }
             if (calm > 0.7f || now - awakeSince > 7f) { asleep = true; sleepP = hang.position; sleepQ = hang.rotation; freezeAt = now + 0.5f; }
         }
 
-        // 1.2.91.45: the strips baked as they lie (a plain mesh each), the skinned ones not drawn; undone when it wakes
         bool frozen; float freezeAt; static bool suspended;
         void Freeze()
         {
@@ -228,7 +235,6 @@ namespace Atsuko.Gore
         }
         static int freezeLogs;
         internal static int GutsFrozen;
-        // performance check: drawn skinned for a moment
         internal static void SuspendAll(bool on)
         {
             suspended = on;
@@ -237,22 +243,20 @@ namespace Atsuko.Gore
                     if (o.Frozen != null) { o.Frozen.SetActive(!on && b.shown); if (o.Skin != null) o.Skin.forceRenderingOff = !on; }
         }
 
-        // one step of 1/60 s; returns the fastest point (m/s)
         internal float Step()
         {
             tick++;
             int mask = Atsuko.BloodFlow.Spray.WorldMask; if (mask == 0) mask = Physics.DefaultRaycastLayers;
             Vector3 C = hang.TransformPoint(cL), z = hang.TransformDirection(zL).normalized, g = Physics.gravity * (H * H);
-            since++; float damp = Mathf.Lerp(0.988f, 0.86f, (since - 150) / 240f);   // comes to rest for sure: thicker after 2.5 s without the body moving
+            since++; float damp = Mathf.Lerp(0.988f, 0.86f, (since - 150) / 240f);
             foreach (var o in ropes)
             {
                 Vector3 a0 = hang.TransformPoint(o.A0), a1 = hang.TransformPoint(o.A1), b0 = hang.TransformPoint(o.B0), b1 = hang.TransformPoint(o.B1);
-                // the body was set somewhere else (a synced body, a replay jumped): along with it
                 if (o.Pin) { var jump = a0 - o.P[0]; if (jump.sqrMagnitude > 1f) for (int i = 0; i < N; i++) { o.P[i] += jump; o.Q[i] += jump; o.On[i] = false; } }
                 for (int i = 0; i < N; i++)
                 {
                     var p = o.P[i]; var d = (p - o.Q[i]) * damp;
-                    if (d.sqrMagnitude > 0.2f * 0.2f) d = d.normalized * 0.2f;   // 12 m/s at most
+                    if (d.sqrMagnitude > 0.2f * 0.2f) d = d.normalized * 0.2f;
                     o.Q[i] = p; var to = p + d + g;
                     Feel(o, i, p, to, mask);
                     o.P[i] = to;
@@ -261,7 +265,7 @@ namespace Atsuko.Gore
                 {
                     if (o.Pin) { o.P[0] = a0; o.P[1] = a1; if (o.Loop) { o.P[N - 1] = b0; o.P[N - 2] = b1; } }
                     for (int i = 0; i + 2 < N; i++)
-                    {   // never folded sharply, a little curled
+                    {
                         var d = o.P[i + 2] - o.P[i]; float l = d.magnitude; if (l < 1e-5f) continue;
                         float lo = o.Seg * 1.35f, hi = o.Seg * o.Curl, k = l < lo ? (lo - l) * 0.25f : l > hi ? (hi - l) * 0.04f : 0f;
                         if (k == 0f) continue;
@@ -272,7 +276,7 @@ namespace Atsuko.Gore
                         var d = o.P[i + 1] - o.P[i]; float l = d.magnitude; if (l < 1e-5f) continue;
                         d *= (l - o.Seg) / l * 0.5f; o.P[i] += d; o.P[i + 1] -= d;
                     }
-                    if ((it & 1) == 1) for (int i = 2; i < N; i++) { if (o.Loop && i >= N - 2) break; KeepOut(o, i, C, z); Floor(o, i); }
+                    if ((it & 1) == 1) for (int i = loose ? 0 : 2; i < N; i++) { if (o.Loop && i >= N - 2) break; if (!loose) KeepOut(o, i, C, z); Floor(o, i); }
                 }
                 if (o.Pin) { o.P[0] = a0; o.P[1] = a1; if (o.Loop) { o.P[N - 1] = b0; o.P[N - 2] = b1; } }
             }
@@ -285,7 +289,7 @@ namespace Atsuko.Gore
                     {
                         var d = o.P[i] - o.Cp[i]; float h = Vector3.Dot(d, o.Cn[i]);
                         if (h < o.R * 1.15f)
-                        {   // wet: slides a little, sticks
+                        {
                             var v = o.P[i] - o.Q[i]; float vn = Vector3.Dot(v, o.Cn[i]);
                             if (vn < -1.2f * H && o.Marks < 2 && i % 4 == 2) { o.Marks++; Blood.GibHit(o.Cp[i], o.Cn[i], v / H, 0.03f); }
                             if (h < o.R) o.P[i] += o.Cn[i] * (o.R - h);
@@ -298,13 +302,12 @@ namespace Atsuko.Gore
             return Mathf.Sqrt(most) / H;
         }
 
-        // what lies under the point (looked at every other step), or in its way when it is fast
         void Feel(Rope o, int i, Vector3 p, Vector3 to, int mask)
         {
             var d = to - p; float l = d.magnitude;
             if (l > o.R * 0.6f && Physics.Raycast(p, d / l, out var h, l + o.R, mask, QueryTriggerInteraction.Ignore)) { o.On[i] = true; o.Cp[i] = h.point; o.Cn[i] = h.normal; return; }
             if (((i + tick) & 1) != 0) return;
-            if (o.On[i] && o.Cn[i].y < 0.4f && Mathf.Abs(Vector3.Dot(p - o.Cp[i], o.Cn[i])) < o.R * 1.5f && (tick & 7) != 0) return;   // at a wall
+            if (o.On[i] && o.Cn[i].y < 0.4f && Mathf.Abs(Vector3.Dot(p - o.Cp[i], o.Cn[i])) < o.R * 1.5f && (tick & 7) != 0) return;
             o.On[i] = Physics.Raycast(p + Vector3.up * 0.12f, Vector3.down, out h, 0.32f, mask, QueryTriggerInteraction.Ignore);
             if (o.On[i]) { o.Cp[i] = h.point; o.Cn[i] = h.normal; }
         }
@@ -316,7 +319,6 @@ namespace Atsuko.Gore
             if (h < o.R && h > -0.25f) o.P[i] += o.Cn[i] * (o.R - h);
         }
 
-        // not inside its own half: a round block behind the cut
         void KeepOut(Rope o, int i, Vector3 C, Vector3 z)
         {
             var d = o.P[i] - C; float s = Vector3.Dot(d, z);
@@ -327,7 +329,6 @@ namespace Atsuko.Gore
             else if (r > 1e-4f) o.P[i] += side * ((R - r) / r * 0.5f);
         }
 
-        // the ropes lie on each other, not through each other
         void Apart()
         {
             for (int a = 0; a < ropes.Count; a++)
@@ -350,7 +351,7 @@ namespace Atsuko.Gore
             if (o.Root == null) return;
             for (int i = 0; i < N; i++) X[i] = Vector3.LerpUnclamped(o.Q[i], o.P[i], alpha);
             if (o.Pin && hang != null)
-            {   // the held ends where the body is this frame (it moves every frame, the steps do not)
+            {
                 X[0] = hang.TransformPoint(o.A0); X[1] = hang.TransformPoint(o.A1);
                 if (o.Loop) { X[N - 1] = hang.TransformPoint(o.B0); X[N - 2] = hang.TransformPoint(o.B1); }
             }
@@ -362,9 +363,8 @@ namespace Atsuko.Gore
                 t = t.sqrMagnitude > 1e-9f ? t.normalized : Vector3.forward;
                 up -= t * Vector3.Dot(up, t); if (up.sqrMagnitude < 1e-6f) up = Vector3.Cross(t, Mathf.Abs(t.y) > 0.9f ? Vector3.right : Vector3.up);
                 up.Normalize(); if (i == 0) o.Up = up;
-                // lying on something: the flat side down
                 Vector3 u = up;
-                if (o.On[i] && Vector3.Dot(X[i] - o.Cp[i], o.Cn[i]) < o.R * 1.6f) { var n = o.Cn[i] - t * Vector3.Dot(o.Cn[i], t); if (n.sqrMagnitude > 0.05f) { n.Normalize(); if (Vector3.Dot(n, up) < 0f) n = -n; u = Vector3.Slerp(up, n, 0.6f); up = u; } }   // carried on to the next point: no flips, which pinch the skin
+                if (o.On[i] && Vector3.Dot(X[i] - o.Cp[i], o.Cn[i]) < o.R * 1.6f) { var n = o.Cn[i] - t * Vector3.Dot(o.Cn[i], t); if (n.sqrMagnitude > 0.05f) { n.Normalize(); if (Vector3.Dot(n, up) < 0f) n = -n; u = Vector3.Slerp(up, n, 0.6f); up = u; } }
                 o.Bones[i].SetPositionAndRotation(X[i], Quaternion.LookRotation(t, u));
             }
         }

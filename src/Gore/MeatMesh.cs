@@ -3,32 +3,20 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.2.91.19 (user: a cheaply shaped mesh of meat as a third option; the middle of the chest open; fitted to arms, legs and groin):
-    // the meat is the body's OWN surface (a lighter LOD of each garment / skin), shrunk a few mm inward and on the same bones, so it
-    // bends with knees, hips and ragdolls and has no gap at the groin or shoulders.
-    //   torso: a wall of meat (thinner over the ribs, thick round the belly and hips), hollow inside: an opening goes through it and
-    //          shows the ribs and guts, with the far wall behind them
-    //   arms, legs: the surface alone; each wound presses a bowl into it (down to the bone for a gash)
-    // Worked out once per wound (finer triangles only round wounds) on a background thread (25-55 ms for a body with 8 wounds in the
-    // editor test: a hitch on the main one), nothing per pixel or per frame. Drawn by GoreMeat.shader.
     internal static class MeatMesh
     {
-        // a wound, kept on a bone: skin point, way in, long axis
         internal struct Wound { public Transform Bone; public Vector3 A, D, L; public float R, Depth, Long; public bool Hole; }
         internal static Wound At(Transform bone, Vector3 a, Vector3 dir, float r, float depth, bool hole, Vector3 longAxis = default, float longHalf = 0f)
             => new Wound { Bone = bone, A = bone.InverseTransformPoint(a), D = bone.InverseTransformDirection(dir).normalized,
                            L = longHalf > 0f ? bone.InverseTransformDirection(longAxis).normalized : Vector3.zero, R = r, Depth = depth, Long = longHalf, Hole = hole };
 
-        // one garment's shrunk surface in its rest pose (metres), shared by every body that wears it
         sealed class Shape
         {
-            public Vector3[] P, N, O, I;        // skin point, smooth normal, meat outside, meat inside (torso wall)
-            public BoneWeight[] W; public int[] T; public float[] Torso; public float K;   // K: metres per mesh unit
+            public Vector3[] P, N, O, I;
+            public BoneWeight[] W; public int[] T; public float[] Torso; public float K;
             public bool Ready, Bad;
-            // read from the mesh on the main thread, worked out on the other one (Build)
             public Vector3[] RawV; public int[] RawT; public BoneWeight[] RawW; public int[] Part; public float[] WallOf; public Vector3[] At; public bool[,] Line;
         }
-        // a piece worked out: lists kept for the next one
         sealed class Result
         {
             public Piece Q; public bool[] Off, Up; public Matrix4x4[] Mats; public bool Half;
@@ -47,13 +35,14 @@ namespace Atsuko.Gore
         static int logs;
         internal static Shader Shader;
 
-        internal static bool OnTorso => Plugin.ShapedMeat != null && Plugin.ShapedMeat.Value && Shader != null;
+        internal static bool OnTorso => Plugin.ShapedMeat != null && Plugin.ShapedMeat.Value && Shader != null && (!Voxels.Walls || Layered.On);
         internal static bool OnLimbs => OnTorso && Plugin.ShapedLimbs.Value;
 
-        // the body's meat, made on first use; null: none can be made (its meshes cannot be read): the other ways are used
         internal static Body Ensure(EFT.Player p, GoreBody b)
         {
             if (b.Meat != null) return all.ContainsKey(b.Meat) ? b.Meat : null;
+            float lu = Layered.On ? (Plugin.LayerDepth != null ? Plugin.LayerDepth.Value : 2f) / 100f + 0.006f : 0f;
+            if (Mathf.Abs(lu - LayerUnder) > 1e-4f) { LayerUnder = lu; shapes.Clear(); }
             var m = b.Meat = new Body { B = b, Root = ((Component)p).transform };
             var w = System.Diagnostics.Stopwatch.StartNew();
             var made = new List<Piece>();
@@ -105,9 +94,8 @@ namespace Atsuko.Gore
         }
         internal static void Renderers(List<Renderer> into) { foreach (var kv in all) foreach (var q in kv.Value) if (q.R != null && q.R.enabled) into.Add(q.R); }
 
-        // each frame: hand one changed body to the thread, or put one finished piece on screen
         static readonly List<Result> results = new List<Result>();
-        static int jobs, put; static volatile int stage;   // stage 0 idle, 1 at work, 2 done
+        static int jobs, put; static volatile int stage;
         static Body at; static double workMs, mainMs; static System.Exception failed;
         internal static void Tick()
         {
@@ -127,7 +115,7 @@ namespace Atsuko.Gore
             }
             if (jobs == 0) { bool gone = true; foreach (var q in ps) if (q.R != null) gone = false; if (gone) all.Remove(m); return; }
             mainMs = w.Elapsed.TotalMilliseconds; stage = 1;
-            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            Crew.Queue(_ =>
             {
                 var tw = System.Diagnostics.Stopwatch.StartNew();
                 try { for (int i = 0; i < jobs; i++) { Build(results[i].Q.S); Press(results[i]); } } catch (System.Exception e) { failed = e; }
@@ -169,7 +157,6 @@ namespace Atsuko.Gore
             foreach (var g in gone) shapes.Remove(g);
         }
 
-        // ---------------- the source: one LOD of each garment ----------------
         static string Stem(string n)
         {
             n = n.ToLowerInvariant(); int k = n.LastIndexOf("lod");
@@ -178,6 +165,7 @@ namespace Atsuko.Gore
             return n.Substring(0, k) + n.Substring(e);
         }
         static int Tris(Mesh m) { long c = 0; for (int i = 0; i < m.subMeshCount; i++) c += m.GetIndexCount(i); return (int)(c / 3); }
+        internal static List<SkinnedMeshRenderer> Sources(EFT.Player p) => Pick(Cutter.MeatSkins(p));
         static List<SkinnedMeshRenderer> Pick(List<SkinnedMeshRenderer> skins)
         {
             const int Most = 6500;
@@ -188,10 +176,9 @@ namespace Atsuko.Gore
                 string n = s.name.ToLowerInvariant();
                 if (n.Contains("head") || n.Contains("hand") || n.Contains("feet") || n.Contains("boot") || n.Contains("shoe") || n.Contains("hair") || n.Contains("watch")) continue;
                 int t = Tris(s.sharedMesh);
-                if (t < 150) continue;   // a small thing
+                if (t < 150) continue;
                 var g = s.GetComponentInParent<LODGroup>();
                 string key = (g != null ? g.GetInstanceID().ToString() : "") + Stem(s.name);
-                // the finest one within the limit, else the coarsest
                 if (!best.TryGetValue(key, out var h) || (t <= Most ? h.t > Most || t > h.t : t < h.t)) best[key] = (s, t);
             }
             var o = new List<SkinnedMeshRenderer>(); foreach (var kv in best) o.Add(kv.Value.s);
@@ -199,7 +186,6 @@ namespace Atsuko.Gore
         }
 
         static string BoneName(Transform t) { while (t != null && !t.name.StartsWith("Base Human")) t = t.parent; return t != null ? t.name : ""; }
-        // 0 torso, 1 limb, 2 left out (head, hands, feet)
         static int Part(string n)
         {
             if (n.Contains("Upperarm") || n.Contains("Forearm") || n.Contains("Thigh") || n.Contains("Calf")) return 1;
@@ -222,20 +208,19 @@ namespace Atsuko.Gore
                 if (k == 0f && bones[i] != null) k = ((Vector3)(bones[i].localToWorldMatrix * bind[i]).GetColumn(0)).magnitude;
             }
             if (k < 1e-6f) return null;
-            var line = new bool[nb, nb];   // bones in one chain of the same part
+            var line = new bool[nb, nb];
             for (int b = 0; b < nb; b++) for (int x = 0; x < nb; x++)
                 line[b, x] = x != b && part[x] == part[b] && bones[x] != null && bones[b] != null && (bones[x].IsChildOf(bones[b]) || bones[b].IsChildOf(bones[x]));
             var sh = new Shape { K = k, RawV = v, RawT = src.triangles, RawW = bw, Part = part, WallOf = wall, At = at, Line = line };
-            // a mesh of ours (cut already, one body only) is not kept
             if (!src.name.Contains("(gore)")) shapes[src] = sh;
             return sh;
         }
-        internal static bool KeepLayers;   // tests only: as before 1.2.91.20
+        internal static bool KeepLayers;
+        internal static float LayerUnder;
         static void Build(Shape sh)
         {
             if (sh.Ready || sh.Bad) return;
             float k = sh.K; var v = sh.RawV; var bw = sh.RawW; var part = sh.Part; var wall = sh.WallOf; var at = sh.At; int nb = part.Length;
-            // corners split along texture seams are one again
             var map = new Dictionary<Vector3Int, int>(v.Length); var to = new int[v.Length];
             var P0 = new List<Vector3>(); var W0 = new List<BoneWeight>();
             for (int i = 0; i < v.Length; i++)
@@ -264,7 +249,6 @@ namespace Atsuko.Gore
                 T.Add(a); T.Add(b); T.Add(d);
             }
             if (T.Count < 150) { sh.Bad = true; return; }
-            // smooth normals (over the cloth's folds), then the shrunk outside
             var N0 = new Vector3[c];
             for (int i = 0; i < T.Count; i += 3)
             {
@@ -273,8 +257,6 @@ namespace Atsuko.Gore
             }
             for (int i = 0; i < c; i++) N0[i] = (N0[i] * 1e4f).normalized;
             for (int it = 0; it < 3; it++) N0 = Blur(N0, T, 0.6f, true);
-            // 1.2.91.20 (user picture: flat red pieces through a vest and an open shirt): thin cloth with two sides (flaps, collars, hems,
-            // straps) is not a body: no meat from it. Found by the other side of the cloth lying within 2 cm behind a corner
             var thin = new bool[c]; var cell = new Dictionary<Vector3Int, List<int>>(); const float G = 0.02f;
             Vector3Int CellOf(Vector3 p) => new Vector3Int(Mathf.FloorToInt(p.x / G), Mathf.FloorToInt(p.y / G), Mathf.FloorToInt(p.z / G));
             var used = new bool[c]; foreach (int i in T) used[i] = true;
@@ -295,8 +277,6 @@ namespace Atsuko.Gore
                     }
                 }
             }
-            // 1.2.91.20: only under the innermost layer: meat made from a jacket over a shirt came out through the shirt. A layer facing the
-            // same way 1.5 - 7 cm further in = this one is clothing over it. Points: corners, edge middles, triangle middles
             var pp = new List<Vector3>(); var pn = new List<Vector3>(); var pc = new Dictionary<Vector3Int, List<int>>();
             void Point(Vector3 p, Vector3 n) { var ck = CellOf(p); if (!pc.TryGetValue(ck, out var cl)) pc[ck] = cl = new List<int>(); cl.Add(pp.Count); pp.Add(p); pn.Add(n); }
             for (int i = 0; i < c; i++) if (used[i]) Point(P0[i], N0[i]);
@@ -332,7 +312,6 @@ namespace Atsuko.Gore
             }
             T.RemoveRange(kept, T.Count - kept);
             if (T.Count < 150) { sh.Bad = true; return; }
-            // the middle line of the part a corner belongs to: the wall never reaches past it
             Vector3 Middle(int i)
             {
                 int b = W0[i].boneIndex0; Vector3 p = P0[i];
@@ -352,10 +331,13 @@ namespace Atsuko.Gore
             {
                 Vector3 mid = Middle(i) - P0[i]; float room = mid.magnitude;
                 Vector3 inw = -N0[i]; if (room > 0.01f && !KeepLayers) inw = (inw + mid / room * (Vector3.Dot(inw, mid) > 0f ? 0.8f : 0f)).normalized;
-                O0[i] = P0[i] - N0[i] * Mathf.Min(0.004f, room * 0.25f);
-                I0[i] = P0[i] + inw * Mathf.Max(0.007f, Mathf.Min(thick[i], room * 0.5f));
+                float od = LayerUnder > 0f ? Mathf.Min(LayerUnder, room * 0.4f) : Mathf.Min(0.004f, room * 0.25f);
+                O0[i] = P0[i] - N0[i] * od;
+                float id = Mathf.Max(0.007f, Mathf.Min(thick[i], room * 0.5f));
+                if (LayerUnder > 0f) id = Mathf.Min(Mathf.Max(id, od + 0.015f), Mathf.Max(room * 0.6f, od + 0.004f));
+                I0[i] = P0[i] + inw * id;
             }
-            for (int it = 0; it < 3; it++) I0 = Blur(I0, T, 0.5f, false);   // the inside wall: soft, no cloth folds
+            for (int it = 0; it < 3; it++) I0 = Blur(I0, T, 0.5f, false);
             sh.P = P0.ToArray(); sh.N = N0; sh.O = O0; sh.I = I0; sh.W = W0.ToArray(); sh.T = T.ToArray(); sh.Torso = torso;
             sh.RawV = null; sh.RawT = null; sh.RawW = null; sh.Line = null; sh.Ready = true;
         }
@@ -375,9 +357,8 @@ namespace Atsuko.Gore
             return s;
         }
 
-        // ---------------- the wounds ----------------
-        struct Dent { public Vector3 A, D, L; public float R, Depth, Long, Seed; public bool Hole; }   // rest pose
-        static readonly List<Wound> world = new List<Wound>();   // here: world points (Bone unused)
+        struct Dent { public Vector3 A, D, L; public float R, Depth, Long, Seed; public bool Hole; }
+        static readonly List<Wound> world = new List<Wound>();
         static readonly List<(Vector3 a, Vector3 b, float r)> skinHoles = new List<(Vector3, Vector3, float)>();
         static readonly List<Dent> dents = new List<Dent>();
         static void Gather(Body m)
@@ -385,13 +366,12 @@ namespace Atsuko.Gore
             world.Clear();
             foreach (var kv in m.Own) foreach (var w in kv.Value)
                 if (w.Bone != null) world.Add(new Wound { A = w.Bone.TransformPoint(w.A), D = w.Bone.TransformDirection(w.D).normalized, L = w.Bone.TransformDirection(w.L), R = w.R, Depth = w.Depth, Long = w.Long, Hole = w.Hole });
-            // the skin's own holes (each layer of clothes and each LOD has its own copy of the same one)
             skinHoles.Clear(); BodyCopy.HoleTunnels(m.Root, skinHoles);
             int own = world.Count;
             foreach (var h in skinHoles)
             {
                 if (world.Count >= 64) break;
-                Vector3 d = (h.b - h.a).normalized, at = h.b - d * Mathf.Clamp(h.r * 1.8f, 0.03f, 0.08f);   // BodyCopy.TryHole: the hole's end is that far under the skin
+                Vector3 d = (h.b - h.a).normalized, at = h.b - d * Mathf.Clamp(h.r * 1.8f, 0.03f, 0.08f);
                 bool dup = false;
                 for (int i = 0; i < world.Count && !dup; i++)
                 {
@@ -415,7 +395,6 @@ namespace Atsuko.Gore
         static long Key(int a, int b) => a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
         static void Tri(List<int> l, int a, int b, int c) { l.Add(a); l.Add(b); l.Add(c); }
 
-        // main thread: where the bones are, and what is gone
         static void Where(Body m, Piece q, Result r)
         {
             int nb = q.Bind.Length; var gb = m.B; bool half = gb.Halved && gb.HalfRoot != null;
@@ -437,7 +416,6 @@ namespace Atsuko.Gore
             var s = r.Q.S; if (!s.Ready) return;
             int c = s.P.Length, nb = r.Q.Bind.Length; mats = r.Mats; var offB = r.Off; var upB = r.Up; bool half = r.Half;
             var ov = r.V; var ouv = r.Uv; var ow = r.Bw; var ot = r.Ti;
-            // where each corner is now (to find the wounds on this surface, whatever the pose)
             if (posed.Length < c) posed = new Vector3[c];
             float inv = 1f / s.K;
             for (int i = 0; i < c; i++)
@@ -450,11 +428,9 @@ namespace Atsuko.Gore
             }
             dents.Clear(); bool open = false;
             foreach (var w in world) if (Land(s, w, out var d)) { dents.Add(d); open |= d.Hole; }
-            // an opening in the jacket also shows the trousers' inside wall (and the other way round)
             foreach (var w in world) open |= w.Hole;
             if (dents.Count == 0 && !open) return;
 
-            // the triangles still on this body: not those of a limb that came off, nor across the cut of a halved body
             P.Clear(); O.Clear(); I.Clear(); N.Clear(); W.Clear(); To.Clear(); tA.Clear(); still.Clear();
             P.AddRange(s.P); O.AddRange(s.O); I.AddRange(s.I); N.AddRange(s.N); To.AddRange(s.Torso);
             var side = new byte[c];
@@ -473,7 +449,6 @@ namespace Atsuko.Gore
                 if (side[a] == 2 || side[a] != side[b] || side[b] != side[d]) continue;
                 Tri(Near(a, b) || Near(b, d) || Near(d, a) ? tA : still, a, b, d);
             }
-            // finer triangles round the wounds (edges are split the same way on both sides: no gaps)
             for (int pass = 0; pass < 5 && P.Count < 14000; pass++)
             {
                 mids.Clear(); tB.Clear(); int before = P.Count;
@@ -483,7 +458,6 @@ namespace Atsuko.Gore
                     int ab = Mid(a, b), bd = Mid(b, d), da = Mid(d, a); int n = (ab >= 0 ? 1 : 0) + (bd >= 0 ? 1 : 0) + (da >= 0 ? 1 : 0);
                     if (n == 0) { Tri(tB, a, b, d); continue; }
                     if (n == 3) { Tri(tB, a, ab, da); Tri(tB, ab, b, bd); Tri(tB, da, bd, d); Tri(tB, ab, bd, da); continue; }
-                    // turned so that the first edge is split (with two: the first and the second)
                     while (!(ab >= 0 && (n == 1 || bd >= 0))) { int x = a; a = b; b = d; d = x; x = ab; ab = bd; bd = da; da = x; }
                     if (n == 1) { Tri(tB, a, ab, d); Tri(tB, ab, b, d); }
                     else { Tri(tB, ab, b, bd); Tri(tB, a, ab, bd); Tri(tB, a, bd, d); }
@@ -492,7 +466,6 @@ namespace Atsuko.Gore
                 if (P.Count == before) break;
             }
             int total = P.Count;
-            // bowls and lumps
             deepAt.Clear();
             for (int i = 0; i < total; i++)
             {
@@ -504,21 +477,20 @@ namespace Atsuko.Gore
                     if (t < -0.03f - d.R || t >= d.Depth) continue;
                     Vector3 e = o - d.D * t; if (d.Long > 0f) e -= d.L * Mathf.Clamp(Vector3.Dot(e, d.L), -d.Long, d.Long);
                     if (e.sqrMagnitude > d.R * d.R * 2f) continue;
-                    float R = d.R * (1.05f + 0.35f * Noise(p * 110f + Vector3.one * d.Seed)), x = e.sqrMagnitude / Mathf.Max(R * R, 1e-8f);
+                    float R = d.R * (LayerUnder > 0f ? 0.95f + 0.35f * Noise(p * 110f + Vector3.one * d.Seed) + 0.3f * Noise(p * 340f + Vector3.one * (d.Seed + 5f)) : 1.05f + 0.35f * Noise(p * 110f + Vector3.one * d.Seed)), x = e.sqrMagnitude / Mathf.Max(R * R, 1e-8f);
                     if (x >= 1f) continue;
                     float push = d.Depth * Mathf.Pow(1f - x, 0.55f) - t;
                     if (push > best) { best = push; way = d.D; }
                 }
                 if (best > 0f)
                 {
-                    if (To[i] > 0.5f) best = Mathf.Min(best, (I[i] - p).magnitude * 0.8f);   // not through the torso's wall
+                    if (To[i] > 0.5f) best = Mathf.Min(best, (I[i] - p).magnitude * 0.8f);
                     deep = Mathf.Clamp01(best / 0.08f);
                 }
                 deepAt.Add(deep);
                 O[i] = p + way * best - n * (0.002f * Noise(p * 70f));
-                I[i] -= n * (0.008f * Noise(p * 45f + new Vector3(9f, 3f, 5f)));   // further into the hollow, never toward the skin
+                I[i] -= n * (0.008f * Noise(p * 45f + new Vector3(9f, 3f, 5f)));
             }
-            // put together: the outside near wounds; the torso's inside wall when it is open; torn walls round the openings
             ov.Clear(); ouv.Clear(); ow.Clear(); ot.Clear(); edges.Clear(); torn.Clear();
             if (outAt.Length < total) { outAt = new int[total + 2000]; inAt = new int[total + 2000]; }
             for (int i = 0; i < total; i++) outAt[i] = inAt[i] = -1;
@@ -530,7 +502,7 @@ namespace Atsuko.Gore
                 int a = tA[i], b = tA[i + 1], d = tA[i + 2];
                 bool tor = To[a] + To[b] + To[d] > 1.5f;
                 if (open && tor && Opened((P[a] + P[b] + P[d]) / 3f, (N[a] + N[b] + N[d]) / 3f)) { torn.Add(Key(a, b)); torn.Add(Key(b, d)); torn.Add(Key(d, a)); continue; }
-                if (Band((P[a] + P[b] + P[d]) / 3f)) Tri(ot, Out(a), Out(b), Out(d));   // 1.2.91.20: only close round a wound (big triangles reached far out under the clothes)
+                if (Band((P[a] + P[b] + P[d]) / 3f)) Tri(ot, Out(a), Out(b), Out(d));
                 if (!open || !tor) continue;
                 Tri(ot, In(a), In(d), In(b));
                 Edge(a, b); Edge(b, d); Edge(d, a);
@@ -542,7 +514,6 @@ namespace Atsuko.Gore
                     int a = still[i], b = still[i + 1], d = still[i + 2];
                     if (To[a] + To[b] + To[d] > 1.5f) Tri(ot, In(a), In(d), In(b));
                 }
-                // only where an opening tore it (not at a collar or hem: a red ring there would show)
                 foreach (var kv in edges)
                 {
                     if (kv.Value == 0 || !torn.Contains(kv.Key)) continue;
@@ -561,7 +532,6 @@ namespace Atsuko.Gore
 
         static void Show(Piece q, bool any)
         {
-            // a skinned renderer keeps buffers sized for the mesh it drew first: off, the mesh given again, on (Cutter.Rebind)
             bool was = q.R.enabled; q.R.enabled = false; q.R.sharedMesh = any ? q.M : null;
             var f = q.R.GetComponent<Follow>(); if (f != null) f.Set(any, was);
         }
@@ -582,7 +552,6 @@ namespace Atsuko.Gore
             w.weight0 /= t; w.weight1 /= t; w.weight2 /= t; w.weight3 /= t; return w;
         }
 
-        // the wound on this surface: the triangle its line goes in through, and from there back to the rest pose
         static bool Land(Shape s, Wound w, out Dent d)
         {
             d = default; float best = w.Hole ? 0.09f : 0.05f; int bi = -1; float bu = 0f, bv = 0f;
@@ -592,7 +561,7 @@ namespace Atsuko.Gore
                 if (w.Hole && s.Torso[a] + s.Torso[b] + s.Torso[c] < 1.2f) continue;
                 Vector3 pa = posed[a], e1 = posed[b] - pa, e2 = posed[c] - pa;
                 Vector3 h = Vector3.Cross(w.D, e2); float det = Vector3.Dot(e1, h);
-                if (det < 1e-12f) continue;   // from outside only
+                if (det < 1e-12f) continue;
                 Vector3 o = w.A - pa; float u = Vector3.Dot(o, h) / det; if (u < 0f || u > 1f) continue;
                 Vector3 x = Vector3.Cross(o, e1); float v = Vector3.Dot(w.D, x) / det; if (v < 0f || u + v > 1f) continue;
                 float t = Mathf.Abs(Vector3.Dot(e2, x) / det);
@@ -624,12 +593,11 @@ namespace Atsuko.Gore
                 float lim = d.R * wide + band + len * 0.6f, far = lim + d.Long + 0.03f; Vector3 o = c - d.A;
                 if (Mathf.Abs(o.x) > far || Mathf.Abs(o.y) > far || Mathf.Abs(o.z) > far) continue;
                 float g = Gap(d, c);
-                if (split && d.Hole && g + len * 0.6f < d.R * 0.8f) continue;   // the middle of an opening is taken out: no finer triangles
+                if (split && d.Hole && g + len * 0.6f < d.R * 0.8f) continue;
                 if (g < lim) return true;
             }
             return false;
         }
-        // the outside is drawn there: the wound and a band round it (elsewhere it stays under the clothes)
         static bool Near(int a, int b) => Within(0.03f, 1.5f, (P[a] + P[b]) * 0.5f, (P[a] - P[b]).magnitude, false);
         static bool Band(Vector3 p)
         {
@@ -686,7 +654,6 @@ namespace Atsuko.Gore
         }
         static float Noise(Vector3 p) => Mathf.Clamp01((Mathf.PerlinNoise(p.x + 100f, p.y + 100f) + Mathf.PerlinNoise(p.y + 137f, p.z + 100f) + Mathf.PerlinNoise(p.z + 171f, p.x + 119f)) / 3f);
 
-        // shown with its garment; not far away or behind a wall
         sealed class Follow : MonoBehaviour
         {
             SkinnedMeshRenderer src, me; Transform body; bool any, last, near = true; float next;
@@ -702,8 +669,8 @@ namespace Atsuko.Gore
                     near = far <= 0f || eye == null || (src.bounds.center - eye.position).sqrMagnitude < far * far || Atsuko.BloodFlow.ScopeReach.Far(src.bounds.center);
                     if (near && body != null && Atsuko.BloodFlow.Sight.Hidden(body, body.position)) near = false;
                 }
-                bool on = any && near && src.enabled && !src.forceRenderingOff;
-                if (on == last) return;   // only on a change (the performance check switches it off by itself)
+                bool on = any && near && src.enabled && (!src.forceRenderingOff || BodyFreeze.IsFrozen(src));
+                if (on == last) return;
                 last = on; me.enabled = on;
             }
         }

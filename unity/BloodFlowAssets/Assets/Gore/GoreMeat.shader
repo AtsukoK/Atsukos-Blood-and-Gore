@@ -1,5 +1,3 @@
-// 1.2.91.19: the shaped meat (MeatMesh.cs): a plain skinned mesh. uv = rest pose point (m) + how deep (0 surface .. 1), so the pattern
-// stays on the meat while the body moves. No tunnels, no depth output, no shadow.
 Shader "Atsuko/Gore/Meat"
 {
     Properties
@@ -17,14 +15,17 @@ Shader "Atsuko/Gore/Meat"
         Pass
         {
             Tags { "LightMode" = "Deferred" }
+            Stencil { Ref 1 WriteMask 3 Comp Always Pass Replace }
             Cull Off
             CGPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 5.0
             #pragma multi_compile_prepassfinal
+            #define GORE_SRC float3(0, 1, 0)
             #include "GoreDeferred.cginc"
             float _Seed, _Bump;
+            sampler2D _BGFleshTex; float _BGReal, _BGMeatTex, _BGSolidBody, _BGSolidDark;
             fixed4 _Muscle, _MuscleDark, _Blood;
             gv2f vert(appdata_full v)
             {
@@ -45,12 +46,23 @@ Shader "Atsuko/Gore/Meat"
                 float deep = saturate(v.uv.x);
                 float lump = n3(q * 2.5) * 0.65 + n3(q * 6) * 0.35, fib = n3(float3(q.x * 15, q.y * 3, q.z * 15));
                 float3 col = lerp(_Muscle.rgb * (0.7 + 0.6 * fib), _MuscleDark.rgb, saturate((0.6 - lump) * 3));
+                if (_BGReal > 0.5 || _BGMeatTex > 0.5)
+                {
+                    float3 an = abs(normalize(v.wn)); float3 tw = pow(an, 3); tw /= max(dot(tw, 1), 1e-4);
+                    float3 Q = v.lp / 0.09 + _Seed;
+                    float3 c = tex2D(_BGFleshTex, Q.yz).rgb * tw.x + tex2D(_BGFleshTex, Q.zx).rgb * tw.y + tex2D(_BGFleshTex, Q.xy).rgb * tw.z;
+                    float3 m = float3(pow(c.r, 1.2) * 0.78, pow(c.g, 1.45) * 0.46, pow(c.b, 1.45) * 0.44);
+                    float f1 = n3(v.lp * float3(420, 140, 420)), f2 = n3(v.lp * 900);
+                    m = lerp(dot(m, float3(0.3, 0.59, 0.11)).xxx, m, 0.92) * (0.72 + 0.4 * f1) * (0.85 + 0.3 * f2);
+                    col = lerp(m, float3(0.10, 0.015, 0.012), saturate((0.5 - lump) * 2.5) * 0.5);
+                }
                 col *= lerp(0.85, 0.5, deep);
                 float pool = saturate((lump - 0.6) * 5) * (0.35 + 0.65 * deep);
                 col = lerp(col, _Blood.rgb, pool);
                 float3 n = normalize(v.wn) * (face < 0 ? -1 : 1);
                 n = bumpFromHeight(v.wp, n, (fib * 0.4 + lump) * _Bump * (1 - pool * 0.7));
                 if (face < 0) col *= 0.5;
+                col *= lerp(1, 0.42, _BGSolidDark * _BGSolidBody);
                 return gpack(col, lerp(0.7, 0.92, pool), n, 1);
             }
             ENDCG

@@ -6,9 +6,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.91.35 (perf, user's 53 blown-open bodies: GPU at 47 %, mod code 0.2 ms, still 40 fps): the frame went to drawing work on
-    // the CPU. Unity's own render counters (they work in release games) and the main / render thread times, read each frame, so the
-    // performance check and the 30 s line can say how many draws, material switches and shadow casters each part adds.
     internal static class RenderStats
     {
         static ProfilerRecorder setPass, draws, batches, shadows, skinned, verts;
@@ -34,7 +31,6 @@ namespace Atsuko.BloodFlow
 
         static long Last(ProfilerRecorder r) { try { return r.Valid ? r.LastValue : -1; } catch { return -1; } }
 
-        // one frame into s
         internal static void Add(ref Sample s)
         {
             if (!started) Start();
@@ -59,15 +55,13 @@ namespace Atsuko.BloodFlow
             return sb.ToString();
         }
 
-        // the 30 s line
         static Sample line;
         internal static void Tick() { Add(ref line); }
         internal static string TakeLine() { var t = Text(line); line = default; return t; }
 
-        // what our extra renderers are, by kind (performance check: one line of the biggest groups)
         internal static string Census(IEnumerable<Renderer> rs)
         {
-            var groups = new Dictionary<string, int[]>();   // count, visible, shadow casting, skinned
+            var groups = new Dictionary<string, int[]>();
             var mats = new HashSet<Material>();
             int total = 0;
             foreach (var r in rs)

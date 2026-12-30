@@ -1,9 +1,3 @@
-// Blood Flow 0.14.0: the burst of blood at a wound in its first half second (in place of HollywoodFX's squib flipbooks).
-// One splat shape from the stamp atlas (Textures/StampAtlas.png, its alpha = how thick the blood is) on a quad that Squib.cs builds
-// every frame (world space, facing the camera or lying along the burst). The shape grows (the quad), then tears apart: the thin parts
-// go first, the thick core last, so it breaks into strands and drops the way the baked liquid flipbooks do. Wet, red, bumpy by thickness.
-// uv = 0..1 on the quad; uv2 = the cell's corner in the atlas; uv3 = (age 0..1, seed, cell size, 0).
-// Same own deferred G-buffer pass as the other Blood Flow / Gore shaders (Tarkov's light buffer encoding, _LightBuffer).
 Shader "Atsuko/BloodFlow/Squib"
 {
     Properties
@@ -43,7 +37,7 @@ Shader "Atsuko/BloodFlow/Squib"
             {
                 so o;
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
-                o.pos = UnityObjectToClipPos(i.vertex);   // world-space mesh (identity matrix)
+                o.pos = UnityObjectToClipPos(i.vertex);
                 o.wp = mul(unity_ObjectToWorld, i.vertex).xyz;
                 o.wn = UnityObjectToWorldNormal(i.normal);
                 o.uv = i.uv; o.cell = i.cell; o.info = i.info;
@@ -55,12 +49,10 @@ Shader "Atsuko/BloodFlow/Squib"
                 float2 uv = saturate(i.uv);
                 float2 auv = i.cell + (uv * 0.96 + 0.02) * cs;
                 float a = tex2D(_StampAtlas, auv).a;
-                float b = tex2Dbias(_StampAtlas, float4(auv, 0, 2.5)).a;     // the same shape blurred: thick cores stay together longer
+                float b = tex2Dbias(_StampAtlas, float4(auv, 0, 2.5)).a;
                 float nz = n1(uv * 7 + seed * 13.1) * 0.6 + n1(uv * 19 + seed * 5.7) * 0.4;
-                float tear = n1(uv * 9 + seed * 3.3) * 0.5 + n1(uv * 21 + seed * 9.1) * 0.35 + n1(uv * 47 + seed * 1.7) * 0.15;   // where the sheet of blood rips first
-                // tearing: the bar rises with age; early on everything that has blood shows, then holes open in the thick middle too
-                // (by the tear noise) until only drops and strands are left
-                float v = (a * 0.6 + b * 0.4) * (0.45 + tear * 1.0 + (nz - 0.5) * 0.12);   // nothing where there is no blood
+                float tear = n1(uv * 9 + seed * 3.3) * 0.5 + n1(uv * 21 + seed * 9.1) * 0.35 + n1(uv * 47 + seed * 1.7) * 0.15;
+                float v = (a * 0.6 + b * 0.4) * (0.45 + tear * 1.0 + (nz - 0.5) * 0.12);
                 float bar = lerp(0.05, 1.3, pow(saturate(t), 0.9));
                 clip(v - bar);
                 float3 n = normalize(i.wn) * (facing > 0 ? 1 : -1);
@@ -69,7 +61,6 @@ Shader "Atsuko/BloodFlow/Squib"
                 float3 col = lerp(_Color.rgb, _Thin.rgb, thin * 0.7);
                 col *= 0.9 + 0.2 * nz;
                 gout o = gpack(col, _Smooth, n, 1);
-                // light through thin blood at the edges: so it reads red, not black, in a dark room
                 float3 vd = normalize(_WorldSpaceCameraPos - i.wp);
                 float rim = pow(1 - saturate(abs(dot(n, vd))), 2);
                 float edge = saturate(1 - (v - bar) / 0.12);

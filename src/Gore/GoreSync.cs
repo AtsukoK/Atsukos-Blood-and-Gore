@@ -4,7 +4,6 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.0.33: Fika-free side of the gore sync (GoreNet holds everything that names Fika types)
     internal static class GoreSync
     {
         internal sealed class Hit
@@ -16,17 +15,15 @@ namespace Atsuko.Gore
             public float Strength, Energy;
         }
 
-        internal static bool Fika;       // Fika is installed (GoreNet.Init ran)
-        // the Fika headless host: no screen, no gore work, only passes the packets on
+        internal static bool Fika;
         internal static bool Headless => Application.isBatchMode || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null;
 
         internal static bool On => Fika && Plugin.SyncGore != null && Plugin.SyncGore.Value && NetInRaid();
         static bool NetInRaid() { try { return GoreNet.InRaid; } catch { return false; } }
 
-        // offline, or the Fika host: the bots live here
         internal static bool OwnsBots()
         {
-            if (!Fika || Atsuko.BloodFlow.Range.InHideout) return true;   // 1.2.0: the hideout is never shared
+            if (!Fika || Atsuko.BloodFlow.Range.InHideout) return true;
             try { return GoreNet.IsServer; } catch { return true; }
         }
 
@@ -35,8 +32,6 @@ namespace Atsuko.Gore
             try { return Singleton<GameWorld>.Instantiated ? Singleton<GameWorld>.Instance.MainPlayer?.ProfileId : null; } catch { return null; }
         }
 
-        // 0 = this machine decides by itself (not synced: no Fika, a bot's shot, shooter unknown), 1 = this machine decides and sends
-        // (its own player fired), 2 = another player's shot: wait for their decision
         internal static int Authority(string shooter)
         {
             if (!On || string.IsNullOrEmpty(shooter)) return 0;

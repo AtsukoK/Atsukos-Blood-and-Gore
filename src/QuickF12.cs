@@ -5,10 +5,6 @@ using BepInEx.Configuration;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.79 (user: a quick access menu in F12 too, the most used switches, at the top): section "0. Quick access" holds a copy of
-    // every QUICK SETTINGS row of the hit designer (Designer.QuickRows: the same list). Each copy is tied to its real setting both
-    // ways (change either, both change; presets and the designer move the copy too). The real setting is the one that counts and is
-    // saved in presets; the copies are left out of presets and the designer's lists.
     internal static class QuickF12
     {
         internal const string Section = "0. Quick access";

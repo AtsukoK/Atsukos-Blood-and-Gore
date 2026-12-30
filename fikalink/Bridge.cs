@@ -11,8 +11,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodAndGore.FikaLink
 {
-    // 1.0.33 gore sync, moved here in 1.0.55 (see FikaLink.csproj). The main DLL talks to it only through Bridge's static members, with
-    // plain types: a hit travels as object[] { Sender, Victim, BonePath, Part, Pellets, Seed, Gate, Neck, WasAlive, At, Dir, N, Strength, Energy }.
     public struct GorePacket : INetSerializable
     {
         public string Sender, Victim, BonePath;
@@ -47,8 +45,6 @@ namespace Atsuko.BloodAndGore.FikaLink
         };
     }
 
-    // 1.2.47 ragdoll sync: one body's ragdoll bone poses from the machine that owns it (see Gore/BodySync.cs).
-    // As object[] { Sender, Victim, Claim, Settled, float[] Data (per bone: px py pz qx qy qz qw) }
     public struct PosePacket : INetSerializable
     {
         public string Sender, Victim; public int Claim; public bool Settled; public float[] Data;
@@ -68,8 +64,6 @@ namespace Atsuko.BloodAndGore.FikaLink
         internal static PosePacket From(object[] a) => new PosePacket { Sender = (string)a[0], Victim = (string)a[1], Claim = (int)a[2], Settled = (bool)a[3], Data = (float[])a[4] };
     }
 
-    // 1.2.47 gore that is not a shot decision (blast on a body, a mod weapon's cut, blood of a hit only its shooter saw), see Gore/GoreOps.cs.
-    // As object[] { Sender, Victim, Kind, Seed, Flags, I1, S1, A, B, C, float[] F }
     public struct OpPacket : INetSerializable
     {
         public string Sender, Victim, S1; public int Kind, Seed, Flags, I1; public Vector3 A, B, C; public float[] F;
@@ -99,12 +93,11 @@ namespace Atsuko.BloodAndGore.FikaLink
 
     public static class Bridge
     {
-        // set by the main DLL before Init
         public static Action<string> Log;
         public static Func<bool> Headless;
         public static Func<string> MyId;
         public static Action<object[]> Received;
-        public static Action<object[]> ReceivedPose, ReceivedOp;   // 1.2.47
+        public static Action<object[]> ReceivedPose, ReceivedOp;
         public static int PosesSent, PosesGot, OpsSent, OpsGot;
 
         public static int Sent, Got, Relayed;
@@ -119,7 +112,7 @@ namespace Atsuko.BloodAndGore.FikaLink
             if (FikaBackendUtils.IsServer)
             {
                 e.Manager.RegisterPacket<GorePacket>(OnHostGot);
-                e.Manager.RegisterPacket<PosePacket>(OnHostPose);   // 1.2.47
+                e.Manager.RegisterPacket<PosePacket>(OnHostPose);
                 e.Manager.RegisterPacket<OpPacket>(OnHostOp);
             }
             else
@@ -144,18 +137,17 @@ namespace Atsuko.BloodAndGore.FikaLink
             var m = Manager;
             if (m == null) return;
             var p = GorePacket.From(hit);
-            m.SendData(ref p, DeliveryMethod.ReliableOrdered);   // client: to the host; host: to every client
+            m.SendData(ref p, DeliveryMethod.ReliableOrdered);
             Sent++;
         }
 
         public static string Stats() => $"{Sent}, got {Got}, relayed {Relayed}; poses sent {PosesSent} got {PosesGot}; ops sent {OpsSent} got {OpsGot}";
 
-        // 1.2.47: client -> host -> every client (the headless host only passes them on); a machine skips its own
         public static void SendPose(object[] a)
         {
             var m = Manager; if (m == null) return;
             var p = PosePacket.From(a);
-            m.SendData(ref p, PoseWay(p));   // 1.2.58: moving poses unreliable + sequenced (a lost one no longer holds back the next)
+            m.SendData(ref p, PoseWay(p));
             PosesSent++;
         }
         public static void SendOp(object[] a)
@@ -193,7 +185,7 @@ namespace Atsuko.BloodAndGore.FikaLink
         static void Take(GorePacket p)
         {
             if (IsHeadless()) return;
-            if (MyId != null && p.Sender == MyId()) return;   // our own, back from the host
+            if (MyId != null && p.Sender == MyId()) return;
             Got++;
             Received?.Invoke(p.ToArray());
         }

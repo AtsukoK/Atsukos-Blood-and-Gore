@@ -6,8 +6,6 @@ using BepInEx.Configuration;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.0.0: Atsuko's Blood Flow + Atsuko's Gore became one plugin (atsuko.bloodandgore.cfg). Once, the values the user had in the two
-    // old files are copied over: section "Blood X" <- atsuko.bloodflow.cfg [X], section "Gore X" <- atsuko.gore.cfg [X], same key.
     internal static class Migrate
     {
         internal static void FromOldFiles(ConfigFile cfg)
@@ -21,7 +19,7 @@ namespace Atsuko.BloodFlow
                 var entries = new List<KeyValuePair<ConfigDefinition, ConfigEntryBase>>(cfg);
                 foreach (var kv in entries)
                 {
-                    string sec = Layout.OldSection(kv.Key) ?? kv.Key.Section;   // 1.0.99: the section it had in the old files' time
+                    string sec = Layout.OldSection(kv.Key) ?? kv.Key.Section;
                     Dictionary<string, string> src = null; string old = null;
                     if (sec.StartsWith("Blood ")) { src = bf; old = sec.Substring(6); }
                     else if (sec.StartsWith("Gore ")) { src = gore; old = sec.Substring(5); }
@@ -39,7 +37,6 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { Plugin.Log.LogError("[Blood & Gore] copying old settings: " + e); }
         }
 
-        // section + "\n" + key -> value, as written in a BepInEx config file
         static Dictionary<string, string> Read(string path)
         {
             if (!File.Exists(path)) return null;

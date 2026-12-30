@@ -5,15 +5,12 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // Test aiming: a laser from the off hand (like SPT-VR's menu laser); green on a bot body. The off-hand trigger makes the chosen
-    // test (hole / cut) where it points. Off in flat mode (no SPT-VR poses).
     static class Laser
     {
         static Transform beam, dot;
         static Material beamM, dotM;
         static bool down;
         static FieldInfo fOffsetter; static bool looked;
-        // SPT-VR's Handedness.OffHandPose / OffHandTrigger (1.0.0: by reflection, so the mod needs no SPT-VR)
         static PropertyInfo pOffHand, pTrigger;
         static object Get(PropertyInfo p, object o) { try { return p?.GetValue(o); } catch { return null; } }
         static T Prop<T>(object o, string name) { var p = o?.GetType().GetProperty(name); var v = p == null ? null : Get(p, o); return v is T t ? t : default; }
@@ -57,7 +54,7 @@ namespace Atsuko.Gore
                     else if (Plugin.LaserDoes.Value == LaserShot.Open) OpenTest(p, h, dir);
                     else if (Plugin.LaserDoes.Value == LaserShot.BlowHead) Head.Chunks(p, Cutter.Get(p), p.PlayerBones?.Head?.Original ?? h.collider.transform, h.point, dir, 1.3f, true, true);
                     else if (Plugin.LaserDoes.Value == LaserShot.HeadThrough && HeadMorph.On && p.PlayerBones?.Head?.Original != null)
-                    {   // 1.2.69: the dynamic head's clean tunnel (a 5.45-class round)
+                    {
                         var hd = p.PlayerBones.Head.Original; var th = HeadShape.Round(HeadMorph.PointIn(hd, h.point), HeadMorph.DirIn(hd, dir), 1f, Plugin.HeadDmg.Value);
                         th.Hole *= Plugin.HeadHoleSize.Value; th.Tunnel = Mathf.Clamp(th.Hole, 0.004f, 0.014f); th.Depth = 0f; th.Crater = 0f;
                         HeadMorph.Add(p, Cutter.Get(p), hd, new System.Collections.Generic.List<HeadShape.Hit> { th });
@@ -69,7 +66,6 @@ namespace Atsuko.Gore
             else if (down && axis < 0.3f) down = false;
         }
 
-        // as a strong round would: the head opens, the chest / belly opens, a limb comes off; the opening where the laser points
         static void OpenTest(Player p, RaycastHit h, Vector3 dir)
         {
             var bpc = h.collider.GetComponent<BodyPartCollider>() ?? h.collider.GetComponentInParent<BodyPartCollider>();
@@ -78,7 +74,6 @@ namespace Atsuko.Gore
             if (part == EBodyPart.Head) Head.OpenAt(p, b, p.PlayerBones?.Head?.Original ?? h.collider.transform, h.point, dir, 1.3f);
             else if (part == EBodyPart.Chest || part == EBodyPart.Stomach)
             {
-                // an opened chest pointed at again near its opening: shoot the ribcage there away a bit more
                 if (b.Torso != null && Cutter.HoleNear(b, h.point, 1.6f)) Torso.Carve(p, b, h.collider.transform, h.point, dir, 1.3f);
                 else Torso.OpenAt(p, b, h.collider.transform, h.point, h.normal, dir, 1.3f);
             }
@@ -86,7 +81,6 @@ namespace Atsuko.Gore
             else Cutter.Hole(p, h.point, h.normal, h.collider.transform, Plugin.ShotHole.Value * 1.3f * 1.5f);
         }
 
-        // the blood side's pool (1.0.0: a direct call, same plugin)
         static void PoolAt(Vector3 at, Vector3 n)
         {
             try { Plugin.Log.LogInfo("[Gore] laser pool: " + Atsuko.BloodFlow.Blood.PoolAt(at, n, true)); }

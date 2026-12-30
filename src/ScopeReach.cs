@@ -4,14 +4,11 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.1.3 (user: sniped kills got no blood past 60 m): while a magnified scope shows its picture, hits and bodies inside that
-    // picture get the longer "Distance in scopes". A place that got it keeps it for a while after the scope is lowered, so a
-    // pool or gush started there does not freeze halfway. Everything outside the scope picture stays at "Distance".
     internal static class ScopeReach
     {
-        const float MaxFov = 30f;        // optic camera vertical FOV (deg) up to which the scope counts as magnified
-        const float Margin = 1.5f;       // metres around the picture edge still counted (a body is not a point)
-        const float KeepRadius = 4f;     // metres: a place kept after scoping covers a falling / sliding body
+        const float MaxFov = 30f;
+        const float Margin = 1.5f;
+        const float KeepRadius = 4f;
         const int KeepMost = 32;
 
         struct Kept { public Vector3 P; public float Until; }
@@ -21,7 +18,7 @@ namespace Atsuko.BloodFlow
         static Vector3 eye, fwd;
         static float cos, reach2;
         static bool failed;
-        internal static int Used;        // far places let through (log)
+        internal static int Used;
 
         static void Refresh()
         {
@@ -40,7 +37,6 @@ namespace Atsuko.BloodFlow
                 if (c == null || !c.isActiveAndEnabled || c.fieldOfView > MaxFov) return;
                 var t = c.transform;
                 eye = t.position; fwd = t.forward;
-                // the scope picture is round: half the vertical FOV, a little extra for the aspect
                 cos = Mathf.Cos(Mathf.Min(c.fieldOfView * 0.6f, 89f) * Mathf.Deg2Rad);
                 float r = Plugin.ScopeDistance.Value;
                 reach2 = r * r;
@@ -49,7 +45,6 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { failed = true; Plugin.Log.LogError("[Blood & Gore] scope distance switched off: " + e); }
         }
 
-        // true if p is beyond the normal distance but should still get blood because of the scope
         internal static bool Far(Vector3 p)
         {
             Refresh();
@@ -65,8 +60,7 @@ namespace Atsuko.BloodFlow
             return false;
         }
 
-        // normal distance or the scope's
-        internal static bool Allowed(Vector3 p, Vector3 cam, float max2) => (p - cam).sqrMagnitude < max2 || Far(p) || TestRoom.In(p);   // 1.1.25 + the test room
+        internal static bool Allowed(Vector3 p, Vector3 cam, float max2) => (p - cam).sqrMagnitude < max2 || Far(p) || TestRoom.In(p);
 
         static void Keep(Vector3 p, float now)
         {

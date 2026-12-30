@@ -6,9 +6,6 @@ using UnityEngine.Rendering;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.10: the hit designer's picture shows your whole third-person body (head, body, gear) instead of the first-person view's
-    // floating arms + legs. The game keeps the body there in first person but draws it as shadow only (PlayerBody.UpdatePlayerRenders);
-    // only for the picture camera's render those renderers are switched to drawn and the first-person hands hidden, then put back.
     internal static class PictureBody
     {
         static bool hooked;
@@ -31,7 +28,7 @@ namespace Atsuko.BloodFlow
         {
             cacheShadow.Clear(); cacheHands.Clear();
             cachedFor = p; nextScan = Time.unscaledTime + 1f;
-            var hands = handSet; hands.Clear();   // 1.2.25: reused (no new set / array each second)
+            var hands = handSet; hands.Clear();
             var body = p.PlayerBody;
             if (body != null && body.BodySkins != null && body.BodySkins.TryGetValue(EBodyModelPart.Hands, out var hs) && hs != null)
                 foreach (var r in hs.GetRenderers()) if (r != null) { hands.Add(r); cacheHands.Add(r); }

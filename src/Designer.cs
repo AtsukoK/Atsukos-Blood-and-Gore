@@ -7,21 +7,10 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.1.26 hit designer (user: "a design app that can configure our blood and gore system ... customize pretty much anything that
-    // happens on hits", "visually see their changes through live pictures or simulations", "a dummy that doesn't die ... it will clean
-    // itself up so you can do it again"). One window (key in F12, default Shift+F7, in a raid):
-    //  - left: what happens (body shot, head shot, killing blow, head blowout, limb off, explosion, knife, shot on the dead) + all /
-    //    changed settings
-    //  - middle: the settings of that event, in the order it happens (every F12 setting has a place: its F12 section is a stage)
-    //  - right: the live test room (TestRoom.cs) with the dummy (Dummy.cs): fire the event's test, the same hit again, cameras you can
-    //    turn with the mouse, marks coloured by what threw them, flight paths, reach rings, what the hit made and what it cost
-    //  - top: profiles (Presets.cs), search, undo
-    // Settings stay the F12 ones (ConfigEntry): the F12 menu keeps working and shows the same values.
     internal static class Designer
     {
         internal static bool Open;
 
-        // ---------------- stages and events ----------------
         sealed class Stage { public string Id, Title; public readonly List<ConfigEntryBase> E = new List<ConfigEntryBase>(); }
         enum Test { Shot, Kill, Knife, Blast, Limb, Dead }
         sealed class Ev { public string Id, Name, Sub; public string[] St; public Test T; public int Part, Round; }
@@ -38,11 +27,7 @@ namespace Atsuko.BloodFlow
             (1, "general", "General"), (11, "game", "Game and HollywoodFX blood"), (19, "perf", "Performance"), (21, "special", "Special requests"),
             (22, "designer", "Hit designer"), (20, "tests", "Tests and debug")
         };
-        // colliders the tests aim at
         static readonly string[] partNames = { "Head", "Neck", "Chest", "Belly", "Arm", "Leg", "Picked" };
-        // 1.3.0.12 (user: point a shot at the body by hand, as a second option next to the set spots): "Picked" = a spot clicked on the
-        // dummy in the picture; kept on that body part (its collider's space) and the shot's direction in the dummy's own space, so it
-        // stays when the dummy turns or a fresh one is put up
         const int Picked = 6;
         static bool picking, hasPick; static EBodyPartColliderType pickPart; static Vector3 pickLocal, pickDirLocal; static string pickName = "";
         static EBodyPartColliderType CurPart => partIx == Picked ? (hasPick ? pickPart : EBodyPartColliderType.RibcageUp) : parts[Mathf.Clamp(partIx, 0, parts.Length - 1)];
@@ -64,7 +49,6 @@ namespace Atsuko.BloodFlow
             string n = t.ToString();
             return n.Contains("Arm") || n.Contains("Thigh") || n.Contains("Calf") || n.Contains("Forearm");
         }
-        // a click in the picture: the ray from the picture's camera through that point, onto the dummy the tests go to
         static void TryPick(Rect drawn, Vector2 mouse)
         {
             picking = false;
@@ -92,12 +76,10 @@ namespace Atsuko.BloodFlow
         }
         static readonly EBodyPartColliderType[] parts = { EBodyPartColliderType.HeadCommon, EBodyPartColliderType.NeckFront, EBodyPartColliderType.RibcageUp,
             EBodyPartColliderType.RibcageLow, EBodyPartColliderType.RightUpperArm, EBodyPartColliderType.RightThigh };
-        // 1.2.4: every caliber in the game (Dummy.Rounds); the load per caliber (-1 = its default)
         static readonly Dictionary<string, int> loadFor = new Dictionary<string, int>();
         static bool roundsMapped, showRounds;
-        static Vector2 roundScroll, rightScroll;   // 1.2.30 rightScroll: everything under the picture scrolls (the fire buttons were cut off)
+        static Vector2 roundScroll, rightScroll;
         static void MapRounds(Ev ev) { if (!roundsMapped) { Dummy.LoadRounds(); if (Dummy.Rounds.Count > 0) { roundsMapped = true; PickRound(Dummy.IndexOf(Dummy.Legacy[Mathf.Clamp(ev.Round, 0, Dummy.Legacy.Length - 1)])); } } }
-        // 1.2.30: left click in the range with no weapon out = Fire test (cleans up first, like the button)
         internal static void ClickFire()
         {
             try
@@ -122,7 +104,7 @@ namespace Atsuko.BloodFlow
             Dummy.LoadRounds();
             if (Dummy.Rounds.Count == 0) return;
             roundIx = (i % Dummy.Rounds.Count + Dummy.Rounds.Count) % Dummy.Rounds.Count;
-            if (calMode && CurRound != null && calSel != CurRound.Cal) { calSel = CurRound.Cal; texts.Clear(); }   // 1.2.20: PER CALIBRE edits the test round's calibre
+            if (calMode && CurRound != null && calSel != CurRound.Cal) { calSel = CurRound.Cal; texts.Clear(); }
         }
         static void PickLoad(int by)
         {
@@ -131,13 +113,12 @@ namespace Atsuko.BloodFlow
             loadFor[r.Cal] = ((cur + by) % r.Loads.Count + r.Loads.Count) % r.Loads.Count;
         }
 
-        // a test round at a part: from where the shot angle settings say, through the part
         static string ShootAt(EBodyPartColliderType t)
         {
             var c = Dummy.Part(t);
             Vector3 aim = c != null ? c.bounds.center : TestRoom.Stand + Vector3.up * 1.2f;
             Vector3 from = TestRoom.MuzzleFor(aim);
-            if (UsePick && t == pickPart && PickAim(out var pa, out var pf)) { aim = pa; from = pf; }   // 1.3.0.12
+            if (UsePick && t == pickPart && PickAim(out var pa, out var pf)) { aim = pa; from = pf; }
             TestRoom.ShotA = from; TestRoom.ShotB = aim; TestRoom.HasShot = true;
             return Dummy.Shoot(roundIx, LoadIx, from, aim);
         }
@@ -157,11 +138,9 @@ namespace Atsuko.BloodFlow
         static readonly List<ConfigEntryBase> allEntries = new List<ConfigEntryBase>();
         static readonly Dictionary<string, ConfigEntryBase> byKey = new Dictionary<string, ConfigEntryBase>();
         static bool mapped;
-        // 1.2.20: the stages a calibre can have its own values in (the rest: one value for every round)
         static readonly Dictionary<ConfigEntryBase, string> stageOf = new Dictionary<ConfigEntryBase, string>();
         static readonly HashSet<string> calStages = new HashSet<string> { "entry", "spray", "behind", "floor", "art", "look", "headblood", "open", "pools", "goregen", "chest", "head", "limbs", "pieces", "rag" };
         static bool CalOk(ConfigEntryBase e) => stageOf.TryGetValue(e, out var id) && calStages.Contains(id);
-        // what a row shows and changes: the master value, or (PER CALIBRE) the calibre's own value / the master it follows
         static object Cur(ConfigEntryBase e) => calMode ? CalOwn.Value(calSel, e) : e.BoxedValue;
         static void Put(ConfigEntryBase e, object v)
         {
@@ -179,22 +158,20 @@ namespace Atsuko.BloodFlow
             var bySec = stageDefs.Where(d => d.sec > 0).ToDictionary(d => d.sec, d => d.id);
             foreach (var kv in Plugin.Cfg.OrderBy(k => k.Key.Section).ThenBy(k => k.Key.Key))
             {
-                var e = kv.Value; if (e == null || kv.Key.Section == QuickF12.Section) continue;   // 1.2.79: F12 copies
+                var e = kv.Value; if (e == null || kv.Key.Section == QuickF12.Section) continue;
                 if (e == Plugin.FlightPathsCfg || e == Plugin.CalibreCfg || e == Plugin.CalibreOwnCfg) continue;
-                if (e == Plugin.DecalPicks || e == Plugin.ImpactUses) { stageOf[e] = "look"; continue; }   // 1.2.22: + impact builder places
-                if (e == Plugin.ImpactLib) continue;   // 1.2.22: the impact builder page   // 1.2.21: its own page (sheets), per calibre like the look stage   // 1.2.18: edited on the PER CALIBRE page   // 1.2.5: edited on its own page
+                if (e == Plugin.DecalPicks || e == Plugin.ImpactUses) { stageOf[e] = "look"; continue; }
+                if (e == Plugin.ImpactLib) continue;
                 string sec = kv.Key.Section; int dot = sec.IndexOf('.');
                 if (dot <= 0 || !int.TryParse(sec.Substring(0, dot), out int n) || n == 0) continue;
                 allEntries.Add(e); byKey[kv.Key.Key] = e;
                 string id = floorKeys.Contains(kv.Key.Key) ? "floor" : bySec.TryGetValue(n, out var s) ? s : "general";
                 stages[id].E.Add(e); stageOf[e] = id;
             }
-            // the floor stage in the order of floorKeys
             var fl = stages["floor"].E; fl.Sort((a, b) => Array.IndexOf(floorKeys, a.Definition.Key).CompareTo(Array.IndexOf(floorKeys, b.Definition.Key)));
             Plugin.Log.LogInfo($"[Blood & Gore] hit designer: {allEntries.Count} settings in {stages.Count} stages");
         }
 
-        // ---------------- state ----------------
         static int evIx, partIx = 2, roundIx = 1, view;
         static bool showAll, showChanged, showHelp = true, freshDummy = true, blastKills = true;
         static string search = "", saveName = "", info = "";
@@ -207,7 +184,6 @@ namespace Atsuko.BloodFlow
         static readonly float[] speeds = { 1f, 0.5f, 0.25f, 0.1f, 0f };
         static readonly string[] speedNames = { "Normal", "1/2", "1/4", "1/10", "Pause" };
 
-        // ---------------- tick ----------------
         internal static void Tick()
         {
             SaveSoon(false);
@@ -217,13 +193,11 @@ namespace Atsuko.BloodFlow
                 KeyGate.Hook();
                 if (Open || !KeyGate.Swallow("hit designer")) Show(!Open);
             }
-            // 1.3.0.8 (user: a quick way to open / close the editor): right click in the test range with no weapon in hand
             else if (Range.Active && Plugin.RangeRightClick != null && Plugin.RangeRightClick.Value && Input.GetMouseButtonDown(1) && !Range.WeaponOut
                 && !FlightPaths.Drawing && (Open || (Cursor.lockState == CursorLockMode.Locked && !KeyGate.Blocked))) Show(!Open);
-            if (!Open) { if (Range.Active && (wantFire || queue.Count > 0)) RunQueue(); return; }   // 1.2.30: click-fire runs with the window shut
+            if (!Open) { if (Range.Active && (wantFire || queue.Count > 0)) RunQueue(); return; }
             if (!World.Ready) { Show(false); return; }
             Map();
-            // 1.2.0: the room, the dummy and the picture live in the test range (Range.cs ticks them); elsewhere: settings only
             bool live = Range.Active && TestRoom.Built;
             if (TestRoom.Live != live) TestRoom.SetLive(live);
             RunQueue();
@@ -257,7 +231,6 @@ namespace Atsuko.BloodFlow
             timeScale = s; Time.timeScale = s;
         }
 
-        // ---------------- the test runner ----------------
         static readonly List<(float at, Action a)> queue = new List<(float, Action)>();
         static bool wantFire, wantSame;
         static float waitUntil;
@@ -280,7 +253,7 @@ namespace Atsuko.BloodFlow
             TestRoom.ClearBlood();
             if (!Dummy.Ready || (freshDummy && Dummy.Dirty))
             {
-                if (Dummy.P != null && freshDummy && Dummy.Dirty) Dummy.RemoveAt(Dummy.Target);   // the range puts it up again (Dummy.EnsureAll)
+                if (Dummy.P != null && freshDummy && Dummy.Dirty) Dummy.RemoveAt(Dummy.Target);
                 wantFire = true; wantSame = same; waitUntil = Time.unscaledTime + 20f;
                 info = "Getting a fresh dummy...";
                 return;
@@ -313,7 +286,7 @@ namespace Atsuko.BloodFlow
                 case Test.Blast:
                     {
                         Dummy.KillNext = blastKills;
-                        Vector3 at = TestRoom.Stand + new Vector3(0.5f, 0.15f, -0.6f);   // 1.2.38: 0.8 m from the dummy (was 1.15 m)
+                        Vector3 at = TestRoom.Stand + new Vector3(0.5f, 0.15f, -0.6f);
                         err = Dummy.Blast(at);
                         After(0.5f, () =>
                         {
@@ -346,7 +319,6 @@ namespace Atsuko.BloodFlow
             info = err ?? $"{ev.Name}: {RoundLabel()} at the {(UsePick ? "picked spot (" + pickName + ")" : partNames[Mathf.Clamp(partIx, 0, Picked)].ToLower())}, hit {seed}{(same ? " (same again)" : "")}";
         }
 
-        // no dummy (Fika client): the spray part of a body hit thrown at the stand-in
         static void SprayOnly()
         {
             var la = Dummy.Load(roundIx, LoadIx);
@@ -367,11 +339,9 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { info = "spray-only test: " + e.Message; }
         }
 
-        // reach rings for the event looked at
         static void Rings()
         {
             TestRoom.Rings.Clear();
-            // 1.2.4: the next test shot drawn in the picture (dashed: where it starts)
             var evv = events[evIx];
             if (Range.Active && (evv.T == Test.Shot || evv.T == Test.Kill || evv.T == Test.Dead || evv.T == Test.Limb))
             {
@@ -380,7 +350,7 @@ namespace Atsuko.BloodFlow
                 var pc = Dummy.Part(pt);
                 Vector3 aim = pc != null ? pc.bounds.center : TestRoom.Stand + Vector3.up * 1.2f;
                 TestRoom.ShotA = TestRoom.MuzzleFor(aim); TestRoom.ShotB = aim; TestRoom.HasShot = true;
-                if (UsePick && pt == pickPart && PickAim(out var pa, out var pf)) { TestRoom.ShotA = pf; TestRoom.ShotB = pa; }   // 1.3.0.12
+                if (UsePick && pt == pickPart && PickAim(out var pa, out var pf)) { TestRoom.ShotA = pf; TestRoom.ShotB = pa; }
             }
             else TestRoom.HasShot = false;
             var ev = events[evIx];
@@ -391,7 +361,6 @@ namespace Atsuko.BloodFlow
             if (ev.Id == "blast") { Ring("Explosion: upper body blast within (m)", new Color(1f, 0.5f, 0.3f, 0.9f)); Ring("Explosion: cut in half within (m)", new Color(1f, 0.25f, 0.25f, 0.9f)); }
         }
 
-        // ---------------- settings: set, undo ----------------
         static readonly List<(ConfigEntryBase e, object old, float at)> undo = new List<(ConfigEntryBase, object, float)>();
         static void Set(ConfigEntryBase e, object v)
         {
@@ -400,7 +369,6 @@ namespace Atsuko.BloodFlow
             if (!(last.e == e && Time.unscaledTime - last.at < 1.2f)) undo.Add((e, e.BoxedValue, Time.unscaledTime));
             else undo[undo.Count - 1] = (e, last.old, Time.unscaledTime);
             if (undo.Count > 200) undo.RemoveAt(0);
-            // 1.2.18: written to disk once the changes stop (a slider drag wrote the whole config file every frame)
             var cf = Plugin.Cfg; bool save = cf != null && cf.SaveOnConfigSet;
             try { if (cf != null) cf.SaveOnConfigSet = false; e.BoxedValue = v; saveAt = Time.unscaledTime + 0.8f; }
             catch (Exception ex) { info = $"{e.Definition.Key}: {ex.Message}"; }
@@ -419,13 +387,12 @@ namespace Atsuko.BloodFlow
             var u = undo[undo.Count - 1]; undo.RemoveAt(undo.Count - 1);
             try { u.e.BoxedValue = u.old; info = $"Undone: {u.e.Definition.Key}"; } catch { }
         }
-        // 1.2.16: changed counts worked out twice a second, not in every GUI pass
         static readonly Dictionary<(List<ConfigEntryBase>, string), (float at, int n)> changedCache = new Dictionary<(List<ConfigEntryBase>, string), (float, int)>();
         static int ChangedIn(List<ConfigEntryBase> list)
         {
             if (list == null) return 0;
             float now = Time.unscaledTime;
-            var key = (list, calMode ? calSel ?? "" : null);   // 1.2.20: master changes, or the calibre's own values
+            var key = (list, calMode ? calSel ?? "" : null);
             if (changedCache.TryGetValue(key, out var c) && now - c.at < 0.5f) return c.n;
             int n = 0; foreach (var e in list) if (Marked(e)) n++;
             changedCache[key] = (now, n);
@@ -451,7 +418,6 @@ namespace Atsuko.BloodFlow
             return h;
         }
 
-        // ---------------- drawing ----------------
         static GUIStyle sHelp, sKey, sHead, sStage, sSmall, sTitle, sEv, sEvOn, sBox, sTiny, sRound, sRowA, sRowB;
         static void Styles()
         {
@@ -460,15 +426,14 @@ namespace Atsuko.BloodFlow
             sHelp = new GUIStyle(GUI.skin.label) { fontSize = 11, wordWrap = true }; sHelp.normal.textColor = new Color(0.66f, 0.69f, 0.72f);
             sSmall = new GUIStyle(GUI.skin.label) { fontSize = 12, wordWrap = true }; sSmall.normal.textColor = new Color(0.8f, 0.82f, 0.85f);
             sHead = new GUIStyle(GUI.skin.label) { fontSize = 15, fontStyle = FontStyle.Bold };
-            sTiny = new GUIStyle(GUI.skin.button) { fontSize = 11, padding = new RectOffset(4, 4, 2, 2), margin = new RectOffset(2, 2, 2, 2) };   // 1.3.0.6: small speed buttons
+            sTiny = new GUIStyle(GUI.skin.button) { fontSize = 11, padding = new RectOffset(4, 4, 2, 2), margin = new RectOffset(2, 2, 2, 2) };
             sTitle = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold };
             sStage = new GUIStyle(GUI.skin.button) { fontSize = 14, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(10, 10, 6, 6), richText = true };
             sEv = new GUIStyle(GUI.skin.button) { fontSize = 14, alignment = TextAnchor.MiddleLeft, padding = new RectOffset(10, 8, 6, 6), wordWrap = true, richText = true };
-            sEvOn = new GUIStyle(sEv) { fontStyle = FontStyle.Bold }; sEvOn.normal.textColor = new Color(0.45f, 0.9f, 1f);   // 1.2.26: cyan (was the same red as changes) sEvOn.hover.textColor = sEvOn.normal.textColor;
+            sEvOn = new GUIStyle(sEv) { fontStyle = FontStyle.Bold }; sEvOn.normal.textColor = new Color(0.45f, 0.9f, 1f);
             sBox = new GUIStyle(GUI.skin.box);
         }
 
-        // 1.2.26 window opacity: its own background (the text stays solid)
         static GUIStyle sWin; static Texture2D winTex; static float winOp = -1f;
         static GUIStyle WinStyle()
         {
@@ -500,10 +465,8 @@ namespace Atsuko.BloodFlow
         static void DrawWindow(int id)
         {
             float W = win.width, H = win.height;
-            // top bar (1.2.26: two rows: the preset buttons overlapped the search / undo on narrower windows)
             GUILayout.BeginArea(new Rect(10, 24, W - 20, 28));
             GUILayout.BeginHorizontal();
-            // 1.2.17: the preset in use by name, and a list to load any other from
             GUILayout.Label("Preset:", GUILayout.Width(48));
             GUILayout.Label(Presets.Current, sHead, GUILayout.Width(160));
             if (GUILayout.Button(presetList ? "Close the list" : "Load a preset...", GUILayout.Width(120))) presetList = !presetList;
@@ -532,7 +495,6 @@ namespace Atsuko.BloodFlow
             GUILayout.Space(10);
             showHelp = GUILayout.Toggle(showHelp, "Explanations", GUILayout.Width(100));
             GUILayout.Space(16);
-            // 1.2.26 (user: change the UI opacity in the menu)
             if (Plugin.DesignerOpacity != null)
             {
                 GUILayout.Label("Window opacity", GUILayout.Width(100));
@@ -544,7 +506,6 @@ namespace Atsuko.BloodFlow
             GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
-            // 1.2.17: what is being edited, always in view (1.2.26: blue = master, purple = one calibre; red is only for changes)
             var bc = GUI.backgroundColor; GUI.backgroundColor = calMode ? CalModeCol : MasterCol;
             GUI.Box(new Rect(10, 82, W * 0.62f, 20), ""); GUI.Box(new Rect(10, 82, W * 0.62f, 20), "");
             GUI.backgroundColor = bc;
@@ -562,9 +523,7 @@ namespace Atsuko.BloodFlow
         }
 
         static bool presetList; static Vector2 presetScroll;
-        // 1.2.26: a clear "saved" line after saving (user: did not know if anything was saved)
         static string savedMsg = ""; static float savedUntil; static bool savedOk;
-        // what the preset action really did (Presets.Status): green = saved / loaded, red = it did not (name taken, Default, an error)
         static bool Feedback()
         {
             string st = Presets.Status ?? "";
@@ -573,10 +532,8 @@ namespace Atsuko.BloodFlow
             savedUntil = Time.unscaledTime + 10f; info = savedMsg;
             return savedOk;
         }
-        // 1.2.26 colours: red = something you changed; blue = master; purple = per calibre; cyan text = the one picked
         static readonly Color MasterCol = new Color(0.25f, 0.55f, 1f), CalModeCol = new Color(0.62f, 0.4f, 1f), ChangedCol = new Color(1f, 0.35f, 0.35f);
 
-        // ---------------- 1.2.18 PER CALIBRE ----------------
         static bool calMode; static string calSel = "Caliber762x51"; static string calPresetName = "";
         static Vector2 calScroll; static bool calPresets;
         static int nCalBanner => CalMods.AllCalibres().Count();
@@ -595,7 +552,6 @@ namespace Atsuko.BloodFlow
                 GUI.backgroundColor = c0;
             }
         }
-        // 1.2.20: PER CALIBRE uses the same events and settings as the master; this head sits over them (presets, reset, copy)
         static bool calQuick, calListOpen;
         static void DrawCalHead()
         {
@@ -649,7 +605,6 @@ namespace Atsuko.BloodFlow
             if (showHelp) { string h = Help(e); if (h.Length > 0) GUILayout.Label(h, sHelp, GUILayout.Width(w)); }
             GUILayout.Space(3);
         }
-        // the 1.2.18 x-master knobs: a quick way to scale a few things at once (on top of the own values)
         static void DrawQuickScale()
         {
             GUILayout.Label("Quick scale  —  x the settings in use", sTitle);
@@ -674,7 +629,6 @@ namespace Atsuko.BloodFlow
             }
             GUILayout.EndScrollView();
         }
-        // ---------------- 1.2.67 CALIBRE POWER ----------------
         static bool powerPage; static Vector2 powerScroll;
         static readonly (string id, string label)[] powerSwitches = { ("headburst", "head bursts / blowouts"), ("headfull", "whole head explodes"), ("wholeblood", "whole head blood when kept"), ("headhole", "clean tunnel"), ("limboff", "limbs come off") };
         static void DrawPower(Rect r)
@@ -699,10 +653,6 @@ namespace Atsuko.BloodFlow
             if (GUILayout.Button("Every calibre's power back to 1", GUILayout.Width(240))) foreach (var rd in Dummy.Rounds) if (Mathf.Abs(PowerPage.Get(rd.Cal) - 1f) > 1e-4f) PowerPage.Set(rd.Cal, 1f);
             GUILayout.EndHorizontal();
             GUILayout.Label("energy = the round's own (at the muzzle);  power = its energy's power → with your sliders", sSmall, GUILayout.Width(Mathf.Max(200f, r.width - 20f)));
-            // 1.3.0.16 (user: the round power page needed the horizontal scroll to see a whole line; bigger round names, buttons fitted):
-            // only a vertical scrollbar; everything in a column as wide as the page: name + energy, then slider + buttons, the switches
-            // wrapped in rows that fit, and the text lines wrapped to the width
-            // 1.3.0.18 (user: every round in the same colour made the long list hard to scan): rows alternate between two backgrounds
             if (sRowA == null || sRowA.normal.background == null)
             {
                 Texture2D Tex1(Color c) { var t = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave }; t.SetPixel(0, 0, c); t.Apply(); return t; }
@@ -736,8 +686,6 @@ namespace Atsuko.BloodFlow
                 if (GUILayout.Button("its page", GUILayout.Width(70))) { powerPage = false; calMode = true; calQuick = true; calSel = rd.Cal; texts.Clear(); PickRound(Dummy.IndexOf(rd.Cal)); }
                 GUILayout.EndHorizontal();
                 if (Mathf.Abs(nv - v) > 1e-4f) PowerPage.Set(rd.Cal, nv);
-                // 1.2.74 (user: keep a round's power, only choose what it may do): on / off per round; off = that calibre knob at 0,
-                // on again = 1 (a value other than 0 or 1 set on the round's own page shows as on, and is kept until switched off)
                 GUILayout.Label("this round may:", sSmall);
                 int perRow = Mathf.Clamp(Mathf.FloorToInt(inner / 210f), 1, powerSwitches.Length);
                 float tw = inner / perRow - 4f;
@@ -761,9 +709,6 @@ namespace Atsuko.BloodFlow
             GUILayout.EndScrollView();
         }
 
-        // ---------------- 1.2.69 QUICK SETTINGS ----------------
-        // (user: a lot of features were added; people should not scroll through pages to turn the main ones on or off) the main
-        // switches and a few sliders, each the real setting (changing it here is the same as on its own page; master values)
         static bool quickPage; static Vector2 quickScroll;
         static (string group, (ConfigEntryBase e, string note)[] rows)[] quickRows;
         internal static (string, (ConfigEntryBase, string)[])[] QuickRows()
@@ -846,7 +791,6 @@ namespace Atsuko.BloodFlow
                     Q(Atsuko.Gore.Plugin.HeadTunnel, "dynamic head: chance of a clean tunnel through"),
                     Q(Atsuko.Gore.Plugin.WholeKeptBlood, "a round kept from taking the whole head still throws its pieces and blood"),
                     Q(Atsuko.Gore.Plugin.HelmetShootOff, "helmets can be shot off") }),
-                // 1.3.0.19 (user: realism settings in their own group): everything that makes rounds act more like real ones
                 ("Realism", new[] {
                     Q(Plugin.WoundsByEnergy, "wound size from the round's real energy (its weight x speed)"),
                     Q(Atsuko.Gore.Plugin.RealBallistics, "realistic ballistics: hard penetrators (M995, M993, BP) tunnel through heads more, burst them less"),
@@ -868,7 +812,7 @@ namespace Atsuko.BloodFlow
         {
             GUILayout.Label("Quick settings  —  the main switches in one place", sTitle);
             if (showHelp) GUILayout.Label("These are the same settings as on their own pages (changing one here changes it there), always the master values for every round. Red = changed from the default; Reset puts it back. Everything else is in the lists on the left.", sHelp);
-            bool cm = calMode; calMode = false;   // master values here, whatever is being edited on the other pages
+            bool cm = calMode; calMode = false;
             try
             {
                 float w = r.width - 40f;
@@ -902,7 +846,6 @@ namespace Atsuko.BloodFlow
             finally { calMode = cm; }
         }
 
-        // ---------------- 1.2.21 splat picture sheets ----------------
         static bool decalPage; static int decalGroup; static Vector2 decalScroll;
         static string DecalText() => Plugin.DecalPicks == null ? "" : (string)Cur(Plugin.DecalPicks) ?? "";
         static int DecalKindsChanged() { var t = DecalPick.Parse(DecalText()); int n = 0; for (int g = 0; g < DecalPick.Groups.Length; g++) if (!DecalPick.IsDefault(t, g)) n++; return n; }
@@ -915,7 +858,6 @@ namespace Atsuko.BloodFlow
             if (e == null) { GUILayout.Label("(setting missing)", sSmall); return; }
             var t = DecalPick.Parse(DecalText());
             bool own = calMode && CalOwn.Has(calSel, e);
-            // the kinds
             int cols = 3, i = 0;
             GUILayout.BeginHorizontal();
             for (int g = 0; g < DecalPick.Groups.Length; g++)
@@ -934,7 +876,6 @@ namespace Atsuko.BloodFlow
             var K = DecalPick.Groups[decalGroup];
             GUILayout.Space(4);
             GUILayout.Label(K.Name + ": " + K.Help, sHelp);
-            // the buttons
             bool changed = false;
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("All", GUILayout.Width(60))) { for (int c = 0; c < t[decalGroup].Length; c++) t[decalGroup][c] = true; changed = true; }
@@ -944,7 +885,6 @@ namespace Atsuko.BloodFlow
             if (calMode && own && GUILayout.Button("Master picks", GUILayout.Width(110))) { CalOwn.Clear(calSel, e); GUILayout.EndHorizontal(); return; }
             GUILayout.EndHorizontal();
             if (t[decalGroup].All(b => !b)) GUILayout.Label("<color=#ff6b6b>Nothing ticked: this kind of splat leaves no mark.</color>", sHelp);
-            // the sheet
             var tex = SheetOf(K.Atlas);
             decalScroll = GUILayout.BeginScrollView(decalScroll);
             if (tex == null) GUILayout.Label("This sheet is not loaded (own splat pictures off, or the bundle is missing).", sSmall);
@@ -963,7 +903,7 @@ namespace Atsuko.BloodFlow
                         var bc = GUI.backgroundColor; GUI.backgroundColor = tick ? new Color(0.3f, 1f, 0.4f) : new Color(0.4f, 0.4f, 0.4f);
                         GUI.Box(box, ""); GUI.backgroundColor = bc;
                         int cell = K.Cells[ix];
-                        var uv = new Rect((cell % 8) / 8f, (cell / 8) / 8f, 1f / 8f, 1f / 8f);   // 8 x 8, rows from the bottom (BloodStamp.shader)
+                        var uv = new Rect((cell % 8) / 8f, (cell / 8) / 8f, 1f / 8f, 1f / 8f);
                         var c0 = GUI.color; GUI.color = tick ? Color.white : new Color(1f, 1f, 1f, 0.22f);
                         GUI.DrawTextureWithTexCoords(new Rect(box.x + 3, box.y + 3, box.width - 6, box.height - 6), tex, uv, true);
                         GUI.color = c0;
@@ -979,9 +919,8 @@ namespace Atsuko.BloodFlow
             GUILayout.EndScrollView();
             if (changed) Put(e, DecalPick.Serialize(t));
         }
-        // ---------------- 1.2.22 impact builder ----------------
-        static bool builtinsOpen;   // 1.2.37
-        static bool showBooms; static Vector2 boomScroll;   // 1.2.38
+        static bool builtinsOpen;
+        static bool showBooms; static Vector2 boomScroll;
         static bool impPage; static int impSel, impPicsOpen = -1; static Vector2 impScroll; static string impName = "";
         static string edLibText; static List<ImpactBuilder.Impact> edLib = new List<ImpactBuilder.Impact>();
         static List<ImpactBuilder.Impact> Lib()
@@ -1009,7 +948,6 @@ namespace Atsuko.BloodFlow
             GUILayout.Label("Impact builder", sTitle);
             if (showHelp) GUILayout.Label("Make your own impacts from the splat pictures, then say where they are used. An impact is a list of splats: which kind, which pictures, how many, how big, how scattered. Your impacts are one library for every round; where they are used can differ per calibre (PER CALIBRE).", sHelp);
             impScroll = GUILayout.BeginScrollView(impScroll);
-            // ---- where they are used ----
             var e = Plugin.ImpactUses;
             var uses = UsesNow();
             bool own = calMode && e != null && CalOwn.Has(calSel, e);
@@ -1038,7 +976,7 @@ namespace Atsuko.BloodFlow
                     GUILayout.EndHorizontal();
                     if (rp != u.Replace || bo != u.BigOnly) { u.Replace = rp; u.BigOnly = bo; usesChanged = true; }
                 }
-                if (set) GUILayout.Label((ImpactBuilder.SlotAt[s] >= 0f && ImpactBuilder.SlotNote[s] != null && ImpactBuilder.SlotNote[s].Contains(" made ") && !ImpactBuilder.SlotNote[s].Contains("made nothing") ? "<color=#7dff7d>Working: " : "<color=#ffd27d>") + ImpactBuilder.Status(s) + "</color>", sHelp);   // 1.2.35
+                if (set) GUILayout.Label((ImpactBuilder.SlotAt[s] >= 0f && ImpactBuilder.SlotNote[s] != null && ImpactBuilder.SlotNote[s].Contains(" made ") && !ImpactBuilder.SlotNote[s].Contains("made nothing") ? "<color=#7dff7d>Working: " : "<color=#ffd27d>") + ImpactBuilder.Status(s) + "</color>", sHelp);
                 if (set && S.Id == "bodywall") { float nr = Slide("Reach", u.Reach, 0.5f, 10f, 0.25f, " m"); if (Mathf.Abs(nr - u.Reach) > 1e-4f) { u.Reach = nr; usesChanged = true; } }
                 if (showHelp) GUILayout.Label(S.Help, sHelp);
                 GUILayout.EndVertical();
@@ -1046,7 +984,6 @@ namespace Atsuko.BloodFlow
             if (lib.Count == 0) GUILayout.Label("No impacts yet: make one below, then pick it here.", sSmall);
             if (own && GUILayout.Button("Use the master's places for this calibre", GUILayout.Width(300))) CalOwn.Clear(calSel, e);
             if (usesChanged && e != null) Put(e, ImpactBuilder.SerializeUses(uses));
-            // ---- the impacts ----
             GUILayout.Space(10);
             GUILayout.Label("2.  Your impacts  (one library for every round)", sHead);
             GUILayout.BeginHorizontal();
@@ -1072,7 +1009,6 @@ namespace Atsuko.BloodFlow
             {
                 string old = lib[impSel].Name, nn = impName.Trim().Replace("|", "").Replace(":", "").Replace(";", "").Replace("~", "");
                 lib[impSel].Name = nn; impName = ""; SaveLib();
-                // the master's places follow the new name (a calibre's own places keep the old name: they show it as gone)
                 var mu = ImpactBuilder.ParseUses(Plugin.ImpactUses?.Value ?? ""); bool ch = false;
                 foreach (var u in mu) if (u.Impact == old) { u.Impact = nn; ch = true; }
                 if (ch) Set(Plugin.ImpactUses, ImpactBuilder.SerializeUses(mu));
@@ -1084,9 +1020,8 @@ namespace Atsuko.BloodFlow
             }
             if (GUILayout.Button("Delete", GUILayout.Width(60)) && has) { lib.RemoveAt(impSel); impSel = Mathf.Min(impSel, lib.Count - 1); SaveLib(); has = false; }
             GUI.enabled = true;
-            if (GUILayout.Button(builtinsOpen ? "Close the built-in list" : "Copy a built-in impact...", GUILayout.Width(190))) builtinsOpen = !builtinsOpen;   // 1.2.37
+            if (GUILayout.Button(builtinsOpen ? "Close the built-in list" : "Copy a built-in impact...", GUILayout.Width(190))) builtinsOpen = !builtinsOpen;
             GUILayout.EndHorizontal();
-            // 1.2.37 (user: copy a preset of the default impacts to edit slowly)
             if (builtinsOpen)
             {
                 GUILayout.BeginVertical(sBox);
@@ -1142,7 +1077,6 @@ namespace Atsuko.BloodFlow
                 {
                     it.CountMin = (int)a; it.CountMax = Mathf.Max((int)a, (int)b); it.SizeMin = s1; it.SizeMax = Mathf.Max(s1, s2); it.Scatter = sc; it.Chance = cc; it.Along = al; ch = true;
                 }
-                // its pictures
                 GUILayout.BeginHorizontal();
                 int on = it.Pics == null ? -1 : it.Pics.Count(x => x);
                 GUILayout.Label(it.Pics == null ? "Pictures: as ticked on the sheets page" : $"Pictures: its own, {on} of {it.Pics.Length}" + (on == 0 ? "  <color=#ff6b6b>(none: this splat is never made)</color>" : ""), sSmall);
@@ -1228,8 +1162,6 @@ namespace Atsuko.BloodFlow
             GUILayout.EndArea();
         }
 
-        // 1.2.31 (user: the options on the left don't line up): two-line buttons wrapped to three lines in a narrow column and were
-        // sized for two (text clipped top and bottom, rows overlapping); now each is as tall as its wrapped text
         static float leftW = 220f;
         static readonly GUIContent lbc = new GUIContent();
         static bool LBtn(string text, GUIStyle st, float minH)
@@ -1242,19 +1174,16 @@ namespace Atsuko.BloodFlow
         static void DrawLeft(Rect r)
         {
             GUILayout.BeginArea(r);
-            leftW = r.width - 22f;   // 1.2.31: the button width inside the scroll view (scrollbar off)
+            leftW = r.width - 22f;
             leftScroll = GUILayout.BeginScrollView(leftScroll);
-            // 1.2.67 (user: most people tune the calibre power, it must be easy to find): its own page, first thing in the list
             var pc0 = GUI.backgroundColor; GUI.backgroundColor = new Color(1f, 0.62f, 0.2f);
             bool pageWas = powerPage; int evWas = evIx; bool calWas = calMode, qWas = calQuick, dWas = decalPage, iWas = impPage, aWas = showAll, chWas = showChanged;
             if (LBtn("CALIBRE POWER\n<size=11>how hard each round hits: all calibres on one page</size>", powerPage ? sEvOn : sEv, 48)) { powerPage = true; quickPage = false; search = ""; }
-            // 1.2.69 (user): the main on / off switches in one place
             GUI.backgroundColor = new Color(0.35f, 0.85f, 0.45f);
             bool quickWas = quickPage;
             if (LBtn("QUICK SETTINGS\n<size=11>the main features on / off in one list</size>", quickPage ? sEvOn : sEv, 48)) { quickPage = true; powerPage = false; search = ""; }
             GUI.backgroundColor = pc0;
             GUILayout.Space(6);
-            // 1.2.18: what you are editing, as two big buttons
             GUILayout.Label("What you are editing", sHead);
             var bc0 = GUI.backgroundColor;
             GUI.backgroundColor = !calMode ? MasterCol : bc0;
@@ -1266,7 +1195,6 @@ namespace Atsuko.BloodFlow
             GUILayout.Space(8);
             if (calMode)
             {
-                // 1.2.20: the calibre being edited (the list folds away), then the same events as the master
                 int own = CalMods.Total(calSel);
                 var c1 = GUI.backgroundColor; GUI.backgroundColor = CalModeCol;
                 if (LBtn($"Calibre: {CalName(calSel)}\n<size=11>{(own > 0 ? own + " own values" : "follows the master")}  -  {(calListOpen ? "close the list" : "pick another")}</size>", sEv, 40)) calListOpen = !calListOpen;
@@ -1278,7 +1206,6 @@ namespace Atsuko.BloodFlow
             for (int i = 0; i < events.Length; i++)
             {
                 bool on = !showAll && !showChanged && !calQuick && search.Length == 0 && i == evIx;
-                // 1.2.20: red with a count when something in it was changed
                 int evCh = 0; foreach (var sid in events[i].St) if (stages.TryGetValue(sid, out var est) && (!calMode || calStages.Contains(sid))) evCh += ChangedIn(est.E);
                 var eb = GUI.backgroundColor; if (evCh > 0) GUI.backgroundColor = ChangedCol;
                 string evSub = events[i].Sub + (evCh > 0 ? $"  ({evCh} {(calMode ? "own" : "changed")})" : "");
@@ -1297,11 +1224,11 @@ namespace Atsuko.BloodFlow
             if (chClick) { showChanged = true; showAll = calQuick = decalPage = impPage = false; search = ""; }
 
             {
-                int nd = DecalKindsChanged();   // 1.2.21
+                int nd = DecalKindsChanged();
                 var db = GUI.backgroundColor; if (nd > 0) GUI.backgroundColor = ChangedCol;
                 if (LBtn($"Splat picture sheets\n<size=11>which pictures each kind may use{(nd > 0 ? $" ({nd} kinds changed)" : "")}</size>", decalPage ? sEvOn : sEv, 40)) { decalPage = true; impPage = false; showAll = showChanged = calQuick = false; search = ""; }
                 GUI.backgroundColor = db;
-                int ni = ImpactSlotsUsed();   // 1.2.22
+                int ni = ImpactSlotsUsed();
                 var ib = GUI.backgroundColor; if (ni > 0) GUI.backgroundColor = ChangedCol;
                 if (LBtn($"Impact builder\n<size=11>your own impacts{(ni > 0 ? $" ({ni} places in use)" : "")}</size>", impPage ? sEvOn : sEv, 40)) { impPage = true; decalPage = showAll = showChanged = calQuick = false; search = ""; }
                 GUI.backgroundColor = ib;
@@ -1368,12 +1295,12 @@ namespace Atsuko.BloodFlow
                 foreach (var sid in ids)
                 {
                     if (!stages.TryGetValue(sid, out var st) || st.E.Count == 0) continue;
-                    if (calMode && !calStages.Contains(sid)) { skippedForCal++; continue; }   // 1.2.20: one value for every round
+                    if (calMode && !calStages.Contains(sid)) { skippedForCal++; continue; }
                     k++;
                     int ch = ChangedIn(st.E);
                     bool open = openStages.Contains(sid);
                     string label = (showAll ? "" : k + ".  ") + st.Title + $"   <size=11>({st.E.Count} settings{(ch > 0 ? $", {ch} changed" : "")})</size>" + (open ? "" : "   ›");
-                    var sb = GUI.backgroundColor; if (ch > 0) GUI.backgroundColor = ChangedCol;   // 1.2.20
+                    var sb = GUI.backgroundColor; if (ch > 0) GUI.backgroundColor = ChangedCol;
                     if (GUILayout.Button(label, sStage, GUILayout.MinHeight(32))) { if (open) openStages.Remove(sid); else openStages.Add(sid); }
                     GUI.backgroundColor = sb;
                     if (!open) continue;
@@ -1394,7 +1321,7 @@ namespace Atsuko.BloodFlow
             if (calMode) { CalRow(e, w); return; }
             bool ch = Changed(e);
             GUILayout.BeginHorizontal();
-            var c0 = GUI.color; if (ch) GUI.color = new Color(1f, 0.42f, 0.42f);   // 1.2.20: clearly red (was a faint pink)
+            var c0 = GUI.color; if (ch) GUI.color = new Color(1f, 0.42f, 0.42f);
             GUILayout.Label(e.Definition.Key, sKey, GUILayout.Width(w * 0.40f));
             GUI.color = c0;
             Value(e, w * 0.46f);
@@ -1475,18 +1402,28 @@ namespace Atsuko.BloodFlow
                 Put(e, Mathf.Clamp(nf, min, max));
         }
 
+        static void LookRow(string label, ConfigEntry<string> e, string[] names)
+        {
+            int i = Mathf.Max(0, Array.IndexOf(names, e.Value)), n = names.Length;
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(label, GUILayout.Width(60));
+            if (GUILayout.Button("<", GUILayout.Width(34), GUILayout.Height(22))) Set(e, names[(i + n - 1) % n]);
+            GUILayout.Label(names[i], GUILayout.Width(190));
+            if (GUILayout.Button(">", GUILayout.Width(34), GUILayout.Height(22))) Set(e, names[(i + 1) % n]);
+            GUILayout.EndHorizontal();
+        }
+
         static void DrawRight(Rect r)
         {
             GUILayout.BeginArea(r);
             if (!Range.Active) { DrawNoRange(); GUILayout.EndArea(); return; }
             var ev = events[evIx];
-            float pw = r.width, ph = Mathf.Min(pw * 0.625f, r.height * 0.42f);   // 1.2.30: smaller in a short window (the buttons under it were cut off)
+            float pw = r.width, ph = Mathf.Min(pw * 0.625f, r.height * 0.42f);
             var pic = GUILayoutUtility.GetRect(pw, ph, GUILayout.Width(pw), GUILayout.Height(ph));
             if (TestRoom.Rt != null) GUI.DrawTexture(pic, TestRoom.Rt, ScaleMode.ScaleToFit, false);
-            // turn the camera: drag in the picture, zoom with the wheel
             var evt = Event.current;
             if (picking && pic.Contains(evt.mousePosition) && evt.type == EventType.MouseDown && evt.button == 0)
-            {   // 1.3.0.12: the picture is drawn fitted into the box: the drawn part
+            {
                 Rect drawn = pic;
                 if (TestRoom.Rt != null)
                 {
@@ -1502,7 +1439,7 @@ namespace Atsuko.BloodFlow
                 else if (evt.type == EventType.ScrollWheel) { TestRoom.Dist += evt.delta.y * 0.12f; TestRoom.PlaceCam(); evt.Use(); }
             }
             GUI.Label(new Rect(pic.x + 6, pic.yMax - 18, pic.width, 18), picking ? "CLICK A SPOT ON THE DUMMY (the shot comes the way the picture looks)" : "drag to turn, wheel to zoom", sHelp);
-            if (ShowPathsKey()) Range.DrawLegend(new Rect(pic.xMax - 250, pic.y + 6, 244, 0), false);   // 1.2.1
+            if (ShowPathsKey()) Range.DrawLegend(new Rect(pic.xMax - 250, pic.y + 6, 244, 0), false);
 
             GUILayout.BeginHorizontal();
             int nv = GUILayout.Toolbar(view, new[] { "Front", "Side", "Above", "Close", "Behind" }, GUILayout.Height(26));
@@ -1515,11 +1452,9 @@ namespace Atsuko.BloodFlow
             bool bySrc = TestRoom.BySource;
             bool nb = GUILayout.Toggle(bySrc, "Lines by where from");
             if (nb != bySrc) Set(Plugin.RangeLineColours, nb ? "Where it came from" : "What it leaves");
-            // 1.3.0.6 (user: "Red blood" only hid the blood): the toggle is gone, the picture always draws in real colours (HDR)
             GUILayout.EndHorizontal();
-            rightScroll = GUILayout.BeginScrollView(rightScroll);   // 1.2.30
+            rightScroll = GUILayout.BeginScrollView(rightScroll);
 
-            // 1.2.5: tests or the flight path editor
             int nTab = GUILayout.Toolbar(tab, new[] { "Tests", $"Flight paths{(FlightPaths.Active > 0 ? $" ({FlightPaths.Active} in use)" : "")}" }, GUILayout.Height(26));
             if (nTab != tab) tab = nTab;
             FlightPaths.ShowPreview = tab == 1;
@@ -1530,7 +1465,6 @@ namespace Atsuko.BloodFlow
             int npi = GUILayout.Toolbar(partIx, partNames, GUILayout.Height(24));
             if (npi != partIx) { partIx = npi; if (npi == Picked && !hasPick) { picking = true; info = "Click a spot on the dummy in the picture"; } }
             GUILayout.EndHorizontal();
-            // 1.3.0.12: the hand-picked spot (a second option next to the set spots)
             GUILayout.BeginHorizontal(); GUILayout.Label("", GUILayout.Width(48));
             var cpk = GUI.backgroundColor; if (picking) GUI.backgroundColor = new Color(0.45f, 0.85f, 1f);
             if (GUILayout.Button(picking ? "Click the dummy in the picture... (cancel)" : hasPick ? "Pick another spot" : "Pick a spot on the body", GUILayout.Height(20), GUILayout.Width(250))) { picking = !picking; if (picking) info = "Click a spot on the dummy in the picture"; }
@@ -1547,7 +1481,6 @@ namespace Atsuko.BloodFlow
                 if (GUILayout.Button(">", GUILayout.Width(24), GUILayout.Height(22))) PickRound(roundIx + 1);
                 if (GUILayout.Button(showRounds ? "close list" : $"all {Dummy.Rounds.Count} calibers", GUILayout.Height(22))) showRounds = !showRounds;
                 GUILayout.EndHorizontal();
-                // 1.2.18: does this round have its own calibre values
                 if (CurRound != null)
                 {
                     int cn = CalMods.Total(CurRound.Cal);
@@ -1570,7 +1503,6 @@ namespace Atsuko.BloodFlow
                 if (GUILayout.Button(">", GUILayout.Width(24), GUILayout.Height(22))) PickLoad(1);
                 GUILayout.EndHorizontal();
             }
-            // 1.2.4: where the test round comes from, and how the dummies stand
             GUILayout.BeginHorizontal();
             GUILayout.Label($"Shot from side {Plugin.ShotSide.Value:0}°", GUILayout.Width(132));
             float ns = Mathf.Round(GUILayout.HorizontalSlider(Plugin.ShotSide.Value, -180f, 180f, GUILayout.Width(110), GUILayout.Height(20)) / 5f) * 5f;
@@ -1582,7 +1514,6 @@ namespace Atsuko.BloodFlow
             float nd = Mathf.Round(GUILayout.HorizontalSlider(Plugin.ShotDist.Value, 0.5f, 8f, GUILayout.Width(80), GUILayout.Height(20)) * 10f) / 10f;
             if (Mathf.Abs(nd - Plugin.ShotDist.Value) > 0.01f) Set(Plugin.ShotDist, nd);
             GUILayout.EndHorizontal();
-            // 1.3.0.16: rounds arrive as if shot from further away (the game's drag for that round)
             GUILayout.BeginHorizontal();
             float far = Plugin.RangeFarDist.Value;
             GUILayout.Label(far < 1f ? "Simulated distance: off" : $"Simulated distance {far:0} m", GUILayout.Width(170));
@@ -1602,8 +1533,7 @@ namespace Atsuko.BloodFlow
             if (Mathf.Abs(nt2 - Plugin.RangeDummyTurn.Value) > 0.1f) Set(Plugin.RangeDummyTurn, nt2);
             if (GUILayout.Button("Face me", GUILayout.Height(20))) Set(Plugin.RangeDummyTurn, 0f);
             GUILayout.EndHorizontal();
-            Dummy.ClothesRows(sSmall);   // 1.2.91.18
-            // 1.2.7: which dummies die from hits
+            Dummy.ClothesRows(sSmall);
             GUILayout.BeginHorizontal();
             GUILayout.Label("Dies from hits:", GUILayout.Width(132));
             bool lm = GUILayout.Toggle(Plugin.RangeLeftMortal.Value, Dummy.Count > 1 ? "left (plain)" : "the dummy");
@@ -1612,11 +1542,9 @@ namespace Atsuko.BloodFlow
             GUILayout.EndHorizontal();
             GUILayout.BeginHorizontal();
             freshDummy = GUILayout.Toggle(freshDummy, "Fresh dummy for every test");
-            { bool el = GUILayout.Toggle(Plugin.RangeEvenLight.Value, "Light every corner"); if (el != Plugin.RangeEvenLight.Value) Set(Plugin.RangeEvenLight, el); }   // 1.2.78
-            { float pf = Plugin.RangePictureFps.Value; GUILayout.Label(pf > 0.5f ? $"Picture {pf:0}/s" : "Picture: paused", GUILayout.Width(100)); float npf = Mathf.Round(GUILayout.HorizontalSlider(pf, 0f, 30f, GUILayout.Width(90), GUILayout.Height(20))); if (Mathf.Abs(npf - pf) > 0.4f) Set(Plugin.RangePictureFps, npf); }   // 1.2.81
+            { bool el = GUILayout.Toggle(Plugin.RangeEvenLight.Value, "Light every corner"); if (el != Plugin.RangeEvenLight.Value) Set(Plugin.RangeEvenLight, el); }
+            { float pf = Plugin.RangePictureFps.Value; GUILayout.Label(pf > 0.5f ? $"Picture {pf:0}/s" : "Picture: paused", GUILayout.Width(100)); float npf = Mathf.Round(GUILayout.HorizontalSlider(pf, 0f, 30f, GUILayout.Width(90), GUILayout.Height(20))); if (Mathf.Abs(npf - pf) > 0.4f) Set(Plugin.RangePictureFps, npf); }
             GUILayout.EndHorizontal();
-            // 1.2.56: a corpse as another mod lays one down (no Player, frozen), wounded through GoreApi.WoundCorpseRandom
-            // 1.3.0.6 (user: not for normal users): only with "Hit designer: tools for mod makers" on
             if (Plugin.RangeModderTools.Value) {
             GUILayout.BeginHorizontal();
             GUILayout.Label("Planted corpse:", GUILayout.Width(132));
@@ -1627,7 +1555,14 @@ namespace Atsuko.BloodFlow
             GUILayout.EndHorizontal();
             if (!string.IsNullOrEmpty(PlantedTest.Info)) GUILayout.Label(PlantedTest.Info, sSmall);
             }
-            // 1.2.2: the movable wall
+            int ri = Mathf.Max(0, Array.IndexOf(RoomLook.RoomNames, Plugin.RangeRoom.Value));
+            int nri = GUILayout.SelectionGrid(ri, RoomLook.RoomNames, 3, GUILayout.Height(46));
+            if (nri != ri) { Set(Plugin.RangeRoom, RoomLook.RoomNames[nri]); Set(Plugin.RangeWalls, "As the room"); Set(Plugin.RangeFloor, "As the room"); Set(Plugin.RangeCeiling, "As the room"); }
+            LookRow("Walls", Plugin.RangeWalls, RoomLook.WallNames);
+            LookRow("Floor", Plugin.RangeFloor, RoomLook.FloorNames);
+            LookRow("Ceiling", Plugin.RangeCeiling, RoomLook.CeilingNames);
+            bool im = GUILayout.Toggle(Plugin.RangeImpacts.Value, " Bullet impacts on the room (dust, holes)");
+            if (im != Plugin.RangeImpacts.Value) Plugin.RangeImpacts.Value = im;
             GUILayout.BeginHorizontal();
             float wd = Plugin.RangeWallDist.Value;
             GUILayout.Label(wd > 0.05f ? $"Wall behind {wd:0.00} m" : "Wall behind: off", GUILayout.Width(132));
@@ -1641,7 +1576,6 @@ namespace Atsuko.BloodFlow
                 if (nwi != wi) Set(Plugin.RangeWallBehind, wn[nwi]);
             }
             GUILayout.EndHorizontal();
-            // 1.2.39 (user: move the walls closer to simulate a hallway, a wall between the dummies, or space them out)
             GUILayout.BeginHorizontal();
             float hl = Plugin.RangeHall.Value;
             GUILayout.Label(hl > 0.05f ? $"Hallway {hl:0.00} m" : "Hallway: off", GUILayout.Width(132));
@@ -1667,7 +1601,6 @@ namespace Atsuko.BloodFlow
             }
             if (ev.T == Test.Blast) blastKills = GUILayout.Toggle(blastKills, "The blast kills");
             GUILayout.EndHorizontal();
-            // 1.2.38 (user: allow the user to select the grenade)
             if (ev.T == Test.Blast)
             {
                 int bi = Dummy.BoomIx; var bb = Dummy.CurBoom;
@@ -1687,7 +1620,7 @@ namespace Atsuko.BloodFlow
                 }
             }
             GUILayout.BeginHorizontal(); GUILayout.Label("Speed", sSmall, GUILayout.Width(48));
-            int si = Array.IndexOf(speeds, timeScale); int nsi = GUILayout.Toolbar(Mathf.Max(0, si), speedNames, sTiny, GUILayout.Height(18), GUILayout.Width(250));   // 1.3.0.6: smaller (was full width, 24 high)
+            int si = Array.IndexOf(speeds, timeScale); int nsi = GUILayout.Toolbar(Mathf.Max(0, si), speedNames, sTiny, GUILayout.Height(18), GUILayout.Width(250));
             GUILayout.FlexibleSpace();
             if (nsi != si && nsi >= 0) SetSpeed(speeds[nsi]);
             GUILayout.EndHorizontal();
@@ -1699,11 +1632,10 @@ namespace Atsuko.BloodFlow
             if (GUILayout.Button("Clear", GUILayout.Height(32), GUILayout.Width(70))) { int n = TestRoom.ClearBlood(); info = $"{n} marks and pieces cleared"; }
             if (GUILayout.Button("New dummy", GUILayout.Height(32), GUILayout.Width(95))) { TestRoom.ClearBlood(); Range.NewDummy(); }
             GUILayout.EndHorizontal();
-            DrawLineKinds();   // 1.2.34: under the fire buttons (above them its changing size moved the buttons)
-            // 1.2.17: auto clean up is a clear on / off (off by default)
+            DrawLineKinds();
             GUILayout.BeginHorizontal();
             bool ac = Plugin.RangeAutoCleanOn.Value;
-            bool cf = Plugin.RangeClickFire.Value;   // 1.2.30
+            bool cf = Plugin.RangeClickFire.Value;
             bool ncf = GUILayout.Toggle(cf, " Left click with no weapon out = Fire test (cleans up first)");
             if (ncf != cf) Set(Plugin.RangeClickFire, ncf);
             GUILayout.EndHorizontal();
@@ -1711,7 +1643,6 @@ namespace Atsuko.BloodFlow
             bool nac = GUILayout.Toggle(ac, $" Clean up by itself {Plugin.RangeAutoClean.Value:0} s after the last hit (off: only Clear / New dummy / {Plugin.RangeCleanKey.Value})");
             if (nac != ac) Plugin.RangeAutoCleanOn.Value = nac;
             GUILayout.EndHorizontal();
-            // 1.2.0: shoot it yourself
             GUILayout.BeginHorizontal();
             if (GUILayout.Button(Range.WeaponOut ? "Put weapon away" : "Take weapon out", GUILayout.Height(28))) Range.Weapon(!Range.WeaponOut);
             var c1 = GUI.backgroundColor; if (Range.KillArmed) GUI.backgroundColor = new Color(1f, 0.45f, 0.45f);
@@ -1723,10 +1654,8 @@ namespace Atsuko.BloodFlow
             string ds = Dummy.P != null ? (Dummy.Alive ? "dummy ready" : "dummy down") : Dummy.State;
             GUILayout.Label($"{(info.Length > 0 ? info : "Pick what happens on the left, then Fire test.")}   ·   {ds}", sSmall);
 
-            // what it made
             int floor = 0, wall = 0; foreach (var kv in TestRoom.Count) { floor += kv.Value[0]; wall += kv.Value[1]; }
             double avg = TestRoom.MsFrames > 0 ? TestRoom.MsSum / TestRoom.MsFrames : 0;
-            // 1.2.35: what the impact builder's places did (user could not tell if their impacts were used)
             for (int s = 0; s < ImpactBuilder.Slots.Length; s++)
                 if (ImpactBuilder.SlotAt[s] >= 0f) GUILayout.Label($"Impact builder, {ImpactBuilder.Slots[s].Name}: {ImpactBuilder.Status(s)}", sSmall);
             GUILayout.Label($"Since the last clean up: {floor + wall} marks ({floor} floor, {wall} walls){(TestRoom.MsFrames > 0 ? $"  ·  blood work {avg:0.00} ms a frame, most {TestRoom.MsPeak:0.0} ms" : "")}", sSmall);
@@ -1742,7 +1671,6 @@ namespace Atsuko.BloodFlow
             GUILayout.EndArea();
         }
 
-        // 1.2.30 (user: once the lines are drawn, tick which effects get lines; all of them overlapping is messy)
         static List<(string key, Color col, int n, int missed)> kinds = new List<(string, Color, int, int)>();
         static float kindsAt;
         static void DrawLineKinds()
@@ -1770,7 +1698,6 @@ namespace Atsuko.BloodFlow
             }
         }
 
-        // 1.2.0: not in the test range: settings only, and the way there
         static void DrawNoRange()
         {
             GUILayout.Space(30);
@@ -1788,7 +1715,6 @@ namespace Atsuko.BloodFlow
 
         static bool ShowPathsKey() => TestRoom.ShowPaths && TestRoom.Lines.Count > 0;
 
-        // ---------------- 1.2.5 flight path editor page ----------------
         static int tab;
         static Vector2 pathScroll;
         internal static void SetCalOwn(string v) { if (Plugin.CalibreOwnCfg != null && Plugin.CalibreOwnCfg.Value != v) Set(Plugin.CalibreOwnCfg, v); }

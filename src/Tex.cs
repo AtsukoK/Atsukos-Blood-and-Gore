@@ -3,15 +3,13 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // The mod's own blood pictures, made in code when the first raid starts, in the colour of the game's own blood picture
-    // (read back once, 64 x 64), so they fit whatever the game's (or HollywoodFX's) decal shader does with them.
     internal static class Tex
     {
-        internal static Texture2D Stain, Pool, Drop, Run, Spatter, Blob, Needle;   // world: 2 x 2 sheets (Run, Blob: one picture)
-        internal static Texture2D Entry, Exit, Dot, Soak;          // bodies
+        internal static Texture2D Stain, Pool, Drop, Run, Spatter, Blob, Needle;
+        internal static Texture2D Entry, Exit, Dot, Soak;
         internal static Texture2D FlatNormal;
         internal const int StainRows = 2, PoolRows = 2, DropRows = 1, RunRows = 4, SpatterRows = 2, NeedleRows = 5, BlobRows = 4;
-        internal static bool WorldUsable, BodyUsable;              // false: the game's picture has no shape in its alpha - its own pictures are kept
+        internal static bool WorldUsable, BodyUsable;
         static bool worldMade, bodyMade;
 
         internal static void MakeWorld(Texture gameTex)
@@ -21,15 +19,11 @@ namespace Atsuko.BloodFlow
             Color c = new Color(0.30f, 0.02f, 0.015f);
             WorldUsable = Sample(gameTex, "world blood", ref c);
             c = Vivid(c);
-            // Every world sheet: columns = variants, rows = the same shapes drawn 1, 2, 4, 8, 16 x longer (along v). The game's decal
-            // shader only draws square boxes right (a long box showed as a dot of its middle): a long decal is a square box with a
-            // long picture in it (World.Put picks the row).
             Stain = Stretched(256, 2, StainRows, c, "stains", FromShape(256, 0, (u, v, s) => Splat(u, v, s, 0.24f, 0.75f, 10)));
             Pool = Stretched(256, 2, PoolRows, c, "pools", FromShape(256, 100, (u, v, s) => Splat(u, v, s, 0.40f, 0.25f, 0)));
             Drop = Stretched(64, 4, DropRows, c, "drops", FromShape(64, 200, (u, v, s) => Splat(u, v, s, 0.26f, 0.35f, 3)));
             Run = Stretched(256, 2, RunRows, c, "runs", FromShape(256, 300, RunShape));
             Spatter = Stretched(512, 2, SpatterRows, c, "spatter", v => SpatterTile(512, v == 0, 800 + v));
-            // a pointed diamond with hollow sides: stretched along a drop's travel it becomes a sharp blade
             Needle = Stretched(256, 2, NeedleRows, c, "needles", FromShape(256, 1000, (u, v, s) =>
             {
                 float x = Mathf.Abs(u - 0.5f) / 0.47f, y = Mathf.Abs(v - 0.5f) / 0.47f;
@@ -38,7 +32,6 @@ namespace Atsuko.BloodFlow
                 d *= 1f + 0.08f * (N(u * 5f, v * 5f, s) - 0.5f);
                 return new Vector2(0.8f + 0.25f * (N(u * 8f, v * 8f, s + 3) - 0.5f), Mathf.Clamp01((1f - d) / 0.12f));
             }));
-            // a round blob with a wavy edge: stretched by its box into runs and smears, whichever way the shader turns it
             Blob = Stretched(256, 2, BlobRows, c, "blob", FromShape(256, 900, (u, v, s) =>
             {
                 float d = Vector2.Distance(new Vector2(u, v), new Vector2(0.5f, 0.5f));
@@ -58,13 +51,13 @@ namespace Atsuko.BloodFlow
             bodyMade = true;
             Color c = new Color(0.28f, 0.015f, 0.01f);
             BodyUsable = Sample(gameTex, "body blood", ref c);
-            var ft = World.FleshTint();                      // 1.2.91.16: the dark flesh look darkens the painted wounds too
+            var ft = World.FleshTint();
             c = new Color(c.r * ft.x, c.g * ft.y, c.b * ft.z, c.a);
             Entry = Make(128, 128, c, 400, (u, v, s) =>
             {
                 float d = Vector2.Distance(new Vector2(u, v), new Vector2(0.5f, 0.5f));
-                if (d < 0.07f) return new Vector2(0.12f, 1f);                       // the hole
-                if (d < 0.15f) return new Vector2(0.45f, 1f);                       // its bruised rim
+                if (d < 0.07f) return new Vector2(0.12f, 1f);
+                if (d < 0.15f) return new Vector2(0.45f, 1f);
                 var sp = Splat(u, v, s, 0.30f, 0.7f, 6);
                 return new Vector2(0.9f * sp.x, sp.y * 0.9f);
             });
@@ -88,7 +81,6 @@ namespace Atsuko.BloodFlow
             });
         }
 
-        // the game's hue, but bright enough: HollywoodFX's pictures average very dark (0.17), which the decal shader turned black
         static Color Vivid(Color c)
         {
             float m = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
@@ -101,11 +93,8 @@ namespace Atsuko.BloodFlow
             return c;
         }
 
-        // pictures are made again at the next raid (brightness changed)
         internal static void Remake() { worldMade = false; bodyMade = false; }
 
-        // the mean colour where the game's picture has blood (weighted by alpha); false when its alpha is solid everywhere (a mask in
-        // the colour channels instead: then its own pictures are kept, as the shader may read them differently)
         static bool Sample(Texture t, string what, ref Color c)
         {
             if (t == null) { Plugin.Log.LogWarning($"[BloodFlow] {what}: no game picture to match - own shapes in a default red"); return true; }
@@ -146,7 +135,6 @@ namespace Atsuko.BloodFlow
             }
         }
 
-        // ---- shapes: (u, v, seed) -> (shade, alpha), u v in 0..1 ----
 
         static Vector2 Splat(float u, float v, int s, float radius, float rough, int satellites)
         {
@@ -165,7 +153,6 @@ namespace Atsuko.BloodFlow
             return new Vector2(shade, a);
         }
 
-        // a filled streak with wavy sides and round ends - the box it is drawn in gives the run its shape, whichever way the shader turns it
         static Vector2 RunShape(float u, float v, int s)
         {
             float hw = 0.40f + 0.07f * (N(v * 7f, 0.5f, s) - 0.5f) * 2f;
@@ -176,8 +163,6 @@ namespace Atsuko.BloodFlow
             return new Vector2(0.8f + 0.2f * (N(u * 4f, v * 20f, s + 5) - 0.5f), a);
         }
 
-        // one tile of blood thrown from a hit: drops of all sizes, stretched outwards from the middle, thick in the middle, thinning out.
-        // Heavy: a dense middle; else lighter.
         static (float[] a, float[] sh) SpatterTile(int tile, bool heavy, int seed)
         {
             int size = tile;
@@ -198,7 +183,7 @@ namespace Atsuko.BloodFlow
             int n = heavy ? 320 : 220;
             for (int i = 0; i < n; i++)
             {
-                float f = Mathf.Pow(R(), heavy ? 0.8f : 0.6f);              // 0 middle .. 1 edge
+                float f = Mathf.Pow(R(), heavy ? 0.8f : 0.6f);
                 float dist = f * half * 0.93f, ang = R() * 6.2832f;
                 float px = cx + Mathf.Cos(ang) * dist, py = cy + Mathf.Sin(ang) * dist;
                 float big = R(); big = big * big * big;
@@ -233,7 +218,6 @@ namespace Atsuko.BloodFlow
             return (a, sh);
         };
 
-        // variants across, rows = the base tile squeezed 2^row x in u (so it is that much longer than wide along v)
         static Texture2D Stretched(int tile, int variants, int rows, Color c, string name, Func<int, (float[] a, float[] sh)> baseTile)
         {
             int w = tile * variants, h = tile * rows;
@@ -267,7 +251,6 @@ namespace Atsuko.BloodFlow
             return Finish(w, h, px, "BloodFlow " + name);
         }
 
-        // a soft ellipse into the alpha / shade buffers, kept inside its tile
         static void Ellipse(float[] a, float[] sh, int size, int ox, int oy, int tile, float cx, float cy, float len, float wid, float ang, float shade)
         {
             len = Mathf.Max(len, 0.7f); wid = Mathf.Max(wid, 0.7f);
@@ -322,11 +305,10 @@ namespace Atsuko.BloodFlow
         {
             var t = new Texture2D(w, h, TextureFormat.RGBA32, true) { name = name, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4 };
             t.SetPixels32(px);
-            t.Apply(true, true);   // mipmaps, then let go of the CPU copy
+            t.Apply(true, true);
             return t;
         }
 
-        // ---- noise ----
 
         static float H(int x, int y, int s)
         {
@@ -352,7 +334,6 @@ namespace Atsuko.BloodFlow
             return 0.5f * N(x, y, s) + 0.3f * N(x * 2.1f, y * 2.1f, s + 1) + 0.2f * N(x * 4.3f, y * 4.3f, s + 2);
         }
 
-        // noise round the centre: the same at angle 0 and 2 pi, so the outline closes
         static float Angular(float u, float v, int s, float freq)
         {
             float ang = Mathf.Atan2(v - 0.5f, u - 0.5f);

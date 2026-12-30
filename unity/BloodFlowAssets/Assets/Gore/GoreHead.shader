@@ -1,11 +1,3 @@
-// Atsuko's Gore: the solid head (2026-12-04). Every piece of the broken head core (tools/head_core.py) carries its place in the head
-// (uv0 = x, y; uv1.x = z, the model's own space), and the layer there is looked up in a 3D field (_Field, HeadField.cginc):
-// R = signed distance to the skull's surface, G = to the brain cavity, B = to the head's outside (negative inside).
-//   outside the skull: scalp fat just under the skin, then muscle; inside the skull's bone: dense bone at both faces, red spongy
-//   bone between; a thin dark membrane; the brain (grey folded rim, paler inside).
-// _Keep[4] (xyz, radius in the same space; _KeepCount < 0 = all of it): only these balls round the openings are drawn on a head
-// (the rest stays hidden inside the head, where it could poke through the face). The inside of a cut piece shows as dark flesh.
-// Own deferred pass (GoreDeferred.cginc) like the other gore shaders.
 Shader "Atsuko/Gore/Head"
 {
     Properties
@@ -40,11 +32,10 @@ Shader "Atsuko/Gore/Head"
             return lerp(lerp(lerp(hh3(i), hh3(i + float3(1, 0, 0)), f.x), lerp(hh3(i + float3(0, 1, 0)), hh3(i + float3(1, 1, 0)), f.x), f.y),
                         lerp(lerp(hh3(i + float3(0, 0, 1)), hh3(i + float3(1, 0, 1)), f.x), lerp(hh3(i + float3(0, 1, 1)), hh3(i + float3(1, 1, 1)), f.x), f.y), f.z);
         }
-        // only the balls round the openings (a ragged edge)
         void keep(float3 cp)
         {
             if (_KeepCount < 0) return;
-            float best = -1, n = 0.9 + 0.2 * hn3(cp * 150);   // 1.2.91.28: once, not per ball
+            float best = -1, n = 0.9 + 0.2 * hn3(cp * 150);
             for (int i = 0; i < 4; i++)
             {
                 if (i >= (int)_KeepCount) break;
@@ -58,12 +49,14 @@ Shader "Atsuko/Gore/Head"
         Pass
         {
         Tags { "LightMode" = "Deferred" }
+        Stencil { Ref 1 WriteMask 3 Comp Always Pass Replace }
         Cull Off
         CGPROGRAM
         #pragma vertex hvert
         #pragma fragment frag
         #pragma target 4.0
         #pragma multi_compile_prepassfinal
+        #define GORE_SRC float3(0, 1, 1)
         #include "GoreDeferred.cginc"
 
         float _Blood, _Bump;
@@ -97,14 +90,12 @@ Shader "Atsuko/Gore/Head"
             float3 cp = v.cp;
             keep(cp);
             float3 wn = normalize(v.wn);
-            float3 q = cp / 0.03;                              // pattern space: 3 cm a unit
+            float3 q = cp / 0.03;
             float3 f = tex3D(_Field, (cp - HEAD_FIELD_MIN) / HEAD_FIELD_SIZE).rgb;
-            float wob = (fbm(q * 3) - 0.5) * 0.0016;            // ragged layer edges
+            float wob = (fbm(q * 3) - 0.5) * 0.0016;
             float sk = (f.r - 0.5) * HEAD_FIELD_RANGE + wob;
             float cv = (f.g - 0.5) * HEAD_FIELD_RANGE + wob * 0.7;
-            float depth = -(f.b - 0.5) * HEAD_FIELD_RANGE;      // under the head's outside, metres
-            // (2026-12-05) the head's outer shell (its first _Shell m, every face of the pieces there) only where the skin is cut open: elsewhere it is either under
-            // the skin anyway or, where the model's head is smaller than this one, it poked out over the face like a red helmet
+            float depth = -(f.b - 0.5) * HEAD_FIELD_RANGE;
             if (_KeepCount >= 0 && depth < _Shell)
             {
                 float sb = -1, sn = 0.92 + 0.16 * hn3(cp * 120);
@@ -120,15 +111,13 @@ Shader "Atsuko/Gore/Head"
 
             if (face < 0)
             {
-                // inside a piece cut by a keep ball: dark wet flesh
                 wn = -wn;
                 col = _Muscle.rgb * 0.45 * (0.8 + 0.4 * fbm(q * 4));
                 smooth = 0.6; hgt = fbm(q * 5) * 0.4; bl = max(bl, 0.5);
             }
             else if (cv < 0)
             {
-                // brain: a grey-pink folded rim (sulci dark with blood), paler matter inside, very wet
-                float g = saturate(1 + cv / 0.003);              // 1 at the rim, 0 deeper than 3 mm
+                float g = saturate(1 + cv / 0.003);
                 float folds = abs(fbm(q * 3.2 + 9) - 0.5);
                 float sulcus = saturate((0.07 - folds) * 12) * (0.4 + 0.6 * g);
                 float3 grey = float3(0.42, 0.24, 0.24), white = float3(0.56, 0.39, 0.37);
@@ -141,8 +130,7 @@ Shader "Atsuko/Gore/Head"
             }
             else if (sk < 0)
             {
-                // the skull's bone: dense at both faces, spongy red between, fine pores full of blood
-                float inner = -sk;                                // in the bone, from its outside / inside face (both are the surface)
+                float inner = -sk;
                 float dense = saturate(1 - inner / 0.0016);
                 float pd = pores(q * 28);
                 float pit = saturate((0.38 - pd) * 5) * (1 - dense);
@@ -153,14 +141,11 @@ Shader "Atsuko/Gore/Head"
             }
             else if (cv < 0.003)
             {
-                // the membrane between bone and brain: dark, glossy, vessels
                 col = _Muscle.rgb * 0.7 * (0.8 + 0.4 * fbm(q * 5));
                 smooth = 0.8; hgt = fbm(q * 4) * 0.3; bl = max(bl, 0.4);
             }
             else
             {
-                // scalp: a yellowish fat layer just under the skin, then muscle with its fibres, wet and bloody
-                // (the outside itself, under the skin: raw and bloody, a fat speckle)
                 float fat = saturate(1 - abs(depth - 0.0028) / 0.0016) * (0.5 + 0.5 * hn3(q * 10));
                 if (depth < 0.001) { fat = saturate((fbm(q * 5) - 0.6) * 4) * 0.5; bl = max(bl, 0.55); }
                 float fib = hn3(float3(q.x * 2, q.y * 9, q.z * 2));
@@ -168,7 +153,7 @@ Shader "Atsuko/Gore/Head"
                 col = lerp(col, _Fat.rgb * (0.85 + 0.3 * hn3(q * 14)), fat);
                 smooth = lerp(0.55, 0.7, fat); hgt = fib * 0.35 + fbm(q * 6) * 0.2; bl = max(bl * 0.8, 0.15);
             }
-            [branch] if (bl > 0)   // 1.2.91.28: the blood's own look only where there is blood
+            [branch] if (bl > 0)
             {
                 float thick = saturate((fbm(q * 0.8 + 3.1) - 0.5) * 3);
                 float3 blood = lerp(_BloodCol.rgb, _BloodDark.rgb, thick) * (0.8 + 0.4 * hn3(q * 6));

@@ -8,9 +8,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // Explosion kills (2026-12-05, user): a body killed by a grenade, mine, artillery or a thermobaric blast gets big gaping flesh
-    // wounds in the belly / groin on the side facing the blast (several layered hits in one place = deep, past the gut), torn arms
-    // and legs, sometimes the chest; each with a wound that bleeds and a burst of blood. Checked once, when the body is seen dead.
     internal static class Blast
     {
         internal static int Done;
@@ -20,8 +17,6 @@ namespace Atsuko.BloodFlow
 
         static float Rand(float a, float b) => UnityEngine.Random.Range(a, b);
 
-        // 0.14.27 (user sheets 14 + 15): big burst splats where the body was blown apart: one wide one on the floor under it, and a few
-        // thrown away from the blast onto the floor and walls behind it (a wall hit also drops a smaller one at its foot)
         internal static int SplatsMade;
         static void Splats(Vector3 c, Vector3 src)
         {
@@ -38,7 +33,6 @@ namespace Atsuko.BloodFlow
             int n = UnityEngine.Random.Range(2, 4);
             for (int i = 0; i < n; i++)
             {
-                // out and a bit down, spread wide: what does not reach a wall comes down on the floor further out
                 Vector3 d = (away + UnityEngine.Random.insideUnitSphere * 0.7f + Vector3.down * Rand(0.1f, 0.6f)).normalized;
                 if (!Physics.Raycast(c, d, out var h, 4f, mask, QueryTriggerInteraction.Ignore)) continue;
                 float half = Mathf.Lerp(0.8f, 0.45f, h.distance / 4f) * Rand(0.85f, 1.15f) * size;
@@ -50,10 +44,6 @@ namespace Atsuko.BloodFlow
             }
         }
 
-        // 1.0.39 (user: grenade kills in tight hallways should cover the walls in big high-velocity splashes): unseen drops thrown out
-        // four ways (round the body, the first way away from the blast), a few each, fast and nearly level; each flies for real
-        // (gravity, a raycast per step) and stamps a big splash where it lands: a wall close by takes it big (with drips now and then),
-        // drops that fly far and come down on the floor leave smaller ones
         internal static int WallSplats;
         static void WallBlood(Vector3 c, Vector3 src)
         {
@@ -65,7 +55,7 @@ namespace Atsuko.BloodFlow
             for (int k = 0; k < 4; k++)
             {
                 float yaw = yaw0 + k * 90f + Rand(-20f, 20f);
-                int drops = k == 0 ? 4 : 3;   // more on the side away from the blast
+                int drops = k == 0 ? 4 : 3;
                 for (int j = 0; j < drops; j++)
                 {
                     float y = (yaw + Rand(-25f, 25f)) * Mathf.Deg2Rad;
@@ -107,12 +97,11 @@ namespace Atsuko.BloodFlow
             DamageInfo di = default; bool has = false;
             try { if (lastInfo != null) { di = (DamageInfo)lastInfo.GetValue(pl); has = true; } } catch { }
             if (++seen <= 12) Plugin.Detail($"[BloodFlow] death of {pl.Profile?.Nickname}: last damage {t} / {(has ? di.DamageType.ToString() : "?")}");
-            if ((t & Kinds) == 0 && !(has && (di.DamageType & Kinds) != 0)) return;
+            if ((t & Kinds) == 0 && !(has && (di.DamageType & Kinds) != 0) && !Atsuko.Gore.VcLink.CoreKill(pl, has, di)) return;
 
             Vector3 c = b.Centre();
             Vector3 cam = Camera.main != null ? Camera.main.transform.position : c;
             if (!ScopeReach.Allowed(c, cam, Plugin.MaxDistance.Value * Plugin.MaxDistance.Value)) return;
-            // where the blast came from: its origin if the game gave one near, else against the last damage's direction, else above
             Vector3 src;
             if (has && di.MasterOrigin != Vector3.zero && (di.MasterOrigin - c).sqrMagnitude < 30f * 30f && (di.MasterOrigin - c).sqrMagnitude > 0.01f) src = di.MasterOrigin;
             else if (has && di.Direction.sqrMagnitude > 0.01f) src = c - di.Direction.normalized * 2f;
@@ -148,7 +137,6 @@ namespace Atsuko.BloodFlow
                 Vector3 toSrc = (src - cc).normalized;
                 for (int s = 0; s < n; s++)
                 {
-                    // a point on the side facing the blast (spread a little), its outward normal
                     Vector3 side = Vector3.ProjectOnPlane(UnityEngine.Random.insideUnitSphere, toSrc) * 0.12f;
                     Vector3 outside = cc + toSrc * 0.6f + side;
                     Vector3 p = col.ClosestPoint(outside);

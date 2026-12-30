@@ -5,8 +5,6 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // Which way the face / chest of a bone points and which way is up, in the bone's own axes: the same for every character (one
-    // rig), so learned once from living bots standing up (body forward = the face, world up = up).
     internal static class Rig
     {
         static readonly string[] names = { "Head", "Spine2" };
@@ -15,14 +13,12 @@ namespace Atsuko.Gore
         static float next;
         internal static bool Known => samples >= 3;
 
-        // a bone above (or at) t whose name ends with 'part' ("Base HumanSpine2")
         internal static Transform Up(Transform t, string part)
         {
             for (var x = t; x != null; x = x.parent) if (x.name.EndsWith(part)) return x;
             return null;
         }
 
-        // a bone at or below t
         internal static Transform Down(Transform t, string part)
         {
             if (t == null) return null;
@@ -58,7 +54,6 @@ namespace Atsuko.Gore
             }
         }
 
-        // world forward / up of a bone of the given kind; false if not learned (then a guess is given)
         internal static bool Axes(Transform bone, string kind, out Vector3 f, out Vector3 u)
         {
             if (Known && fwd.TryGetValue(kind, out var lf)) { f = bone.TransformDirection(lf); u = bone.TransformDirection(up[kind]); return true; }

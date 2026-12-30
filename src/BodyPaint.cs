@@ -7,17 +7,13 @@ using UnityEngine.Rendering;
 
 namespace Atsuko.BloodFlow
 {
-    // Paints into the body's own blood layer, the way the game's TextureDecalsPainter does (the body shaders named "..._Decal" show
-    // _DecalsTex): the renderer is drawn into its texture space with the projecting material, then merged into its layer. Same
-    // layer textures as the game's (its _renderers / pool), but own copies of its two materials, so its queued hits are never
-    // drawn with this mod's settings, and the projection's size, turn and picture are this mod's.
     internal static class BodyPaint
     {
         internal struct Stamp
         {
             public Body B;
             public Vector3 P, N, Up;
-            public float Size, H, Len;   // Len: half length along Up (a streak); 0 = round
+            public float Size, H, Len;
             public Texture Tex;
         }
 
@@ -76,7 +72,6 @@ namespace Atsuko.BloodFlow
             P = null; inter = null; merge = null; layers = null; pool = null;
         }
 
-        // the picture to use: own shapes, or the game's blood picture
         internal static Texture Pick(Texture own) => Plugin.OwnShapes.Value && Tex.BodyUsable && own != null ? own : (P != null ? P._bloodDecalTexture : own);
 
         internal static void Add(Stamp s, bool important)
@@ -87,11 +82,6 @@ namespace Atsuko.BloodFlow
             q.Enqueue(s);
         }
 
-        // 1.0.52 (user: can body paint be made cheaper; it peaked at 10 ms):
-        //  - the shader check read shader.name (a new string every time: ~620k per raid = garbage collector pauses) -> cached per shader
-        //  - every draw was its own ExecuteCommandBuffer (up to ~64 a frame) -> all of a frame's draws go in one buffer, sent once.
-        //    A buffer reads material values when it runs, so each draw of the frame gets its own copy of the two materials (pool).
-        //  - a time budget besides the count ("Body paint: work per frame (ms)"); at least one stamp a frame.
         static readonly Dictionary<Shader, bool> decalShader = new Dictionary<Shader, bool>();
         static readonly List<Material> interPool = new List<Material>(), mergePool = new List<Material>();
         static readonly Dictionary<long, (RenderTexture a, RenderTexture b)> targets = new Dictionary<long, (RenderTexture, RenderTexture)>();
@@ -108,9 +98,6 @@ namespace Atsuko.BloodFlow
             return ok;
         }
 
-        // 1.2.84 (user's PC: 35 GB used after a long session): the game's painter keeps every body part's blood layer (a render
-        // texture) until the raid ends, even after the body is gone. Every 5 s the layers of body parts that no longer exist are
-        // freed, with the material instance this mod gave them.
         static readonly Dictionary<Renderer, Material> inst = new Dictionary<Renderer, Material>();
         static readonly List<Renderer> deadTmp = new List<Renderer>();
         static float nextSweep;
@@ -132,8 +119,6 @@ namespace Atsuko.BloodFlow
             foreach (var r in deadTmp) { if (inst[r] != null && !Atsuko.Gore.BodyCopy.Keeps(inst[r])) UnityEngine.Object.Destroy(inst[r]); inst.Remove(r); }
         }
 
-        // 1.2.91.13 performance check step "no blood paint on bodies": no new painting (the queue waits) and every painted layer shown
-        // at power 0, put back exactly after
         internal static bool Paused;
         static readonly List<(Material m, float power)> hiddenPower = new List<(Material, float)>();
         internal static int HideLayers()
@@ -207,8 +192,8 @@ namespace Atsuko.BloodFlow
             {
                 layer = pool.Withdraw();
                 if (layer == null) return false;
-                var mat = r.material;   // (the game does the same: the renderer gets its own material instance with the layer)
-                inst[r] = mat;   // 1.2.84: freed when the body part is gone (Sweep)
+                var mat = r.material;
+                inst[r] = mat;
                 mat.SetTexture(_DecalsTex, layer);
                 mat.SetFloat(_DecalPower, 1f);
                 layers[r] = layer;
@@ -221,8 +206,6 @@ namespace Atsuko.BloodFlow
                      new RenderTexture(layer.width, layer.height, 16) { name = "BloodFlow body merge" });
                 targets[key] = t;
             }
-            // 1.2.91.14: the merge result goes into the layer with a plain copy (no shader pass over the whole texture) when the two
-            // are the same kind of texture; else the blit as before. Same pixels either way.
             bool copy = CanCopy(t.b, layer);
             Vector3 n = s.N.normalized;
             Vector3 up = s.Up.sqrMagnitude > 0.01f ? s.Up : Vector3.up;
@@ -257,7 +240,6 @@ namespace Atsuko.BloodFlow
         }
         static int copyLogs;
 
-        // 1.2.91.4 (rain): the blood layer of body parts out in the rain fades (their material's _DecalPower) down to 'floor'
         static readonly Dictionary<Renderer, (float until, bool open)> rained = new Dictionary<Renderer, (float, bool)>();
         static float lastWash;
         internal static void Wash(float perSec, float floor, Func<Vector3, bool> open)

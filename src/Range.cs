@@ -10,21 +10,15 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.0 test range: the hit designer's room lives under the HIDEOUT. Main menu "BLOOD TEST RANGE" opens the hideout and walks you
-    // into the room; the hideout keeps working as it is (inventory, stash, gear). The weapon comes out the way the hideout shooting
-    // range does it (HideoutPlayerOwner.EnterShootingRange: a copy of your gear, ammo not used up). A dummy (Dummy.cs) stands at the
-    // far end and does not die unless "next hit kills" is on; after the last hit the room cleans itself.
     internal static class Range
     {
-        internal static bool Wanted;            // the menu button was pressed: go to the range when the hideout is up
-        internal static bool Active;            // the player is in the range
-        internal static float LastHit = -1f;    // unscaled time of the last hit on the dummy / blood in the room
-        internal static bool KillArmed;         // the next hit on the dummy kills
+        internal static bool Wanted;
+        internal static bool Active;
+        internal static float LastHit = -1f;
+        internal static bool KillArmed;
         internal static string Note = "";
         static float wantedAt, nextTry, fpSince = -1f, weaponAt = -1f, outsideSince = -1f, noteUntil;
         static Vector3 backPos; static bool hasBack;
-        // 1.2.51 (tester: could not leave the range / hideout, "the weapon is still coming / going"): leaving waits until the
-        // range weapon is really put away, and a watchdog frees the game's own "hands busy" flag when it gets stuck.
         static bool leaving; static float leaveAt = -1f, busySince = -1f; static int busyStep;
         static float overviewSince = -1f;
         static HideoutPlayerOwner owner;
@@ -45,12 +39,11 @@ namespace Atsuko.BloodFlow
         internal static void Say(string s, float secs = 4f) { Note = s; noteUntil = Time.unscaledTime + secs; }
         internal static void Tell(string s) => Say(s, 2.5f);
 
-        // ---------------- every frame ----------------
         internal static void Tick()
         {
             if (Active) HitchCheck();
             Blood.AllocMark(19);
-            if (Wanted && Time.unscaledTime - wantedAt > 180f) Wanted = false;   // the hideout never came up
+            if (Wanted && Time.unscaledTime - wantedAt > 180f) Wanted = false;
             if (!InHideout)
             {
                 if (Active) { Active = false; Plugin.Log.LogInfo("[Blood & Gore] test range: left with the hideout"); }
@@ -86,7 +79,6 @@ namespace Atsuko.BloodFlow
             }
             if (!Active) return;
 
-            // 1.2.52: left first person (hideout overview: the way to the main menu) while in the range = leave the range properly
             if (!ow.FirstPersonMode)
             {
                 if (overviewSince < 0f) overviewSince = Time.unscaledTime;
@@ -100,12 +92,11 @@ namespace Atsuko.BloodFlow
             Dummy.Tick();
             Dummy.EnsureAll();
             Blood.AllocMark(16);
-            FlightPaths.Tick();   // 1.2.5
+            FlightPaths.Tick();
             Blood.AllocMark(17);
             TestRoom.Tick();
             Blood.AllocMark(15);
 
-            // fell out or was put back into the hideout by the game
             Vector3 pos = hp.Position;
             if (pos.y < TestRoom.O.y - 4f && TestRoom.In(new Vector3(pos.x, TestRoom.O.y + 1f, pos.z))) { try { hp.Teleport(Arrive, true); } catch { } }
             if (ow.FirstPersonMode && !TestRoom.In(pos))
@@ -145,20 +136,17 @@ namespace Atsuko.BloodFlow
             if (Pressed(Plugin.RangeTurnRightKey, "test range turn right")) Turn(15f);
             if (Pressed(Plugin.RangeWallCloserKey, "test range wall closer")) MoveWall(-0.25f);
             if (Pressed(Plugin.RangeWallFurtherKey, "test range wall further")) MoveWall(0.25f);
-            // 1.2.30 (user: without a weapon in hand, left click = clean up + fire the test, no need to open the window)
             if (Plugin.RangeClickFire != null && Plugin.RangeClickFire.Value && Input.GetMouseButtonDown(0) && !WeaponOut && !FlightPaths.Drawing
                 && Cursor.lockState == CursorLockMode.Locked && !KeyGate.Blocked) Designer.ClickFire();
             if (Pressed(Plugin.RangeKillKey, "test range next hit kills")) { KillArmed = !KillArmed; Say(KillArmed ? "Next hit on the dummy kills" : "Dummy does not die again"); }
         }
 
-        // ---------------- going in and out ----------------
         internal static void Press()
         {
             Wanted = true; wantedAt = Time.unscaledTime; nextTry = 0f; fpSince = -1f;
             Plugin.Log.LogInfo("[Blood & Gore] test range: asked for (main menu)");
         }
 
-        // from the designer window while in the hideout
         internal static void GoNow()
         {
             if (!InHideout) { Say("The test range is under the hideout: use BLOOD TEST RANGE in the main menu"); return; }
@@ -187,8 +175,6 @@ namespace Atsuko.BloodFlow
             Plugin.Log.LogInfo($"[Blood & Gore] test range: in (room at {TestRoom.O})");
         }
 
-        // back to where you were in the hideout. 1.2.51: the range weapon is put away FIRST (the game's put-away is async); the move
-        // back happens in LeaveTick once the hands are free, so you never stand in the hideout half in shooting-range mode.
         internal static void Leave()
         {
             if (!Active || leaving) return;
@@ -197,10 +183,6 @@ namespace Atsuko.BloodFlow
             Plugin.Log.LogInfo("[Blood & Gore] test range: leaving (weapon out " + WeaponOut + ", hands busy " + Busy() + ")");
         }
 
-        // 1.2.52 (user: after going to the main menu without "Back to the hideout", every normal hideout visit put you in the range
-        // again). The main menu only HIDES the hideout (TarkovApplication.HideHideout), it stays loaded: Active stayed true, and on the
-        // way out the game saved your first-person spot (HideoutPlayerOwner._backupPlayerPosition) = the room. Next first person put
-        // you back there. Now leaving first person while in the range ends the range and puts that saved spot back where you came from.
         static void LeaveByOverview(HideoutPlayerOwner ow)
         {
             overviewSince = -1f;
@@ -221,10 +203,9 @@ namespace Atsuko.BloodFlow
         static void LeaveTick(HideoutPlayer hp, HideoutPlayerOwner ow)
         {
             bool busy = hp.IsUpdateHideoutPlayerInventoryInProgress;
-            // a weapon still coming out is let finish first (the game's ExitShootingRange waits for that too), then put away
             if (ow.InShootingRange && !busy) { try { Watch(ow.ExitShootingRange(), "putting the weapon away"); } catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range put away: " + e.Message); } }
             bool done = !ow.InShootingRange && !hp.IsUpdateHideoutPlayerInventoryInProgress;
-            bool late = Time.unscaledTime - leaveAt > 30f;   // the watchdog had its chance; do not keep the player in the room forever
+            bool late = Time.unscaledTime - leaveAt > 30f;
             if (!done && !late) return;
             leaving = false;
             Gone();
@@ -233,15 +214,9 @@ namespace Atsuko.BloodFlow
                 : $"[Blood & Gore] test range: back to the hideout WITHOUT a clean put-away (shooting range {ow.InShootingRange}, hands busy {hp.IsUpdateHideoutPlayerInventoryInProgress})");
         }
 
-        // 1.2.51: the game's own weapon in / out (UpdateHideoutPlayerInventory / ReleaseShootingRangeInventory) sets
-        // IsUpdateHideoutPlayerInventoryInProgress and clears it only from a hands-change callback. In first person the put-away
-        // never fast-forwards, so one stuck hands change (seen with HandsAreNotBusy clearing it) leaves the flag on for good: the weapon
-        // key says "wait", Escape queues a put-away that never runs, and the hideout cannot be left. Only while the range is in use
-        // (or being left): after 6 s busy fast-forward the hands operations, after 20 s clear the flag ourselves (the first weapon out
-        // can load bundles for some seconds; that is why the waits are long).
         static void BusyWatch(HideoutPlayer hp, HideoutPlayerOwner ow)
         {
-            bool ours = Active || leaving;   // the hideout's own shooting range is left to the game
+            bool ours = Active || leaving;
             bool busy = false; try { busy = hp.IsUpdateHideoutPlayerInventoryInProgress; } catch { }
             if (!ours || !busy) { busySince = -1f; busyStep = 0; return; }
             if (busySince < 0f) { busySince = Time.unscaledTime; return; }
@@ -266,18 +241,16 @@ namespace Atsuko.BloodFlow
             Active = false; weaponAt = -1f; KillArmed = false; LastHit = -1f;
             try { TestRoom.ClearBlood(); } catch { }
             try { Dummy.Remove(); } catch { }
-            try { PlantedTest.Clear(); } catch { }   // 1.2.56
+            try { PlantedTest.Clear(); } catch { }
         }
 
-        // the hideout is closing: our dummy is not the game's, so it is taken away here
         internal static void SessionEndPre()
         {
             try { Dummy.Remove(); } catch { }
-            try { PlantedTest.Clear(); } catch { }   // 1.2.56
+            try { PlantedTest.Clear(); } catch { }
             Active = false; Wanted = false; owner = null; hasBack = false; leaving = false; busySince = -1f; busyStep = 0;
         }
 
-        // ---------------- actions ----------------
         internal static void Weapon(bool on)
         {
             var ow = Owner; var hp = HP;
@@ -314,7 +287,6 @@ namespace Atsuko.BloodFlow
             Dummy.EnsureAll();
         }
 
-        // 1.2.17: weapon stays up in any direction in the range (only while the range weapon is out)
         internal static bool PatrolPre(EFT.HideoutPlayerOwner __instance)
         {
             if (!Active) return true;
@@ -330,7 +302,6 @@ namespace Atsuko.BloodFlow
 
         internal static void Hit() { LastHit = Time.unscaledTime; Did("a hit on a dummy"); }
 
-        // 1.2.16: the user had freezes in the range: every frame over 50 ms is written down with what happened just before it
         static string lastWhat = "nothing yet"; static float lastWhatAt; static int hitches;
         internal static void Did(string what) { lastWhat = what; lastWhatAt = Time.unscaledTime; }
         static void HitchCheck()
@@ -341,7 +312,6 @@ namespace Atsuko.BloodFlow
             Plugin.Log.LogInfo($"[Blood & Gore] test range hitch: {dt * 1000f:0} ms frame; last thing: {lastWhat} {Time.unscaledTime - lastWhatAt:0.00} s before; designer open {Designer.Open}{(hitches == 40 ? " (no more hitch lines this session)" : "")}");
         }
 
-        // 1.2.4: the dummies turned in 15 degree steps (wraps round)
         internal static void Turn(float by)
         {
             float t = Mathf.Repeat(Plugin.RangeDummyTurn.Value + by + 180f, 360f) - 180f;
@@ -349,7 +319,6 @@ namespace Atsuko.BloodFlow
             Say($"Dummies turned {Plugin.RangeDummyTurn.Value:0} degrees", 2f);
         }
 
-        // 1.2.2: 0 = no movable wall; steps of 25 cm, 0.25 .. 6 m
         internal static void MoveWall(float by)
         {
             float d = Plugin.RangeWallDist.Value;
@@ -357,21 +326,19 @@ namespace Atsuko.BloodFlow
             Plugin.RangeWallDist.Value = Mathf.Clamp(d, 0f, 6f);
         }
 
-        // ---------------- on screen while walking (the window closed) ----------------
         static GUIStyle box, small;
         internal static void OnGUI()
         {
             if (!Active || Designer.Open) return;
             FlightPaths.OnGUI();
-            if (Event.current.type != EventType.Repaint) return;   // 1.2.25: labels only (they were built for every GUI event)
+            if (Event.current.type != EventType.Repaint) return;
             if (box == null)
             {
                 box = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 13, richText = true, padding = new RectOffset(10, 10, 6, 6) };
                 box.normal.textColor = new Color(0.92f, 0.92f, 0.9f);
                 small = new GUIStyle(box) { fontSize = 15, alignment = TextAnchor.MiddleCenter };
             }
-            if (Time.unscaledTime >= nextText || hudText == null) { nextText = Time.unscaledTime + 0.25f; hudText = HudText(); }   // 1.2.25: the text 4 times a second (was every event)
-            // 1.3.0.5 (user: Shift+F11 was cut off): box sized to its text, wraps instead of cutting
+            if (Time.unscaledTime >= nextText || hudText == null) { nextText = Time.unscaledTime + 0.25f; hudText = HudText(); }
             if (hudSize.x <= 0f || hudFor != hudText)
             {
                 hudFor = hudText;
@@ -387,8 +354,6 @@ namespace Atsuko.BloodFlow
             DrawHint();
         }
 
-        // 1.3.0.20 (user: a larger text showing how to open the editor in the test range, the right mouse button to open/close it):
-        // a big line at the bottom of the screen; switch: "Test range: big hit designer hint"
         static GUIStyle hint, hintKey;
         static void DrawHint()
         {
@@ -426,7 +391,6 @@ namespace Atsuko.BloodFlow
             return txt;
         }
 
-        // what the line colours mean (1.2.1), with counts; also used by the designer window
         static GUIStyle legHead, legSt;
         internal static void DrawLegend(Rect at, bool onlyLines)
         {
@@ -434,21 +398,21 @@ namespace Atsuko.BloodFlow
             if (leg.Count == 0) return;
             float h = 26 + leg.Count * 18;
             GUI.Box(new Rect(at.x, at.y, at.width, h), "");
-            if (legHead == null) { legHead = new GUIStyle(GUI.skin.label) { richText = true, fontSize = 12 }; legSt = new GUIStyle(GUI.skin.label) { fontSize = 12 }; }   // 1.2.25: made once (were 2 new styles per call)
+            if (legHead == null) { legHead = new GUIStyle(GUI.skin.label) { richText = true, fontSize = 12 }; legSt = new GUIStyle(GUI.skin.label) { fontSize = 12 }; }
             GUI.Label(new Rect(at.x + 8, at.y + 4, at.width - 16, 18), TestRoom.BySource ? "<b>Lines: where the drop came from</b>" : "<b>Lines: what the drop leaves</b>", legHead);
             var st = legSt;
             for (int i = 0; i < leg.Count; i++)
             {
                 var e = leg[i]; float y = at.y + 22 + i * 18;
-                bool hid = TestRoom.Hidden.Contains(e.key);   // 1.2.30
+                bool hid = TestRoom.Hidden.Contains(e.key);
                 var c0 = GUI.color; GUI.color = hid ? new Color(e.col.r, e.col.g, e.col.b, 0.3f) : e.col; GUI.Label(new Rect(at.x + 8, y, 16, 18), "■", st); GUI.color = c0;
                 GUI.Label(new Rect(at.x + 24, y, at.width - 32, 18), $"{e.key}   {e.n}{(e.missed > 0 ? $" ({e.missed} did not land)" : "")}{(hid ? "  (lines hidden)" : "")}", st);
             }
         }
 
-        // ---------------- main menu button ----------------
         internal static void MenuAwakePost(MenuScreen __instance)
         {
+            KillTest.Menu = __instance;
             try
             {
                 if (Plugin.RangeMenuButton == null || !Plugin.RangeMenuButton.Value) return;
@@ -457,7 +421,6 @@ namespace Atsuko.BloodFlow
                 var go = UnityEngine.Object.Instantiate(hb.gameObject, hb.transform.parent);
                 go.name = "Blood & Gore test range button";
                 go.transform.SetSiblingIndex(hb.transform.GetSiblingIndex() + 1);
-                // 1.2.5: not in the menu's layout (it lay on top of HIDEOUT): placed left of it by Mirror every frame
                 var le = go.GetComponent<UnityEngine.UI.LayoutElement>() ?? go.AddComponent<UnityEngine.UI.LayoutElement>();
                 le.ignoreLayout = true;
                 var b = go.GetComponent<DefaultUIButton>();
@@ -479,7 +442,6 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test range menu button: " + e.Message); }
         }
 
-        // on the game's hideout button: our button is shown exactly when it is
         internal sealed class Mirror : MonoBehaviour
         {
             internal GameObject Target;

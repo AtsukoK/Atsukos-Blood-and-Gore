@@ -4,10 +4,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.0.60 (user 2026-12-09: fps dropped looking toward ~20 bodies behind walls): Unity only skips drawing what is outside the view
-    // cone, walls hide nothing. This tells whether a body is behind a wall from the eye: a few rays from the eye to the body (feet, middle,
-    // head height), each body asked again every 0.3 s (staggered). Behind = every ray stopped by the world (not bodies, glass or foliage)
-    // and more than 4 m away. Our own extras on such a body (inside copies, wound moves, new trickles) then rest.
     internal static class Sight
     {
         sealed class E { public float Next; public bool Hidden; }
@@ -28,7 +24,6 @@ namespace Atsuko.BloodFlow
             return m;
         }
 
-        // bodies found behind a wall in the last second
         internal static int HiddenCount()
         {
             int n = 0; float now = Time.time;
@@ -36,11 +31,10 @@ namespace Atsuko.BloodFlow
             return n;
         }
 
-        internal static int WallMask() => Mask();   // 1.0.78: CorpseLod's hiding
+        internal static int WallMask() => Mask();
 
         internal static void Reset() { seen.Clear(); mask = -1; }
 
-        // is the body whose root (feet) is at root behind a wall? key = any object that stands for the body
         internal static bool Hidden(Object key, Vector3 root)
         {
             if (key == null || Plugin.BehindWalls == null || !Plugin.BehindWalls.Value) return false;

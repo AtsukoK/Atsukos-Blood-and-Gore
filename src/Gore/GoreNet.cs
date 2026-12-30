@@ -5,19 +5,11 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.0.33 (user: VC syncs its dismemberment in Fika, ours was local): the gore decision for a hit is made once, on the machine of
-    // the HUMAN who fired (bots' shots: every machine still decides by itself, as before), and sent to everyone: the same hit data,
-    // the same random seed and the decider's paint gate, so each machine cuts the same limb / opening / head. Clients send to the host,
-    // the host applies it (unless it is the headless: relay only) and passes it to every client; a client skips its own packet.
-    // 1.0.55 (public user without Fika: 'Could not load type of field GoreNet+<>O ... Fika.Core' broke Newtonsoft's Unity converters
-    // (so SPT's /singleplayer/clientmods request failed) and Continuous Load Ammo's patches): NOTHING in this DLL names a Fika type any
-    // more. The Fika side is its own small DLL (fikalink/, embedded here as a resource), loaded only when Fika is installed, and used
-    // through delegates with plain types.
     internal static class GoreNet
     {
         internal static int Missed;
         static Func<bool> isServer, inRaid;
-        static Action<object[]> send, sendPose, sendOp;   // 1.2.47: + ragdoll poses, gore ops
+        static Action<object[]> send, sendPose, sendOp;
         static Func<string> stats;
 
         internal static bool IsServer => isServer == null || isServer();

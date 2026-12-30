@@ -4,20 +4,16 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // Layered flesh wounds (Dead Island 2 style, 2026-12-04, Shaders/BloodFlesh.shader): every hit on a body adds a blob to the patch
-    // there, or deepens the one it lands on; the shader draws soaked cloth, torn skin, muscle and the ribs / gut / bone as the blobs
-    // grow. Nothing is cut out of the body, so nothing can be seen through. A patch is a decal box on the hit bone that follows it.
     internal sealed class FleshPatch
     {
         public Transform Bone;
         public Vector3 LP, LN, LAlong;
-        public int Kind;                                   // 0 limb, 1 chest, 2 belly, 3 neck (the spine in it), 4 head
-        public readonly Vector2[] C = new Vector2[4];      // blob middles round LP, in the patch's frame (x right, y along), m
-        public readonly float[] S = new float[4];          // blob strengths (0 = none)
+        public int Kind;
+        public readonly Vector2[] C = new Vector2[4];
+        public readonly float[] S = new float[4];
         public float First, Last, Seed, NextMove;
         public int Slot = -1, Id;
         public Vector3 LastP, LastN;
-        // 1.2.64 (user: wounds slid on bent ragdolls): near a joint also held on the bone across it (Bone2, W 0..0.5), see BodyCopy.Anchor
         public Transform Bone2; public Vector3 LP2, LN2, LAlong2; public float W;
         bool Two => W > 0f && Bone2 != null;
         public Vector3 Pos => Two ? Vector3.Lerp(Bone.TransformPoint(LP), Bone2.TransformPoint(LP2), W) : Bone.TransformPoint(LP);
@@ -28,23 +24,21 @@ namespace Atsuko.BloodFlow
     internal static class Flesh
     {
         internal static int Made, Deepened;
-        const float Unit = 0.022f;                         // as _Unit in the shader
-        const float MaxS = 6.5f;                           // deepest a blob gets (past the ribs: the dark inside, 2026-12-05)
-        const int MaxPatches = 32;                         // per body; past it hits go on the nearest patch (12 + dropping the oldest made wounds vanish)
+        const float Unit = 0.022f;
+        const float MaxS = 6.5f;
+        const int MaxPatches = 32;
 
-        // a hit at pos (normal n) on bone; strength ~0.6 .. 2
         internal static void Hit(Body b, Player p, Transform bone, Vector3 pos, Vector3 n, float strength, EBodyPart part, bool exit, bool neck = false)
         {
             if (!Plugin.FleshWounds.Value || World.Flesh == null || b == null || bone == null) return;
-            bool head = part == EBodyPart.Head && !neck;     // the neck counts as the head in the game (2026-12-05)
-            if (head && !Plugin.HeadWounds.Value) return;  // off: Atsuko's Gore's solid head draws heads
-            if (head && Atsuko.Gore.HeadMorph.Has(p)) return;   // 1.2.49: this head is damaged for real, nothing painted on it
-            if (Bodies.InOpening(b, pos)) return;          // 1.0.8: inside one of Gore's real torso openings: the real insides show
-            if (head) strength *= 1.4f;                    // heads open up sooner (skull after ~2 hits in one place, brain after ~3)
+            bool head = part == EBodyPart.Head && !neck;
+            if (head && !Plugin.HeadWounds.Value) return;
+            if (head && Atsuko.Gore.HeadMorph.Has(p)) return;
+            if (Bodies.InOpening(b, pos)) return;
+            if (head) strength *= 1.4f;
             n = n.normalized;
-            float s0 = Mathf.Clamp((exit ? 1.1f : 0.8f) * strength, 0.45f, 2.1f) * Plugin.FleshAmount.Value;   // 0.12.7: wider (was 0.6-1.4): pistol vs .338 shows
+            float s0 = Mathf.Clamp((exit ? 1.1f : 0.8f) * strength, 0.45f, 2.1f) * Plugin.FleshAmount.Value;
 
-            // the patch it lands on: the nearest one facing the same way whose blobs reach near the hit
             FleshPatch best = null; float bd = float.MaxValue; Vector2 bl = Vector2.zero;
             foreach (var f in b.F)
             {
@@ -68,7 +62,6 @@ namespace Atsuko.BloodFlow
                 }
                 if (near >= 0 && (nd < 0.022f || free < 0))
                 {
-                    // on a blob already: deeper (and a little wider), its middle drawn a bit towards the hit
                     best.S[near] = Mathf.Min(best.S[near] + 0.55f * Mathf.Clamp(strength, 0.45f, 2.2f) * Plugin.FleshAmount.Value, MaxS);
                     best.C[near] = Vector2.Lerp(best.C[near], bl, 0.25f);
                 }
@@ -79,7 +72,6 @@ namespace Atsuko.BloodFlow
                 return;
             }
 
-            // a new patch: its frame down the body (the spine for the chest / belly, the bone for a limb)
             Vector3 alongW = Along(p, bone, part, neck || head);
             alongW = Vector3.ProjectOnPlane(alongW, n);
             if (alongW.sqrMagnitude < 1e-4f) alongW = Vector3.ProjectOnPlane(Vector3.down, n);
@@ -92,7 +84,6 @@ namespace Atsuko.BloodFlow
                 First = Time.time, Last = Time.time, Seed = Random.Range(1f, 90f), Id = World.NewId()
             };
             np.S[0] = s0;
-            // 1.2.64: held on the bone the skin there follows (+ the one across a nearby joint); heads and necks stay on their bone
             if (!head && !neck && p != null)
             {
                 try
@@ -107,7 +98,6 @@ namespace Atsuko.BloodFlow
             }
             if (b.F.Count >= MaxPatches)
             {
-                // full: never drop a wound, the hit goes on the nearest patch's nearest blob instead
                 FleshPatch nf = null; float nd2 = float.MaxValue;
                 foreach (var f in b.F) { if (f.Bone == null) continue; float d2 = (f.Pos - pos).sqrMagnitude; if (d2 < nd2) { nd2 = d2; nf = f; } }
                 if (nf != null)
@@ -153,9 +143,6 @@ namespace Atsuko.BloodFlow
             return Vector3.down;
         }
 
-        // 1.0.31 (Gore wound mode Paint then cut): how deep the painted wound is at pos (the shader's level: 0 torn skin, 1 muscle, more
-        // = deeper, as painted before the cap); -1 = no painted wound there (armour stopped it, or wounds off)
-        // 1.1.6 (Gore Paint then cut on arms and legs): the deepest painted level within reach of pos (spread hits on a limb add up)
         internal static float LevelNear(IPlayer p, Vector3 pos, float reach)
         {
             if (reach <= 0f) return LevelAt(p, pos);
@@ -208,7 +195,7 @@ namespace Atsuko.BloodFlow
             c = f.Pos; n = f.Nrm;
             along = Vector3.ProjectOnPlane(f.AlongW, n).normalized;
             if (along.sqrMagnitude < 0.5f) along = Vector3.Cross(n, Vector3.right).normalized;
-            right = Vector3.Cross(n, along).normalized;     // right x up = along (own-shader boxes)
+            right = Vector3.Cross(n, along).normalized;
         }
 
         static void Put(FleshPatch f)
@@ -217,10 +204,6 @@ namespace Atsuko.BloodFlow
             Frame(f, out var c, out var n, out var right, out var along);
             float reach = 0.03f;
             for (int k = 0; k < 4; k++) if (f.S[k] > 0f) reach = Mathf.Max(reach, f.C[k].magnitude + (f.S[k] + 1.7f) * Unit * Mathf.Max(1f, Plugin.FleshWidth.Value) + 0.012f);
-            // 1.2.66 (user video, range dummy in a raincoat: a straight-edged band of clean coat across a wide chest wound): the box was
-            // 3.5 cm deep however wide the wound; a loose coat curves more than that away from the hit across 10-15 cm, and the paint
-            // stopped dead where the cloth left the box. Deeper with the width now (up to 8 cm; the shader still drops surfaces that face
-            // away, so arms and the back stay clean).
             float depth = Mathf.Clamp(0.035f + reach * 0.35f, 0.035f, 0.08f);
             World.PutOwn(World.Flesh, f.Slot, c, new Vector3(reach, depth, reach), right, n, along,
                 new Vector4(AmbientCode(c, n), f.Kind, f.Seed, f.Last),
@@ -229,8 +212,6 @@ namespace Atsuko.BloodFlow
             f.LastP = c; f.LastN = n;
         }
 
-        // the scene's ambient light at the wound (light probes), packed in one float for the shader: the wound then
-        // replaces the light buffer instead of multiplying it, so the face under it no longer shows through
         static readonly Vector3[] AmbDir = new Vector3[1];
         static readonly Color[] AmbCol = new Color[1];
         static float nextAmbLog;
@@ -259,7 +240,6 @@ namespace Atsuko.BloodFlow
             f.Slot = -1;
         }
 
-        // every frame: patches follow their bones (rewritten only when moved; far bodies 4 times a second)
         internal static void Move(Body b, float now, bool far)
         {
             for (int i = 0; i < b.F.Count; i++)

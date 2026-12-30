@@ -3,12 +3,10 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // Shot-away spheres (GoreCut.cginc in both gore shaders): every renderer given gets the spheres near it in its own space, up to 4.
-    // Nothing of it is drawn inside them (a ragged edge); its inside shows as broken bone / torn tissue.
     internal static class Clip
     {
         static MaterialPropertyBlock mpb;
-        internal const int Slots = 32;   // 1.0.75: GoreCut.cginc arrays (1.0.10: 8)
+        internal const int Slots = 32;
         static readonly Vector4[] A = new Vector4[Slots], B = new Vector4[Slots];
 
         internal static void Apply(List<Renderer> rs, List<(Vector3 c, float r)> spheres)
@@ -18,7 +16,6 @@ namespace Atsuko.Gore
         }
         static readonly List<(Vector3 a, Vector3 b, float r)> caps = new List<(Vector3, Vector3, float)>();
 
-        // 1.0.9: tunnels (capsules a -> b, radius r): a torso wound shot deeper and deeper until it comes out the back
         internal static void Apply(List<Renderer> rs, List<(Vector3 a, Vector3 b, float r)> tunnels)
         {
             if (mpb == null) mpb = new MaterialPropertyBlock();
@@ -47,7 +44,6 @@ namespace Atsuko.Gore
             }
         }
 
-        // 1.2.91: the solid meat renderers and their own wound tunnels; the body's skin holes (BodyCopy) are added to them each time
         static readonly Dictionary<Renderer, (Transform root, List<(Vector3 a, Vector3 b, float r)> own)> fills = new Dictionary<Renderer, (Transform, List<(Vector3, Vector3, float)>)>();
         static readonly List<(Vector3 a, Vector3 b, float r)> fillAll = new List<(Vector3, Vector3, float)>();
         static readonly List<Renderer> fillOne = new List<Renderer>();
@@ -56,8 +52,6 @@ namespace Atsuko.Gore
             if (rr == null) return;
             var pl = rr.GetComponentInParent<EFT.Player>();
             Transform root = pl != null ? ((Component)pl).transform : null;
-            // 1.2.91.19: kept in the meat's own space (they were world points: after the body moved, the next skin hole anywhere on it cut
-            // the old wounds out of the meat in the wrong place)
             var t = rr.transform; var keep = new List<(Vector3, Vector3, float)>(own.Count);
             foreach (var o in own) keep.Add((t.InverseTransformPoint(o.a), t.InverseTransformPoint(o.b), o.r));
             fills[rr] = (root, keep);
@@ -71,7 +65,6 @@ namespace Atsuko.Gore
             fillOne.Clear(); fillOne.Add(rr);
             Apply(fillOne, fillAll);
         }
-        // 1.2.91.13 performance check step "no solid insides": the solid meat renderers drawn now
         internal static void FillRenderers(List<Renderer> into)
         {
             foreach (var kv in fills) if (kv.Key != null && kv.Key.enabled) into.Add(kv.Key);
@@ -79,7 +72,7 @@ namespace Atsuko.Gore
         }
         internal static void RefreshFills(Transform root)
         {
-            MeatMesh.Refresh(root);   // 1.2.91.19
+            MeatMesh.Refresh(root);
             if (root == null || fills.Count == 0) return;
             List<Renderer> dead = null;
             foreach (var kv in fills)
@@ -90,8 +83,6 @@ namespace Atsuko.Gore
             if (dead != null) foreach (var d in dead) fills.Remove(d);
         }
 
-        // 1.2.77 Solid insides (experimental): the meat material draws its closed mesh as solid meat minus the tunnels (GoreFlesh
-        // GORE_FILL). shape 1: an egg of radii r at the object's middle; 2: a tube a -> b of radius r.x (object space)
         internal static void Fill(Material m, float shape, Vector3 r, Vector3 a, Vector3 b)
         {
             m.EnableKeyword("GORE_FILL");
@@ -107,9 +98,6 @@ namespace Atsuko.Gore
         }
         static int fillLogs;
 
-        // an egg (ellipsoid) of radii x, y (up), z (forward), drawn both sides; uv.x deep (dark flesh, blood)
-        // 1.0.29: a thick egg shell: the outer egg (faces out) + the inner egg (faces in). Drawn with inside faces only, it shows only where an
-        // opening cuts it, and there it looks solid: the hole's walls are the inner egg seen from inside the shell (meat round the ribcage)
         internal static Mesh Shell(Vector3 outer, Vector3 inner)
         {
             var a = Egg(outer.x, outer.y, outer.z); var b = Egg(inner.x, inner.y, inner.z);

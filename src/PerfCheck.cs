@@ -5,20 +5,11 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.85 (user: 50 fps in the underground bunkers with nothing happening; "something has been eating performance over the
-    // course of the mod"): a check run where the player stands. Each step switches part of what Blood & Gore draws off for a few
-    // seconds and measures the frame time (the frames are GPU-bound up close, so the difference is that part's GPU cost), then
-    // everything is put back exactly. Result in the log and as a message.
     internal static class PerfCheck
     {
-        // 1.2.91.13 (user): + "no blood paint on bodies" and "no solid insides" (each on its own); the shader step keeps the paint now
-        // 1.2.91.26: wounds on bodies apart from wall / floor blood; "as it is" measured again before and after every step and each step
-        // compared with the two round it (one stutter in the first step made every saving wrong); a warm-up; the head's movement noted
         static readonly string[] Names = { "no wounds on bodies (wounds, flesh, torn edges)", "no wall / floor blood", "bodies on the game's own shader (no shader holes)", "no blood paint on bodies", "no solid insides", "no gore pieces or insides", "gore pieces cast no shadows", "bodies with holes cast no shadows", "no skinned gore copies (insides, meat)", "still bodies not frozen (a minus = what freezing gains)", "no blown-open heads (dynamic heads hidden)", "no blood in the air (drops, gushes, mist, streams)", "Blood & Gore draws nothing extra" };
         static readonly string[] Short = { "wounds", "wall blood", "shader holes", "body paint", "solid insides", "gore", "gore shadows", "holed shadows", "skinned copies", "frozen", "heads", "air blood", "all" };
         const float Warm = 3f, Settle = 1f, Measure = 2.5f;
-        // stage: even = as it is, odd = step (stage - 1) / 2
-        // 1.2.91.47: a chosen set of steps only (the range's head test); null = all
         static int[] plan;
         static int Steps => plan != null ? plan.Length : Names.Length;
         static int StepAt(int k) => plan != null ? plan[k] : k;
@@ -35,7 +26,7 @@ namespace Atsuko.BloodFlow
         static int stage = -1;
         static float stageAt;
         static double sum; static int frames; static float worst;
-        static RenderStats.Sample cur;   // 1.2.91.35: draws, material switches, shadow casters, thread times of this stage
+        static RenderStats.Sample cur;
         static readonly RenderStats.Sample[] stats = new RenderStats.Sample[Names.Length * 2 + 1];
         static readonly List<(Renderer r, UnityEngine.Rendering.ShadowCastingMode m)> shadowSaved = new List<(Renderer, UnityEngine.Rendering.ShadowCastingMode)>();
         static string census;
@@ -98,8 +89,8 @@ namespace Atsuko.BloodFlow
                 if (gore) HideGore();
                 if (s == 6) foreach (var r in GoreRenderers()) ShadowOff(r);
                 if (s == 7) foreach (var r in Atsuko.Gore.BodyCopy.SwappedRenderers()) ShadowOff(r);
-                if (s == 9 || all) { Atsuko.Gore.BodyFreeze.Suspend(true); suspended = true; }   // 1.2.91.45
-                if (s == 10) foreach (var r in GoreRenderers()) if (r.name == "Gore dynamic head") { r.enabled = false; goreHidden.Add(r); }   // 1.2.91.47
+                if (s == 9 || all) { Atsuko.Gore.BodyFreeze.Suspend(true); suspended = true; }
+                if (s == 10) foreach (var r in GoreRenderers()) if (r.name == "Gore dynamic head") { r.enabled = false; goreHidden.Add(r); }
                 if (s == 11 || all) NoAir = true;
                 if (s == 8) foreach (var r in UnityEngine.Object.FindObjectsOfType<SkinnedMeshRenderer>())
                         if (r != null && r.enabled && (r.name.EndsWith("(gore inside)") || r.name.EndsWith("(gore meat)"))) { r.enabled = false; goreHidden.Add(r); }
@@ -121,8 +112,6 @@ namespace Atsuko.BloodFlow
             shadowSaved.Clear();
         }
 
-        // every enabled renderer of this mod's gore: pieces and gibs ("Gore ..." roots), limb pieces, and the insides / stumps /
-        // bowls on bodies (objects named "Gore ...", or under one)
         static void HideGore()
         {
             foreach (var r in GoreRenderers()) { r.enabled = false; goreHidden.Add(r); }
@@ -139,7 +128,7 @@ namespace Atsuko.BloodFlow
                 var t = r.transform;
                 for (int i = 0; i < 4 && t != null; i++, t = t.parent) if (t.name.StartsWith("Gore")) { ours = true; break; }
                 if (!ours && r.GetComponentInParent<Atsuko.Gore.LimbBody>() != null) ours = true;
-                if (!ours && r is SkinnedMeshRenderer && r.name.Contains("(gore")) ours = true;   // census: skinned copies too (not hidden by the gore step)
+                if (!ours && r is SkinnedMeshRenderer && r.name.Contains("(gore")) ours = true;
                 if (ours) list.Add(r);
             }
             return list;
@@ -177,7 +166,7 @@ namespace Atsuko.BloodFlow
         }
         static int lastGore, lastFill, lastPaint;
         static bool suspended;
-        internal static bool NoAir;   // 1.2.91.47: blood in the air not drawn (perf check)
+        internal static bool NoAir;
         static string OpeningsReusedText() => Bodies.OpeningsReused.ToString();
 
         static void Note(string s)
@@ -185,7 +174,6 @@ namespace Atsuko.BloodFlow
             try { EFT.Communications.NotificationManager.DisplayMessageNotification(s); } catch { }
         }
 
-        // the test range / raid end: put everything back
         internal static void Abort() { if (stage >= 0) { Undo(); stage = -1; } }
     }
 }

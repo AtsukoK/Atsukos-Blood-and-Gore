@@ -5,12 +5,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.91.44 (user): photo rim sheets. Every picture in plugins/BloodAndGoreRims (png / jpg) is a 4 x 4 grid of bullet holes on a
-    // plain light background; picked in F12 (Torn flesh rim: photo sheet), it is unwrapped here into the rim texture the cut edge
-    // shader reads: 16 strips of 64 rows, x = turn round the hole, y inside a strip = from the hole's edge (row 2) out to the end
-    // of its rim (row 61), strip 0 at the bottom (v = 0). Same steps as tools/rim_atlas.py: the paper colour taken back out of
-    // half-covered pixels, the pale haze faded, each turn's own hole edge found, stopped where clean paper starts.
-    // A file name ending in "_bigrow2" keeps row 2 for big openings (strips 12-15), else all 16 are used for every opening.
     internal static class RimSheets
     {
         internal static string Folder => Path.Combine(Path.GetDirectoryName(typeof(RimSheets).Assembly.Location), "BloodAndGoreRims");
@@ -64,9 +58,7 @@ namespace Atsuko.BloodFlow
         {
             int W = srcTex.width, H = srcTex.height;
             var px = srcTex.GetPixels32();
-            // picture rows top down (as drawn), 0..1
             Vector3 At(int x, int y) { var c = px[(H - 1 - y) * W + x]; return new Vector3(c.r / 255f, c.g / 255f, c.b / 255f); }
-            // background: median of the top left corner
             int cs = Mathf.Max(4, Mathf.Min(W, H) / 40);
             var rs = new List<float>(); var gs = new List<float>(); var bs = new List<float>();
             for (int y = 0; y < cs; y++) for (int x = 0; x < cs; x++) { var c = At(x, y); rs.Add(c.x); gs.Add(c.y); bs.Add(c.z); }
@@ -86,7 +78,6 @@ namespace Atsuko.BloodFlow
             {
                 var (j, i) = order[s];
                 float x0 = cellW * (i + 0.5f), y0 = cellH * (j + 0.5f);
-                // the hole's middle: the darkest pixels near the cell's middle
                 int q = (int)(Mathf.Min(cellW, cellH) * 0.32f);
                 var dark = new List<(float v, int x, int y)>();
                 for (int y = -q; y < q; y += 2) for (int x = -q; x < q; x += 2)
@@ -118,7 +109,6 @@ namespace Atsuko.BloodFlow
                 var rin = new float[NA]; var span = new float[NA];
                 for (int k = 0; k < NA; k++)
                 {
-                    // stop at the first stretch of clean paper going out (past the inner third)
                     int run = 0, cut = NR;
                     for (int r = 0; r < NR; r++)
                     {
@@ -136,7 +126,6 @@ namespace Atsuko.BloodFlow
                     rin[k] = ri < 0 ? NR / 4 : ri;
                     span[k] = ro < 0 ? 20 : ro;
                 }
-                // smooth the hole edge round the turn
                 var rs2 = new float[NA];
                 for (int k = 0; k < NA; k++) { float sum = 0; for (int o = -4; o <= 4; o++) sum += rin[(k + o + NA) % NA]; rs2[k] = sum / 9; }
                 var spans = new float[NA];
@@ -157,7 +146,6 @@ namespace Atsuko.BloodFlow
                         outPx[(s * NS + v) * NA + k] = new Color32((byte)(c.x * 255 + 0.5f), (byte)(c.y * 255 + 0.5f), (byte)(c.z * 255 + 0.5f), (byte)(a * 255 + 0.5f));
                     }
                 }
-                // rows 0-1 cover like row 2 (the cut)
                 for (int k = 0; k < NA; k++)
                     for (int v = 0; v < 2; v++)
                     {

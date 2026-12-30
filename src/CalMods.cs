@@ -8,27 +8,20 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.18 per-calibre multipliers. The master settings stay the base for every round; a calibre can scale a focused set of them
-    // ("x master": 1 = same as master). Nothing changes for a calibre until one of its knobs is moved.
-    //  - a hit sets Current from the round's calibre (Blood.OnShot); Spray.NewBurst keeps it with the burst, so drops that land
-    //    later still use the calibre that threw them; a body keeps the calibre of its last hit for its pool
-    //  - stored in one setting (saved with the main presets) by knob id, so knobs can be added later without breaking old values
-    //  - calibre presets: text files of just these values, apart from the main presets (load under any main preset)
     internal static class CalMods
     {
         internal sealed class Knob { public string Id, Group, Name, Help; public float Max = 3f; }
 
-        // the knob ids are stored: never rename one
         internal static readonly Knob[] Knobs =
         {
-            new Knob { Id = "power", Group = "The round as a whole (1.2.49)", Name = "Power", Help = "How hard this round counts everywhere: wound size, cuts, head bursts, limbs." },
-            new Knob { Id = "headdmg", Group = "The round as a whole (1.2.49)", Name = "Head damage", Help = "How much of a head one hit takes (dynamic head)." },
-            new Knob { Id = "headburst", Group = "The round as a whole (1.2.49)", Name = "Head bursts / explodes", Help = "x the chances of a head burst and of the whole head exploding. 0 = never." },
-            new Knob { Id = "headfull", Group = "The round as a whole (1.2.49)", Name = "Whole head explodes", Help = "1.2.74 (user): x the chance of the whole head exploding (dynamic head: the biggest blowout), also from the round's power alone. 0 = this round never takes the whole head; its power and ordinary bursts stay as they are." },
-            new Knob { Id = "wholeblood", Group = "The round as a whole (1.2.49)", Name = "Whole head blood when kept", Help = "1.2.74: with 'Whole head explodes' at 0: 1 = a shot that would have taken the whole head still throws its pieces and blood (and blows out part of the head); 0 = an ordinary head shot. Needs the setting 'Head: whole head switched off keeps its pieces and blood'.", Max = 1f },
-            new Knob { Id = "headhole", Group = "The round as a whole (1.2.49)", Name = "Clean tunnel through the head", Help = "x the chance of a clean tunnel through the head (the dynamic head's tunnel; with the Old look the old clean hole through)." },
-            new Knob { Id = "limboff", Group = "The round as a whole (1.2.49)", Name = "Limbs come off", Help = "x how easily arms and legs come off. 0 = never." },
-            new Knob { Id = "torso", Group = "The round as a whole (1.2.49)", Name = "Chest / belly opens", Help = "x how easily the chest and belly are torn open." },
+            new Knob { Id = "power", Group = "The round as a whole", Name = "Power", Help = "How hard this round counts everywhere: wound size, cuts, head bursts, limbs." },
+            new Knob { Id = "headdmg", Group = "The round as a whole", Name = "Head damage", Help = "How much of a head one hit takes (dynamic head)." },
+            new Knob { Id = "headburst", Group = "The round as a whole", Name = "Head bursts / explodes", Help = "x the chances of a head burst and of the whole head exploding. 0 = never." },
+            new Knob { Id = "headfull", Group = "The round as a whole", Name = "Whole head explodes", Help = "x the chance of the whole head exploding (dynamic head: the biggest blowout), also from the round's power alone. 0 = this round never takes the whole head; its power and ordinary bursts stay as they are." },
+            new Knob { Id = "wholeblood", Group = "The round as a whole", Name = "Whole head blood when kept", Help = "With 'Whole head explodes' at 0: 1 = a shot that would have taken the whole head still throws its pieces and blood (and blows out part of the head); 0 = an ordinary head shot. Needs the setting 'Head: whole head switched off keeps its pieces and blood'.", Max = 1f },
+            new Knob { Id = "headhole", Group = "The round as a whole", Name = "Clean tunnel through the head", Help = "x the chance of a clean tunnel through the head (the dynamic head's tunnel; with the Old look the old clean hole through)." },
+            new Knob { Id = "limboff", Group = "The round as a whole", Name = "Limbs come off", Help = "x how easily arms and legs come off. 0 = never." },
+            new Knob { Id = "torso", Group = "The round as a whole", Name = "Chest / belly opens", Help = "x how easily the chest and belly are torn open." },
             new Knob { Id = "entrysize", Group = "Wounds on the body", Name = "Entry wound size", Help = "The hole and the painted wound where the round goes in." },
             new Knob { Id = "exitsize",  Group = "Wounds on the body", Name = "Exit wound size", Help = "The hole and the painted wound where it comes out." },
             new Knob { Id = "exitodds",  Group = "Wounds on the body", Name = "Exit chance", Help = "How often it goes through (an exit wound and the blood behind). x3 = nearly always.", Max = 3f },
@@ -38,7 +31,7 @@ namespace Atsuko.BloodFlow
             new Knob { Id = "outamt",  Group = "Spray out of the exit (behind the body)", Name = "Amount", Help = "Exit spray, exit burst and the open area plume." },
             new Knob { Id = "outsize", Group = "Spray out of the exit (behind the body)", Name = "Drop size" },
             new Knob { Id = "outspd",  Group = "Spray out of the exit (behind the body)", Name = "Speed / reach", Help = "Faster = the blood flies further behind." },
-            new Knob { Id = "outspread", Group = "Spray out of the exit (behind the body)", Name = "Spread (grouping)", Help = "1.2.57: below 1 = a tighter group round the shot line, above 1 = a wider fan. x Exit spray spread." },
+            new Knob { Id = "outspread", Group = "Spray out of the exit (behind the body)", Name = "Spread (grouping)", Help = "Below 1 = a tighter group round the shot line, above 1 = a wider fan. x Exit spray spread." },
             new Knob { Id = "rndamt",  Group = "Drops round the hit and under it", Name = "Amount", Help = "All-round drops and the drops falling under the hit." },
             new Knob { Id = "rndsize", Group = "Drops round the hit and under it", Name = "Drop size" },
             new Knob { Id = "headamt",  Group = "Head blowout", Name = "Amount", Help = "Drops of a head burst / explode." },
@@ -53,7 +46,6 @@ namespace Atsuko.BloodFlow
         internal static readonly Dictionary<string, int> IndexOf = Knobs.Select((k, i) => (k.Id, i)).ToDictionary(x => x.Id, x => x.i);
         internal static int K(string id) => IndexOf[id];
 
-        // spray source (Spray.NewBurst) -> its amount / size / speed knobs (-1 = none)
         internal static (int amt, int size, int spd) ForSource(string src)
         {
             switch (src)
@@ -66,10 +58,8 @@ namespace Atsuko.BloodFlow
             }
         }
 
-        // 1.2.57: the spray sources the exit spread applies to
         internal static bool IsExit(string src) => src == "Exit spray" || src == "Exit burst" || src == "Open area plume";
 
-        // ---------------- stored ----------------
         static readonly Dictionary<string, float[]> byCal = new Dictionary<string, float[]>();
         static string loadedFrom;
         static void Sync()
@@ -115,7 +105,6 @@ namespace Atsuko.BloodFlow
         static bool IsOnes(float[] a) { foreach (var f in a) if (Mathf.Abs(f - 1f) > 1e-4f) return false; return true; }
         static void Write() { if (Plugin.CalibreCfg != null) Designer.SetCalibres(Serialize(byCal)); }
 
-        // ---------------- read / change ----------------
         internal static float Get(string cal, int knob) { var a = Arr(cal); return a != null ? a[knob] : 1f; }
         internal static void Set(string cal, int knob, float v)
         {
@@ -130,7 +119,6 @@ namespace Atsuko.BloodFlow
         internal static IEnumerable<string> ChangedCalibres() { Sync(); return byCal.Keys.ToList(); }
         internal static void ResetCalibre(string cal) { Sync(); if (cal != null && byCal.Remove(cal)) Write(); CalOwn.ResetCalibre(cal); }
         internal static void ResetAll() { Sync(); CalOwn.ResetAll(); if (byCal.Count == 0) return; byCal.Clear(); Write(); }
-        // 1.2.20: x-master knobs + own settings
         internal static int Total(string cal) => ChangedCount(cal) + CalOwn.Count(cal);
         internal static IEnumerable<string> AllCalibres() => ChangedCalibres().Union(CalOwn.Calibres()).ToList();
         internal static void Copy(string from, string to)
@@ -142,12 +130,10 @@ namespace Atsuko.BloodFlow
             CalOwn.Copy(from, to);
         }
 
-        // ---------------- the hit in progress ----------------
-        internal static float[] Current;            // set by Blood.OnShot for the round that hit, cleared after the hit (Plugin.Hooks)
+        internal static float[] Current;
         internal static string CurrentCal;
         internal static float Now(int knob) => Current != null ? Current[knob] : 1f;
         internal static string CalOf(EFT.Ballistics.Shot s) { try { return KeyOf(s?.Ammo?.Template as AmmoTemplate); } catch { return null; } }
-        // 1.2.49: slugs have their own place in the calibre list ("Caliber12g slug"); until they get own values they use the shell's
         const string SlugEnd = " slug";
         internal static string KeyOf(AmmoTemplate a)
         {
@@ -157,7 +143,6 @@ namespace Atsuko.BloodFlow
         internal static string ShellOf(string cal) => cal != null && cal.EndsWith(SlugEnd, StringComparison.Ordinal) ? cal.Substring(0, cal.Length - SlugEnd.Length) : null;
         internal static float X(string id) => Now(K(id));
         internal static void ForShot(EFT.Ballistics.Shot s) => Enter(CalOf(s));
-        // 1.2.20: the work of one calibre starts: its multipliers and its own settings (CalOwn) are in use until Done
         internal static void Enter(string cal)
         {
             CurrentCal = cal; Current = Arr(cal);
@@ -165,12 +150,10 @@ namespace Atsuko.BloodFlow
         }
         internal static float[] Arr(string cal) { if (cal == null) return null; Sync(); if (byCal.TryGetValue(cal, out var a)) return a; var sh = ShellOf(cal); return sh != null && !CalOwn.HasOwn(cal) && byCal.TryGetValue(sh, out a) ? a : null; }
         internal static void Done() { Current = null; CurrentCal = null; CalOwn.Off(); }
-        // Gore makes head blowouts a few frames after the hit: the last head hit's calibre is kept for them for 3 s
         static string lastHead; static float lastHeadAt = -99f;
         internal static void HeadHit() { lastHead = CurrentCal; lastHeadAt = Time.time; }
         internal static string ForBurst(string src) => CurrentCal ?? (src == "Head blowout" && Time.time - lastHeadAt < 3f ? lastHead : null);
 
-        // ---------------- calibre presets (files) ----------------
         static string Dir => Path.Combine(BepInEx.Paths.ConfigPath, "Atsuko.BloodAndGore calibre presets");
         internal static string Status = "";
         internal static List<string> PresetNames()
@@ -189,7 +172,6 @@ namespace Atsuko.BloodFlow
         {
             try
             {
-                // 1.2.20: line 1 = the x-master knobs, line 2 = the own settings (older files have line 1 only)
                 var lines = File.ReadAllText(Path.Combine(Dir, Clean(name) + ".txt")).Replace("\r", "").Split('\n');
                 var tmp = new Dictionary<string, float[]>(); Parse(lines[0].Trim(), tmp);
                 Sync(); byCal.Clear(); foreach (var kv in tmp) byCal[kv.Key] = kv.Value;

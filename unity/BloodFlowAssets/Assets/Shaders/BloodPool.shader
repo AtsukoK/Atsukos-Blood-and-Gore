@@ -1,13 +1,3 @@
-// Blood Flow: a pool of blood on the ground (see BloodCommon.cginc for the decal box layout).
-// 0.14.38: ragged warped edge + side lobes, tapered arms, deep-dark middle over a quarter of the pool, a 1 cm meniscus lip,
-// clots, fine drops round the edge, dries from the edge in with a dark ring, cracked cells when dry.
-// A lumpy middle that spreads (fast at first, then slower) and up to 4 arms that run out along the ground (downhill where it
-// slopes), merged into one liquid shape: thick and nearly black in the middle, red and thin at the edge, a raised glossy rim;
-// it dries from the edge inwards.
-//   axes: up = ground normal, right / along = the pool's own frame on the ground; box half size x = z = the farthest it reaches
-//   tangent = x start time, y growth time constant tau (s), z seed, w full middle radius (m)
-//   uv3 = arm 0 (angle rad, length m), arm 1; uv4 = arm 2, arm 3 (length 0 = none); arm width = 0.2 x middle radius
-//   uv5 = x stop time (the body was moved: it stops growing then; 1e9 = never), y aspect of the middle, z arm speed (1/s), w -
 Shader "Atsuko/BloodFlow/Pool"
 {
     Properties
@@ -27,8 +17,6 @@ Shader "Atsuko/BloodFlow/Pool"
             Cull Back
             ZWrite Off
             ZTest GEqual
-            // 1.0.63 (user: blood showed on arms, guns and legs walking over it): only on the static world, like the game's own decals
-            // (its decal shader: Stencil Ref [_StencilType] ReadMask 3 Equal; low 2 bits = AmbientHighlight.StencilType: 0 static, 1 characters, 2 hands)
             Stencil { Ref 0 ReadMask 3 Comp Equal }
             Blend 0 SrcAlpha OneMinusSrcAlpha
             Blend 1 SrcAlpha OneMinusSrcAlpha
@@ -45,7 +33,6 @@ Shader "Atsuko/BloodFlow/Pool"
             #pragma target 4.0
             #include "BloodCommon.cginc"
 
-            // one arm: a wandering band from the middle out to 'shown', narrowing to a tapered front (0.14.38: no round bulb at the end)
             float armDist(float2 p, float ang, float len, float shown, float w, float seed)
             {
                 if (len <= 0 || shown <= 0) return 1e3;
@@ -60,7 +47,6 @@ Shader "Atsuko/BloodFlow/Pool"
                 return min(body, front);
             }
 
-            // how far this point is from an arm's middle line (a.x = its direction, a.y = its length)
             float armFar(float2 p, float2 a, float armG)
             {
                 if (a.y <= 0 || armG <= 0) return 1e3;
@@ -68,10 +54,9 @@ Shader "Atsuko/BloodFlow/Pool"
                 return length(p - d * clamp(dot(p, d), 0, a.y * armG));
             }
 
-            // 0.14.38: the edge - warped (little lobes and notches, not a smooth blob), a few seeded side lobes so it is not a star
             float poolDist(float2 p, float r, float maxR, float aspect, float4 arms01, float4 arms23, float armG, float w, float seed)
             {
-                float fs = 3.0 / max(maxR, 0.05);   // edge detail by the pool's full size, so it does not swim while it grows
+                float fs = 3.0 / max(maxR, 0.05);
                 float2 wp = p + (float2(vnoise2(p * fs + seed * 1.7), vnoise2(p * fs + seed * 2.9 + 5.3)) - 0.5) * r * 0.28
                               + (float2(vnoise2(p * fs * 3.1 + seed), vnoise2(p * fs * 3.1 + seed + 9.1)) - 0.5) * r * 0.07;
                 float2 cs = wp / max(length(wp), 1e-4);
@@ -79,7 +64,6 @@ Shader "Atsuko/BloodFlow/Pool"
                                + 0.03 * (vnoise2(cs * 13 + seed * 3.1) - 0.5) * 2;
                 float2 q = float2(wp.x, wp.y / max(aspect, 0.3));
                 float d = length(q) - r * lump;
-                // side lobes: blood that ran a little further one way
                 [unroll] for (int k = 0; k < 4; k++)
                 {
                     float h = hash1(seed * 7.3 + k * 1.91), h2 = hash1(seed * 3.1 + k * 4.7);
@@ -95,7 +79,6 @@ Shader "Atsuko/BloodFlow/Pool"
                 return d;
             }
 
-            // fine drops thrown round the edge when it landed: one ring of seeded dots just past the full size
             float satDist(float2 p, float maxR, float seed)
             {
                 const float N = 30;
@@ -108,7 +91,6 @@ Shader "Atsuko/BloodFlow/Pool"
                 return length(p - c) - lerp(0.0018, 0.0055, hash1(k + seed * 9.1)) * sqrt(max(maxR, 0.05) / 0.3);
             }
 
-            // dried-blood cracks: edges of irregular cells (distance to the second-nearest point minus the nearest), 0..1 = on a crack
             float crackAt(float2 p, float seed)
             {
                 float2 ip = floor(p), fp = frac(p);
@@ -127,7 +109,7 @@ Shader "Atsuko/BloodFlow/Pool"
             fo frag(v2f i)
             {
                 if (_BloodFlowDebug > 0.5 && _BloodFlowDebug < 1.5) { fo d; d.g0 = half4(1, 0, 1, 1); d.g1 = 0; d.g2 = half4(0.5, 0.5, 0.5, 0); d.g3 = 1; return d; }
-                Surf sf = surfacePos(i);   // 1.2.83: the normal only where there is blood (below)
+                Surf sf = surfacePos(i);
                 float start = i.data.x, tau = max(i.data.y, 0.1), seed = i.data.z, maxR = i.data.w;
                 float stopAt = i.d5.x, aspect = i.d5.y, armSpeed = max(i.d5.z, 0.05);
                 float now = min(_BloodFlowTime, stopAt);
@@ -139,8 +121,6 @@ Shader "Atsuko/BloodFlow/Pool"
                 clip(t - 0.001);
 
                 float2 p = sf.l.xz;
-                // 1.2.91.28: the box is about four times the pool. 'nearest' = the least its edge can be away (all noise, lobes and arms
-                // taken at their widest): clearly outside, the shape is not worked out. Same picture
                 float asp = max(aspect, 1), slop = r * 0.37 + max(w * 0.8, 0.01);
                 float nearest = (length(p) - (r * 1.3 * asp + slop)) / asp;
                 nearest = min(nearest, armFar(p, i.d3.xy, armG) - 2.3 * w - slop);
@@ -151,16 +131,13 @@ Shader "Atsuko/BloodFlow/Pool"
                 [branch] if (nearest < 0.002) dist = poolDist(p, r, maxR, aspect, i.d3, i.d4, armG, w, seed);
                 float dSat = g > 0.35 ? satDist(p, maxR, seed) : 1e3;
                 float aa = max(fwidth(dist), 3e-4);
-                float aaS = clamp(1.2 * max(length(ddx(p)), length(ddy(p))), 3e-4, 0.02);   // 1.2.91.28: the dots' own edge (a faint line showed between two of them)
+                float aaS = clamp(1.2 * max(length(ddx(p)), length(ddy(p))), 3e-4, 0.02);
                 float age = max(0, _BloodFlowTime - start - tau * 2);
-                // 0.14.38: how deep, over a quarter of the pool (was the outer 1.4 cm only, so a whole pool read as one flat red):
-                // a thin red film at the edge, deep and nearly black over the middle
                 float u = saturate(-dist / max(r * 0.3, 0.012));
                 float thickS = sqrt(u);
-                // it dries from the edge in: the edge goes first, the deep middle much later
                 float dt = age / BFDryTime(_DryTime);
                 float dry = saturate((dt - 0.55 * u) / 0.3);
-                bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
+                bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;
                 float cov = max(nearest < 0.002 ? saturate(0.5 - dist / aa) : 0, saturate(0.5 - dSat / aaS)) * saturate(0.8 + 0.2 * thickS + 0.2 * dry);
                 clip(cov - 0.002);
                 bfNormal(sf, i);
@@ -168,11 +145,9 @@ Shader "Atsuko/BloodFlow/Pool"
                 clip(cov - 0.002);
 
                 float e = 0.003;
-                // the meniscus: a narrow raised lip about a centimetre wide, where the light catches
                 float din = -dist;
                 float lip = smoothstep(0.0, 0.003, din) * (1 - smoothstep(0.004, 0.012, din));
                 float bump = 0.9 * lip * (1 - 0.7 * dry);
-                // 1.2.83: the lip is the only bump here; its 4 extra pool shapes only on the rim (was every pixel of the pool)
                 float2 grad = 0;
                 [branch] if (bump > 0)
                 {
@@ -180,26 +155,23 @@ Shader "Atsuko/BloodFlow/Pool"
                     float dz = poolDist(p + float2(0, e), r, maxR, aspect, i.d3, i.d4, armG, w, seed) - poolDist(p - float2(0, e), r, maxR, aspect, i.d3, i.d4, armG, w, seed);
                     grad = float2(dx, dz) / (2 * e) * bump;
                 }
-                // clots: darker lumps in the deep part, slightly raised
                 float2 cp = p * 42 + seed * 1.3;
                 float cn = vnoise2(cp);
                 float clot = smoothstep(0.78, 0.86, cn) * smoothstep(0.5, 0.95, u);
-                [branch] if (clot > 0)   // 1.2.83: the clot's slope only inside a clot
+                [branch] if (clot > 0)
                 {
                     float2 cg = float2(vnoise2(cp + float2(0.1, 0)) - cn, vnoise2(cp + float2(0, 0.1)) - cn) / 0.1;
                     grad += cg * 0.08 * clot;
                 }
-                // the open surface is not quite flat: slow swells catch the light (only while wet)
                 float2 sp = p * 14 + seed;
                 float n0 = vnoise2(sp);
                 float2 sw = float2(vnoise2(sp + float2(0.15, 0)) - n0, vnoise2(sp + float2(0, 0.15)) - n0) / 0.15;
                 grad += sw * 0.025 * u * (1 - dry);
                 fo o = bloodOut(i, sf, cov, pow(u, 0.4), grad, 1, dry);
-                // the dried edge: a darker ring (what the drying edge pulls in), then crazed cracks over the dried skin
                 float ring = exp(-max(din, 0) / 0.01) * saturate(dry * 1.5);
                 float crackK = smoothstep(0.75, 1.0, dry) * smoothstep(0.3, 0.6, u);
                 float crack = 0;
-                [branch] if (crackK > 0) crack = crackAt(p * 18 + seed * 2.1, seed) * crackK;   // 1.2.83: cracks only on dried skin
+                [branch] if (crackK > 0) crack = crackAt(p * 18 + seed * 2.1, seed) * crackK;
                 float3 col = o.g0.rgb;
                 col *= lerp(1.0, 0.78, clot * (1 - dry));
                 col *= lerp(1.0, 0.5, ring);

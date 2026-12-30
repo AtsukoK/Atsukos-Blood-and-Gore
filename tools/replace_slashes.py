@@ -1,8 +1,3 @@
-# Blood Flow 0.14.32: the small-drop slashes (sX, SplatAtlas.png) from a user sheet of directional drops (4 x 4, heavy drop at the
-# bottom, tail and thrown drops going up). Writes those cells into the existing SplatAtlas.png (distance field) and updates
-# SplatCells.cginc + BloodShared/SplatCells.cs (Slash list + head half widths). Other cells untouched.
-# Old slash cells (5-8, 30-39) are reused, the rest go into free cells from 52 up.
-# usage: python tools/replace_slashes.py "Sourceart/Generated sheets/sheet16_small_slashes.jfif" 4 4
 import sys, os, re, math, numpy as np
 from PIL import Image
 from scipy import ndimage as nd
@@ -43,18 +38,15 @@ for r in range(rows):
         areas = nd.sum(m, lab, range(1, n + 1))
         keep = [i + 1 for i in range(n) if areas[i] >= 4]
         m = np.isin(lab, keep)
-        # the head: the biggest blob (the heavy drop where it hit)
         big = int(np.argmax(areas)) + 1
         hy, hx = nd.center_of_mass(lab == big)
         ys, xs = np.nonzero(m)
         dist = np.hypot(xs - hx, ys - hy)
-        # the way it flew: from the head to the far ink (mean of the farthest 3 %)
         far = dist >= np.percentile(dist, 97)
         tx, ty = xs[far].mean(), ys[far].mean()
         dx, dy = tx - hx, -(ty - hy); L = max(math.hypot(dx, dy), 20)
         ang = math.atan2(dx, dy)
         reach = np.percentile(dist, 99.5)
-        # head at v 0.2, the tail fills to ~0.93; sideways spatter must fit too
         side = np.abs(-(xs - hx) * (dy / L) + (-(ys - hy)) * (dx / L)).max() if False else 0
         scale = min(0.72 / L, 0.46 / max(reach * 0.75, 1), 0.78 / max(reach, 1))
         cell = render(m, hx, hy, scale, -ang, 0.5, 0.2)
@@ -63,7 +55,6 @@ for r in range(rows):
         out.append((cell, d, max(hw, 0.012)))
         print(f'sheet cell {r * cols + c:2d}: head ({hx - x0:.0f},{hy - y0:.0f}) tail {L:.0f} px, turned {math.degrees(ang):+.0f} deg, head half width {hw:.4f}')
 
-# where they go
 cs_path = os.path.join(A, 'BloodShared', 'SplatCells.cs')
 cs = open(cs_path, encoding='utf-8').read()
 def arr(name):
@@ -78,7 +69,7 @@ sizes = [float(v.strip().rstrip('f')) for v in re.search(r'float\[\] Size = \{([
 
 at_path = os.path.join(A, 'Textures', 'SplatAtlas.png')
 atlas = np.asarray(Image.open(at_path)).astype(np.float32) / 255
-for i in old:   # old slash cells: emptied first (the unused ones stay empty, distance field 'outside')
+for i in old:
     gx, gy = i % GRID, i // GRID
     atlas[(GRID - 1 - gy) * CELL:(GRID - gy) * CELL, gx * CELL:(gx + 1) * CELL] = 0
     sizes[i] = 0.0

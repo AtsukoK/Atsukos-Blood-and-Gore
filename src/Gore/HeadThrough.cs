@@ -4,10 +4,6 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.0.76 (user): a clean hole blasted through the head, a third outcome of a killing head shot next to the side burst and the whole
-    // head explode. A small entry and a bigger exit are cut in the head's skins, a ragged tube is fitted from one to the other (drawn
-    // with the solid head's layer field: scalp at the rims, the skull's ring, brain inside), so you can look through the head; the
-    // exit throws the half burst's spray (small brain / skull bits, mist, blood).
     internal static partial class Head
     {
         internal static bool Through(Player p, GoreBody b, Transform head, Vector3 at, Vector3 dir, float punch)
@@ -17,7 +13,6 @@ namespace Atsuko.Gore
             dir = dir.normalized;
             Axes(head, out var fwd, out var up);
             Vector3 centre = head.position + up * Plugin.SkullUp.Value + fwd * Plugin.SkullForward.Value;
-            // the round's line through the skull's middle (as near as it passed): entry on the near side, exit on the far side
             float pk = Mathf.Clamp(punch, 0.7f, 2f);
             float rIn = Mathf.Clamp(Plugin.ThroughSize.Value * 0.55f * (0.8f + 0.2f * pk), 0.01f, 0.04f);
             float rOut = Mathf.Clamp(Plugin.ThroughSize.Value * (0.8f + 0.2f * pk), 0.015f, 0.07f);
@@ -35,8 +30,6 @@ namespace Atsuko.Gore
             return true;
         }
 
-        // the ragged tube from the entry to the exit, drawn from both sides; its ends flare out and sit a little under the skin, so
-        // the skin's own opening hides its rim and nothing pokes out of the head
         static void Tube(GoreBody b, Transform head, Vector3 entry, Vector3 exit, float rIn, float rOut, Matrix4x4 core)
         {
             const int segs = 20, rings = 10;
@@ -55,7 +48,6 @@ namespace Atsuko.Gore
                 float t = (float)k / rings;
                 float inset = 0.005f;
                 float along = Mathf.Lerp(inset, len - inset, t);
-                // a channel that widens toward the exit (the round tumbles and pushes bone out), flared at both ends under the skin
                 float r = Mathf.Lerp(rIn, rOut, t * t) * 1.05f;
                 float flare = Mathf.Max(0f, 1f - Mathf.Min(t, 1f - t) / 0.12f);
                 r *= 1f + 0.35f * flare;
@@ -76,8 +68,8 @@ namespace Atsuko.Gore
                 for (int s = 0; s < segs; s++)
                 {
                     int a = k * row + s, bb = a + 1, c = a + row, d = c + 1;
-                    tri.Add(a); tri.Add(c); tri.Add(bb); tri.Add(bb); tri.Add(c); tri.Add(d);                 // one side
-                    tri.Add(a + n); tri.Add(bb + n); tri.Add(c + n); tri.Add(bb + n); tri.Add(d + n); tri.Add(c + n);   // the other
+                    tri.Add(a); tri.Add(c); tri.Add(bb); tri.Add(bb); tri.Add(c); tri.Add(d);
+                    tri.Add(a + n); tri.Add(bb + n); tri.Add(c + n); tri.Add(bb + n); tri.Add(d + n); tri.Add(c + n);
                 }
             var mesh = new Mesh { name = "Gore head through" };
             mesh.vertices = v; mesh.SetTriangles(tri, 0);
@@ -86,7 +78,7 @@ namespace Atsuko.Gore
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = Gibs.HeadReady ? Gibs.HeadMat(true) : Cutter.FleshMat(0, rOut);
-            OwnedMesh.OwnRenderer(go);   // 1.2.84
+            OwnedMesh.OwnRenderer(go);
             b.Made.Add(go);
         }
     }

@@ -7,43 +7,37 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // The work on one body: its skinned renderers get their own copy of their mesh (a body wearing the same outfit as others must
-    // not change theirs), triangles are taken out of the copy; flesh (bowls, cut faces) is added on the bones.
     internal sealed class GoreBody
     {
         public Player P;
-        public InsideMerge.State Insides;   // 1.2.91.34: its ribs / organs drawn merged while left alone
+        public InsideMerge.State Insides;
         public readonly Dictionary<SkinnedMeshRenderer, Mesh> Copies = new Dictionary<SkinnedMeshRenderer, Mesh>();
-        // 1.0.91: copies made ahead (before any hit), with the game's own mesh to give back if the body goes far away uncut
         public readonly Dictionary<SkinnedMeshRenderer, Mesh> Prepared = new Dictionary<SkinnedMeshRenderer, Mesh>();
         public readonly List<GameObject> Made = new List<GameObject>();
         public readonly HashSet<Transform> Cut = new HashSet<Transform>();
-        public bool InsideShown;   // 1.2.91.19: its skins and clothes draw their inside as flesh
-        public MeatMesh.Body Meat;   // 1.2.91.19: the shaped meat
-        public bool Halved;   // 1.0.40: cut in half as two ragdolls
-        public Transform HalfRoot;   // 1.2.87: the upper half's first ragdoll bone (a rebuilt ragdoll gets its waist joint freed again)
-        public bool Through;   // 1.0.76: head shot clean through
+        public bool InsideShown;
+        public MeatMesh.Body Meat;
+        public readonly List<GameObject> WaistCaps = new List<GameObject>();
+        public bool Halved;
+        public float UpDmg, LowDmg, BellyDmg; public int GutsOut; public bool UpGone, LowGone, UpHid, LowHid;
+        public Transform HalfRoot;
+        public bool Through;
         public Head.Open Head;
         public Torso.Open Torso;
-        public readonly Dictionary<Transform, Limb.Ins> Limbs = new Dictionary<Transform, Limb.Ins>();   // 1.0.30: meat + bone inside hit limbs
-        // holes so far: bone + local point + radius (a new hit inside one makes no new hole)
+        public readonly Dictionary<Transform, Limb.Ins> Limbs = new Dictionary<Transform, Limb.Ins>();
         public readonly List<(Transform bone, Vector3 local, float r)> Holes = new List<(Transform, Vector3, float)>();
-        public readonly Dictionary<int, int> HoleRoot = new Dictionary<int, int>(), HoleExt = new Dictionary<int, int>();   // 1.1.9: extensions
-        // 1.0.29: the plain holes' flesh bowls, so an opening made over / beside them takes them away (red impact holes on the cut, user)
+        public readonly Dictionary<int, int> HoleRoot = new Dictionary<int, int>(), HoleExt = new Dictionary<int, int>();
         public readonly List<(GameObject go, float r)> Bowls = new List<(GameObject, float)>();
-        public float NextGore, NextHead;   // 1.2.49: the head has its own (pellets on the chest no longer swallow those on the head)
-        // every shot that reached this body (dead): bone + local point; chests open and limbs come off only after several in one place
+        public float NextGore, NextHead;
         public readonly List<(Transform bone, Vector3 local)> Hits = new List<(Transform, Vector3)>();
-        // 0.9.0: shots on arms and legs with their weight (punch cubed: a 5.45 = 1); a limb comes off after enough on one spot
         public readonly List<(Transform bone, Vector3 local, float w)> LimbDmg = new List<(Transform, Vector3, float)>();
-        // 0.9.0: the last head hit (head bone space), for a burst owed when Visceral Combat is kept off the head
         public Vector3 HeadAt, HeadDir; public bool HasHeadHit; public float HeadStrength;
     }
 
     internal static partial class Cutter
     {
         static readonly Dictionary<Player, GoreBody> bodies = new Dictionary<Player, GoreBody>();
-        internal static IEnumerable<GoreBody> AllBodies() => bodies.Values;   // 1.2.91.34
+        internal static IEnumerable<GoreBody> AllBodies() => bodies.Values;
         static readonly List<BodyRenderer> brs = new List<BodyRenderer>(16);
         static Mesh bake;
         static float nextClean;
@@ -59,7 +53,6 @@ namespace Atsuko.Gore
             return t;
         }
 
-        // the bot looked at: the first body collider along the view (not your own)
         static bool Look(out Player p, out RaycastHit hit)
         {
             p = null; hit = default;
@@ -68,7 +61,6 @@ namespace Atsuko.Gore
             return Aim(eye.position, eye.forward, out p, out hit, true);
         }
 
-        // the first bot body collider along a ray (not your own)
         internal static bool Aim(Vector3 from, Vector3 dir, out Player p, out RaycastHit hit, bool log = false)
         {
             p = null; hit = default;
@@ -94,8 +86,14 @@ namespace Atsuko.Gore
             return b;
         }
 
-        // the body's own skin renderers (head, body, legs, hands; not the gear)
+        static Player skinsFor; static List<SkinnedMeshRenderer> skinsAll0, skinsBody0;
         static List<SkinnedMeshRenderer> Skins(Player p, bool gear = false)
+        {
+            if (bakeDepth <= 0) return Skins0(p, gear); if (!ReferenceEquals(skinsFor, p)) { skinsFor = p; skinsAll0 = skinsBody0 = null; }
+            var l = gear ? skinsAll0 : skinsBody0; if (l == null) { long pt = Prof.Now; l = Skins0(p, gear); Prof.Add("skins list", pt); if (gear) skinsAll0 = l; else skinsBody0 = l; }
+            var o = new List<SkinnedMeshRenderer>(l.Count + 4); foreach (var s in l) if (s != null) o.Add(s); return o;
+        }
+        static List<SkinnedMeshRenderer> Skins0(Player p, bool gear = false)
         {
             var list = new List<SkinnedMeshRenderer>();
             brs.Clear();
@@ -104,7 +102,6 @@ namespace Atsuko.Gore
                 if (br.Renderers != null)
                     foreach (var r in br.Renderers)
                         if (r is SkinnedMeshRenderer s && s != null && !list.Contains(s) && (gear || !GearR(s))) list.Add(s);
-            // 1.0.32: skinned meshes on the body the list leaves out (the hands mesh: forearms and hands were never cut)
             try
             {
                 foreach (var s in ((Component)p).GetComponentsInChildren<SkinnedMeshRenderer>(true))
@@ -114,11 +111,8 @@ namespace Atsuko.Gore
             return list;
         }
 
-        // gear drawn with the body (armour AR_, chest rigs CR_, backpacks BP_ ...: two capital letters and '_') is left whole
         internal static bool Gear(string n) => n.Length > 3 && char.IsUpper(n[0]) && char.IsUpper(n[1]) && n[2] == '_';
 
-        // 1.0.94: Unity's .name makes a new string per call; the per-frame / per-0.1 s paths ask these once per renderer.
-        // bit 1 = gear, bit 2 = ours ("(gore"), bit 4 = head or helmet
         static readonly Dictionary<Renderer, byte> nameFlags = new Dictionary<Renderer, byte>();
         internal static byte Flags(Renderer r)
         {
@@ -132,8 +126,6 @@ namespace Atsuko.Gore
         }
         internal static bool GearR(Renderer r) => (Flags(r) & 1) != 0;
 
-        // 1.0.94: the prepare step looked up every nearby bot's skins (a search of its whole object tree) 10 times a second;
-        // now a bot's list is kept 3 s
         static readonly Dictionary<Player, (float at, List<SkinnedMeshRenderer> l)> skinCache = new Dictionary<Player, (float, List<SkinnedMeshRenderer>)>();
         static List<SkinnedMeshRenderer> SkinsCached(Player p)
         {
@@ -145,18 +137,18 @@ namespace Atsuko.Gore
             return l;
         }
 
+        internal static Mesh Whole(Mesh m) => m != null && origOf.TryGetValue(m, out var o) && o != null && o.isReadable ? o : m;
         static Mesh Own(GoreBody b, SkinnedMeshRenderer s, bool ahead = false)
         {
             if (b.Copies.TryGetValue(s, out var m))
             {
-                // 1.0.91: a copy made ahead is used now: it gets its inside (not made ahead: an extra animated body for every bot)
                 if (!ahead && b.Prepared.Remove(s) && m != null) Inside(b, s);
                 return m;
             }
             var src = s.sharedMesh;
             if (src == null) return null;
             if (!src.isReadable) { Plugin.Detail($"[Gore] {s.name}: mesh '{src.name}' not readable, left whole"); b.Copies[s] = null; return null; }
-            var orig = origOf.TryGetValue(src, out var o0) && o0 != null ? o0 : src;   // 1.3.0.4: a copy of our copy still knows the game's mesh
+            var orig = origOf.TryGetValue(src, out var o0) && o0 != null ? o0 : src;
             m = UnityEngine.Object.Instantiate(src);
             origOf[m] = orig;
             m.name = src.name + " (gore)";
@@ -167,9 +159,6 @@ namespace Atsuko.Gore
             return m;
         }
 
-        // 1.0.91 (log: the first hit on a body 40-57 ms, the next ones 6-8 ms: the first one copies each mesh it touches):
-        // the drawn meshes of bots near you are copied ahead, one per frame, while no gore steps are waiting. A body that goes far
-        // away without being cut gets the game's own meshes back (memory).
         static float nextPrep;
         static readonly List<Player> prepList = new List<Player>();
         internal static void TickPrepare()
@@ -177,8 +166,6 @@ namespace Atsuko.Gore
             float range = Plugin.PrepareRange.Value;
             if (range <= 0f || VcLink.Busy || Time.time < nextPrep) return;
             nextPrep = Time.time + 0.1f;
-            // perf branch: a mesh copied ahead gets its channels read ahead too, one a step (its first hole then writes from the kept
-            // copy: log of 1.1.20 had first writes up to 6.9 ms on the main thread, kept ones 1.4-2.8)
             while (preloadQ.Count > 0)
             {
                 var (pb, pm) = preloadQ.Dequeue();
@@ -192,7 +179,6 @@ namespace Atsuko.Gore
             var eye = Eye();
             if (gw == null || eye == null || gw.AllAlivePlayersList == null) return;
             Vector3 e = eye.position;
-            // give back: far, never cut
             foreach (var kv in bodies)
             {
                 var b = kv.Value;
@@ -210,9 +196,8 @@ namespace Atsuko.Gore
                     b.Copies.Remove(pr.Key);
                 }
                 b.Prepared.Clear();
-                return;   // one body a step
+                return;
             }
-            // copy one drawn mesh of the nearest bot in range that still has an uncopied one
             prepList.Clear(); prepList.AddRange(gw.AllAlivePlayersList);
             Player best = null; float bd = range * range; SkinnedMeshRenderer bs = null;
             foreach (var p in prepList)
@@ -227,7 +212,7 @@ namespace Atsuko.Gore
                     if (s == null || s.sharedMesh == null || !Shown(s) || LaterLod(s)) continue;
                     if (b != null && b.Copies.ContainsKey(s)) continue;
                     if ((Flags(s) & 4) != 0) continue;
-                    if (BodyCopy.HolesOn && BodyCopy.WouldSwap(s)) continue;   // 1.1.14: holed and cut by the shader, no copy needed
+                    if (BodyCopy.HolesOn && BodyCopy.WouldSwap(s)) continue;
                     want = s; break;
                 }
                 if (want == null) continue;
@@ -245,16 +230,10 @@ namespace Atsuko.Gore
         static readonly Queue<(SkinnedMeshRenderer, Mesh)> preloadQ = new Queue<(SkinnedMeshRenderer, Mesh)>();
         internal static int Preloaded;
 
-        // 1.0.16 (user idea): the body seen from inside (through a hole) was see-through: the body's mesh is drawn again with only
-        // its back faces, as flesh. Shares the cut mesh (so it has the same holes), follows the body's own shown / hidden state.
         static void Inside(GoreBody b, SkinnedMeshRenderer s)
         {
             if (!Plugin.InsidePaint.Value || Plugin.Flesh == null) return;
-            // 1.2.61 (user: a blown off limb's outline stayed, red meat inside): a skin whose limb was cut by the shader still holds the
-            // limb's triangles; this back-face copy has no shader cut, so it drew the whole limb again as flesh (made later, when a shot
-            // measured another limb: Limb.Ensure -> LimbSkin -> Own). Such a skin gets no inside (BodyCopy.CanCut keeps the other order).
             if (BodyCopy.HasCuts(s)) { if (insideSkipped++ < 6) Plugin.Detail($"[Gore] {s.name}: no inside layer (a limb of it is cut by the shader)"); return; }
-            // 1.2.91.19: drawn by the body shader itself when it can (one skinned mesh less, and limbs can still come off by the shader)
             if (!s.name.ToLowerInvariant().Contains("head") && BodyCopy.ShowInside(s, 2)) return;
             try
             {
@@ -269,7 +248,7 @@ namespace Atsuko.Gore
                 r.quality = s.quality;
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 r.receiveShadows = true;
-                if (insideMat == null) { insideMat = FleshMat(2, 0.05f); OwnedMesh.FleshMade.Remove(insideMat); }   // 1.2.84: shared, never freed with one object
+                if (insideMat == null) { insideMat = FleshMat(2, 0.05f); OwnedMesh.FleshMade.Remove(insideMat); }
                 int n = Mathf.Max(1, s.sharedMesh.subMeshCount);
                 var mats = new Material[n];
                 for (int i = 0; i < n; i++) mats[i] = insideMat;
@@ -279,9 +258,6 @@ namespace Atsuko.Gore
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] body inside: " + e.Message); }
         }
-        // 1.2.91.19 (user: opened bodies look transparent in places): shader holes make no mesh copy, so those bodies had no inside at
-        // all: past the meat you looked through the far side of the clothes. Every skin and garment of the body, not only the holed one
-        // (the trousers behind a belly opening); heads keep their own way (mouth and eyes would show red)
         static void InsidesOf(Player p, GoreBody b)
         {
             if (b.InsideShown || !Plugin.InsidePaint.Value || !BodyCopy.HolesOn) return;
@@ -290,18 +266,13 @@ namespace Atsuko.Gore
             foreach (var s in Skins(p))
             {
                 if (s == null || s.name.ToLowerInvariant().Contains("head")) continue;
-                if (BodyCopy.ShowInside(s, 1)) n++; else not++;
+                if (BodyCopy.ShowInside(s, 1)) n++; else { not++; Plugin.Detail($"[Gore] no inside on {s.name}"); }
             }
             Plugin.Detail($"[Gore] insides drawn on {p.Profile?.Nickname}: {n} skins / clothes by the body shader, {not} not");
         }
 
         static Material insideMat; static int insideSkipped;
 
-        // 1.0.55 (users: "SkinnedMeshRenderer: Rendering stopped ... mesh data size and vertex stride" still on 1.0.54): a skinned
-        // renderer that has drawn a mesh keeps its skinning buffers sized for that vertex count; when a clean cut adds vertices it
-        // refuses to draw (every frame). Proven in the Unity 2022.3.43 editor with GPU skinning: re-assigning the mesh, or even a
-        // fresh mesh object, still fails; switching the renderer off and on (its buffers rebuilt) draws with 0 errors. Done for the
-        // renderer and its inside copy; a renderer that is off now rebuilds when it is next switched on.
         internal static void Rebind(SkinnedMeshRenderer s, Mesh m, bool whole = false)
         {
             try
@@ -316,9 +287,6 @@ namespace Atsuko.Gore
         static void Refresh(SkinnedMeshRenderer r, bool whole = false)
         {
             if (r == null || !r.enabled) return;
-            // 1.2.91.35 (user's raids: 4,000-9,700 "SkinnedMeshRenderer: Rendering stopped" warnings, all from shot heads whose mesh was
-            // rewritten, and those heads were not drawn): switching the renderer off and on fixed 14 of 49 in the in-game test,
-            // switching its object off and on fixed 49 of 49. Heads only (whole = true from HeadMorph): the (gore inside) copies under it are switched along with it.
             var g = r.gameObject;
             if (whole && g.activeSelf) { g.SetActive(false); g.SetActive(true); }
             else { r.enabled = false; r.enabled = true; }
@@ -337,26 +305,27 @@ namespace Atsuko.Gore
             void LateUpdate()
             {
                 if (src == null || me == null) { if (me != null) me.enabled = false; return; }
-                // 1.0.58 (perf): the copy is animated every frame like the piece itself; far away it is switched off (4 checks a second)
                 if (Time.time >= nextNear)
                 {
                     nextNear = Time.time + 0.25f;
                     float far = Plugin.InsideFar != null ? Plugin.InsideFar.Value : 0f;
                     var eye = Eye();
-                    near = far <= 0f || eye == null || (src.bounds.center - eye.position).sqrMagnitude < far * far || Atsuko.BloodFlow.ScopeReach.Far(src.bounds.center);   // 1.1.3
-                    // 1.0.60: not behind a wall either (walls don't stop Unity drawing it)
+                    near = far <= 0f || eye == null || (src.bounds.center - eye.position).sqrMagnitude < far * far || Atsuko.BloodFlow.ScopeReach.Far(src.bounds.center);
                     if (near && body != null && Atsuko.BloodFlow.Sight.Hidden(body, body.position)) near = false;
                 }
-                bool on = near && src.enabled && !src.forceRenderingOff && Plugin.InsidePaint.Value;
+                bool on = near && src.enabled && !src.forceRenderingOff && src.isVisible && !BodyCopy.HasTemp(src) && Plugin.InsidePaint.Value;
                 if (me.enabled != on) me.enabled = on;
                 if (me.sharedMesh != src.sharedMesh) me.sharedMesh = src.sharedMesh;
             }
         }
 
-        // the renderer's vertices where they are drawn now (world)
-        // 1.0.22: how deep (front to back) the body is at c, along fwd: the body / clothes meshes (no gear) in a thin strip down the middle
-        // 1.0.30: the drawn skin of one limb (the cut bone and everything below it, by bone weights > 0.5), world points
-        internal static List<SkinnedMeshRenderer> MeatSkins(Player p) => Skins(p);   // 1.2.91.19 (MeatMesh)
+        internal static bool PrepareHit(Player p, List<SkinnedMeshRenderer> l, ref int at)
+        {
+            if (p == null || at > l.Count) return false; if (at++ == 0) { BodyCopy.PrepareAnchor(((Component)p).transform); return true; }
+            var s = l[at - 2]; if (s == null || s.sharedMesh == null || !s.sharedMesh.isReadable) return true; LaterLod(s); SkinPaint.Ready(s);
+            var m = s.sharedMesh; if (!LaterLod(s) && !trisOf.ContainsKey(m)) { if (trisOf.Count > 200) trisOf.Clear(); trisOf[m] = m.triangles; } return true;
+        }
+        internal static List<SkinnedMeshRenderer> MeatSkins(Player p) => Skins(p);
 
         internal static List<Vector3> LimbSkin(Player p, Transform cut)
         {
@@ -405,17 +374,13 @@ namespace Atsuko.Gore
             TorsoMid = hi > lo ? (hi + lo) * 0.5f : 0f;
             return hi > lo ? hi - lo : 0f;
         }
-        internal static float TorsoMid;   // the middle between front and back, along fwd from c (last TorsoDepth)
+        internal static float TorsoMid;
 
-        // 1.2.91.15 (user: hitches when a round lands): within one hit (Shots.Apply) a skin is baked once and the vertices reused
-        // (the exit search, the hole cut and the gash all baked the same skins again: a full bake and a new 40 KB array each). The pose
-        // cannot change inside one call. A skin whose vertex count changed since (a clean cut in the same hit) is baked again. Nothing
-        // writes into the array (GoreMesh reads it only).
         static readonly Dictionary<SkinnedMeshRenderer, Vector3[]> bakeScope = new Dictionary<SkinnedMeshRenderer, Vector3[]>();
         static int bakeDepth;
         internal static int BakesSaved, BakesMade;
         internal static void BakeScopeBegin() { bakeDepth++; }
-        internal static void BakeScopeEnd() { if (--bakeDepth <= 0) { bakeDepth = 0; bakeScope.Clear(); } }
+        internal static void BakeScopeEnd() { if (--bakeDepth <= 0) { bakeDepth = 0; bakeScope.Clear(); skinsFor = null; skinsAll0 = skinsBody0 = null; } }
         static Vector3[] Baked(SkinnedMeshRenderer s)
         {
             if (bakeDepth > 0 && bakeScope.TryGetValue(s, out var cv) && cv != null && s.sharedMesh != null && cv.Length == s.sharedMesh.vertexCount) { BakesSaved++; return cv; }
@@ -424,6 +389,8 @@ namespace Atsuko.Gore
             return fresh;
         }
         static Vector3[] BakedNow(SkinnedMeshRenderer s)
+        { long pt = Prof.Now; try { return BakedNow0(s); } finally { Prof.Add("bake", pt); } }
+        static Vector3[] BakedNow0(SkinnedMeshRenderer s)
         {
             BakesMade++;
             if (bake == null) bake = new Mesh();
@@ -441,11 +408,10 @@ namespace Atsuko.Gore
         {
             var m = new Material(Plugin.Flesh);
             m.SetFloat("_Kind", kind); m.SetFloat("_Scale", scale); m.SetFloat("_Seed", UnityEngine.Random.Range(1f, 90f));
-            OwnedMesh.FleshMade.Add(m);   // 1.2.84: freed with the object it goes on (OwnedMesh.OwnRenderer)
+            OwnedMesh.FleshMade.Add(m);
             return m;
         }
 
-        // ---------------- holes ----------------
 
         internal static void TestHole()
         {
@@ -453,11 +419,9 @@ namespace Atsuko.Gore
             Hole(p, h.point, h.normal, h.collider.transform, Plugin.HoleSize.Value);
         }
 
-        // open: the head's torn scalp (a lip and a short wall, no bottom: the skull shows through)
-        internal static GameObject LastHole;     // the lip of the hole Hole made last (Head replaces it when an opening grows)
+        internal static GameObject LastHole;
 
         static readonly Dictionary<Renderer, bool> laterLod = new Dictionary<Renderer, bool>();
-        // true for a renderer in a LOD level after the first (cut in later frames)
         static bool LaterLod(Renderer s)
         {
             if (laterLod.TryGetValue(s, out bool v)) return v;
@@ -480,8 +444,8 @@ namespace Atsuko.Gore
             return v;
         }
 
-        // 1.2.91.11: drawn skin / clothes really opened (a shader hole made, a mesh cut done or started); callers compare before / after
         internal static int Opened;
+        static bool TimedHole(SkinnedMeshRenderer s, Vector3 at, Vector3 n, float r, float d, bool open, bool shader) { long pt = Prof.Now; try { return BodyCopy.TryHole(s, at, n, r, d, open, shader); } finally { Prof.Add("TryHole", pt); } }
         internal static Vector3 Hole(Player p, Vector3 at, Vector3 n, Transform bone, float r, bool open = false, float wall = 0.014f, float gearDepth = 0.1f, bool wound = true, bool bowl = true, bool shader = false)
         {
             if (Plugin.Flesh == null) { Plugin.Log.LogWarning("[Gore] no flesh shader: no holes"); return at; }
@@ -490,41 +454,30 @@ namespace Atsuko.Gore
             var fit = new List<Vector3>();
             var report = new List<string>();
             n = n.normalized;
-            // each mesh (skin, clothes, and gear: vests, rigs, backpacks) is cut where its own surface crosses the shot line; gear a bit
-            // wider, so the wound shows through it. The flesh bowl sits on the outermost body (not gear) surface.
             Vector3 bowlAt = at; float bowlOut = float.MinValue;
-            // gear only where it lies on the hit (a vest over the chest, not a backpack 20 cm behind a head); none on the head / neck
             bool headShot = bone.name.Contains("Head") || bone.name.Contains("Neck");
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var hidden = new List<SkinnedMeshRenderer>();
             var shownGear = new List<SkinnedMeshRenderer>();
-            var hw = new ThreadCuts.Wait();   // 1.0.93: this hole's background cuts still running (the bowl waits for them)
+            var hw = new ThreadCuts.Wait();
             void CutOne(SkinnedMeshRenderer s, bool gear, Vector3 at, Vector3 n, bool shown, bool later = false, Action again = null)
             {
-                // 1.0.72 "Cut through bulky gear": gear standing well off the body is cut too (searched further out, cut deeper and wider)
                 bool bulky = gear && Plugin.GearThrough.Value;
                 float reach = bulky ? Mathf.Clamp(Plugin.GearReach.Value, 0.1f, 0.5f) : 0f;
                 float sDepth = gear ? Mathf.Max(0.2f, reach + 0.05f) : 0.12f;
-                // 1.0.89 (user: still stutter; log: openings 30-90 ms in the skin / gear cut): a mesh the shot line does not come near
-                // (head, mask, trousers on a chest hit) is skipped before its skin is baked (a bake each, every hit)
                 var near = s.bounds; near.Expand(Mathf.Max(r * 3f, 0.08f));
                 if (!near.IntersectRay(new Ray(at + n * sDepth, -n), out float nd) || nd > 2f * sDepth) { if (shown) report.Add($"{s.name} missed"); return; }
-                Atsuko.BloodFlow.ShaderCensus.Cut(s, gear);   // 1.1.10 material census (log only)
-                // 1.1.11 prototype: a renderer drawn with the own body copy gets a shader hole instead of a mesh cut
-                if ((!headShot || Plugin.HeadShaderCuts.Value) && BodyCopy.TryHole(s, at, n, r, sDepth, open, shader))
+                Atsuko.BloodFlow.ShaderCensus.Cut(s, gear);
+                if ((!headShot || Plugin.HeadShaderCuts.Value) && TimedHole(s, at, n, r, sDepth, open, shader))
                 {
-                    if (BodyCopy.LastMade && shown && !gear) { Opened++; if (open || r > 0.025f) InsidesOf(p, b); }   // 1.2.91.11
+                    if (BodyCopy.LastMade && shown && !gear) { Opened++; if (open || r > 0.025f || Plugin.CutAlways) { long pi = Prof.Now; InsidesOf(p, b); Prof.Add("insides", pi); } }
                     if (shown) report.Add($"{s.name} {(BodyCopy.LastMade ? "shader hole" : "shader hole out of reach")}"); return;
-                }   // 1.1.24: heads not by the shader unless "Shader holes: heads too"
-                // 1.0.91: baked and searched before the copy is made (a missed mesh no longer gets copied)
+                }
                 double c0 = GoreMesh.Clock.Elapsed.TotalMilliseconds;
                 if (s.sharedMesh == null || !s.sharedMesh.isReadable) { Own(b, s); return; }
                 var wv = Baked(s);
                 double c1 = GoreMesh.Clock.Elapsed.TotalMilliseconds;
                 var m = s.sharedMesh;
-                // 1.0.85: corners first; a coarse mesh whose corners all lie off the line: the line against its triangles.
-                // 1.0.88 (user: stutter while cutting): the triangle search only for gear (skin / clothes are fine-meshed), and only
-                // when the shot line passes through the mesh's box (it ran on every missed mesh: 6-10 per hit, each copying all triangles)
                 if (!GoreMesh.SurfaceAlong(wv, at, n, Mathf.Max(r * 0.6f, 0.012f), sDepth, out var sp)
                     && !(gear && s.bounds.IntersectRay(new Ray(at + n * sDepth, -n), out float bd) && bd <= 2f * sDepth
                          && GoreMesh.SurfaceAlongTris(m, wv, at, n, sDepth, out sp)))
@@ -538,23 +491,16 @@ namespace Atsuko.Gore
                 GoreMesh.TRefine = GoreMesh.TClip = GoreMesh.TWrite = 0; int hits0 = GoreMesh.CacheHits;
                 float gDepth = bulky ? Mathf.Max(gearDepth, Vector3.Dot(sp - at, n) + 0.06f) : gearDepth;
                 float gR = bulky ? Mathf.Max(r * 1.4f, 0.025f) : Mathf.Max(r * 1.2f, 0.018f);
-                // 1.0.31: clean cuts (triangles split along the edge) everywhere but the head (its blow's flaps read the dropped triangles)
                 bool clean = Plugin.CleanCuts.Value && !headShot;
                 float rough = Plugin.CutRough.Value;
-                // 1.0.92 (log: refine + clip = 77% of cutting time; gear holes up to 37 ms): a drawn gear hole that already waits for
-                // the next frames is refined and cut on a background thread; the mesh is written when that is done (1-2 frames later)
-                // 1.0.93 (log: skin / clothes holes 2.6 ms median but 138 over 16 ms, worst 76, refine 67%): the drawn skin / clothes
-                // holes too. Their surface point is known now (fit + bowl place as before); the flesh bowl stays hidden until written.
                 bool bgGear = later && gear && clean && Plugin.GearThread.Value;
                 bool bgSkin = !gear && shown && clean && Plugin.SkinThread.Value;
-                // 1.0.94 (log: hidden lod holes 4.1 ms median, worst 58, in the frames after a hit): the lower detail levels too
                 bool bgHidden = !shown && clean && Plugin.SkinThread.Value;
                 if (bgGear || bgSkin || bgHidden)
                 {
-                    var hwk = gear || !shown ? null : hw;   // only drawn skin cuts hold the flesh bowl back
+                    var hwk = gear || !shown ? null : hw;
                     if (!later && shown)
                     {
-                        // the bowl / fit as the old code did for a cut skin (the cut itself comes a frame or two later)
                         report.Add($"{s.name} (background)");
                         fit.AddRange(wv);
                         float o = Vector3.Dot(sp - at, n);
@@ -562,7 +508,6 @@ namespace Atsuko.Gore
                     }
                     if (ThreadCuts.Busy(s))
                     {
-                        // a cut on this renderer is still running: this one waits for it (it is then cut from the start)
                         if (again != null) { hwk?.Add(); ThreadCuts.After(s, () => { hwk?.Done(); again(); }); }
                         return;
                     }
@@ -571,7 +516,7 @@ namespace Atsuko.Gore
                     try { job = gear ? GoreMesh.BeginTube(m, wv, sp, n, gR, gDepth, seed, rough) : GoreMesh.BeginHole(m, wv, sp, r, seed, rough); }
                     finally { GoreMesh.NoRefine = false; }
                     if (job == null) return;
-                    if (shown && !gear && !later) Opened++;   // 1.2.91.11: a drawn skin / clothes cut on its way (written 1-2 frames later)
+                    if (shown && !gear && !later) Opened++;
                     double mainA = GoreMesh.Clock.Elapsed.TotalMilliseconds - c0;
                     string who = p.Profile?.Nickname;
                     string kind = !shown ? "hidden lod" : gear ? "gear" : "skin";
@@ -587,7 +532,6 @@ namespace Atsuko.Gore
                             int g2 = GoreMesh.End(j);
                             if (g2 < 0)
                             {
-                                // something else cut this mesh meanwhile (a lower-LOD job or an older path): cut it again from the start
                                 ThreadCuts.Stale++;
                                 if (again != null) { hwk?.Add(); VcLink.Soon($"{kind} hole again", () => { hwk?.Done(); again(); }); }
                                 return;
@@ -599,7 +543,6 @@ namespace Atsuko.Gore
                                 $"write {j.MsWrite:0.0}{(GoreMesh.CacheHits > hits0 ? " kept" : "")}, rebind {mainB - j.MsWrite:0.0}{(gc ? ", memory cleanup ran" : "")}; " +
                                 $"background refine {j.MsRefine:0.0}, clip {j.MsClip:0.0}, blend {j.MsPrep:0.0}; {ThreadCuts.FramesOf(j)} frame(s) later; {vc0} v)";
                             ThreadCuts.Note(!shown ? 2 : gear ? 0 : 1, mainA + mainB, j.MsRefine + j.MsClip + j.MsPrep, $"{s.name} {split}");
-                            // 1.0.93: every cut slow on the main thread is logged (no 300 cap for those); quick ones only the first 300
                             bool slow = mainA + mainB >= 6.0;
                             if ((slow && slowLogged++ < 3000) || (!slow && mainA + mainB + j.MsRefine + j.MsClip >= 3.0 && splitLogged++ < 300))
                                 Plugin.Detail($"[Gore] {kind} hole on {who}: {s.name} {g2} {split}");
@@ -608,7 +551,7 @@ namespace Atsuko.Gore
                     });
                     return;
                 }
-                GoreMesh.NoRefine = !shown;   // 1.0.89: far LOD levels skip the edge refining
+                GoreMesh.NoRefine = !shown;
                 int gone;
                 try
                 {
@@ -616,15 +559,14 @@ namespace Atsuko.Gore
                         : clean ? GoreMesh.CutHoleClean(m, wv, sp, r, seed, rough) : GoreMesh.CutHole(m, wv, sp, r, seed);
                 }
                 finally { GoreMesh.NoRefine = false; }
-                if (m.vertexCount != vc0) Rebind(s, m);   // 1.0.54: the renderer rebuilds its skinning for the new vertex count
+                if (m.vertexCount != vc0) Rebind(s, m);
                 double c4 = GoreMesh.Clock.Elapsed.TotalMilliseconds;
-                // 1.0.91: where this mesh's time went, when it was slow
                 string split = c4 - c0 >= 3.0
                     ? $" ({c4 - c0:0.0} ms: bake {c1 - c0:0.0}, find {c2 - c1:0.0}, copy {c3 - c2:0.0}, refine {GoreMesh.TRefine:0.0}, clip {GoreMesh.TClip:0.0}, write {GoreMesh.TWrite:0.0}{(GoreMesh.CacheHits > hits0 ? " kept" : "")}, rebind {c4 - c3 - GoreMesh.TRefine - GoreMesh.TClip - GoreMesh.TWrite:0.0}; {vc0} v)"
                     : "";
                 if (later && split.Length > 0 && splitLogged++ < 300) Plugin.Detail($"[Gore] gear hole on {p.Profile?.Nickname}: {s.name} {gone}{split}");
                 if (!shown || later) return;
-                if (gone > 0 && !gear) Opened++;   // 1.2.91.11
+                if (gone > 0 && !gear) Opened++;
                 report.Add($"{s.name}{(gear ? " (gear)" : "")} {gone}{split}");
                 if (gone > 0 && !gear)
                 {
@@ -638,16 +580,10 @@ namespace Atsuko.Gore
                 if (s.bounds.SqrDistance(at) > 0.3f * 0.3f) continue;
                 bool gear = Gear(s.name);
                 if (gear && headShot) continue;
-                // 1.0.88 (user: stutter while cutting): LODs not drawn now (each a full bake + cut) are cut in later frames
-                // 1.0.89: the game's LOD groups hide a level without switching its renderer off, so every level counted as shown and
-                // was cut in the same frame: only the first level now, the others in the next frames
                 if (!Shown(s) || LaterLod(s)) { hidden.Add(s); continue; }
-                // 1.0.90: drawn gear (vest, rig, backpack: 20-60 ms each in the hit frame) is cut in the next frames, first in line;
-                // only the skin / clothes hole (and the wound under it) is made now
                 if (gear && Plugin.GearLater.Value) { shownGear.Add(s); continue; }
                 if (!gear && Plugin.SkinThread.Value && Plugin.CleanCuts.Value && !headShot)
                 {
-                    // 1.0.93: a skin cut that has to wait or be redone is cut again here, from the bone-held hit point
                     Vector3 sa = bone.InverseTransformPoint(at), sn = bone.InverseTransformDirection(n);
                     var ss = s; Action again = null; int tries = 0;
                     again = () =>
@@ -667,7 +603,6 @@ namespace Atsuko.Gore
                 Vector3 ga = bone.InverseTransformPoint(at), gn = bone.InverseTransformDirection(n);
                 foreach (var gs in shownGear)
                 {
-                    // 1.0.92: a mesh with a background cut still running waits for it (two holes in one vest go in order)
                     Action run = null; int tries = 0;
                     run = () =>
                     {
@@ -682,11 +617,9 @@ namespace Atsuko.Gore
             }
             if (hidden.Count > 0)
             {
-                // where the hole is, held on the bone (the body may move before the later cut)
                 Vector3 la = bone.InverseTransformPoint(at), ln = bone.InverseTransformDirection(n);
                 foreach (var hs in hidden)
                 {
-                    // 1.0.94: on the background thread too; a busy renderer waits, a changed mesh is cut again (max 3)
                     Action run = null; int tries = 0;
                     run = () =>
                     {
@@ -702,16 +635,16 @@ namespace Atsuko.Gore
             double cutMs = watch.Elapsed.TotalMilliseconds;
             if (cutMs >= 4.0) report.Add($"{cutMs:0.0} ms");
             at = bowlAt;
+            if (bowl && Voxels.Walls) bowl = false;
+            if (bowl && !open && !headShot && !Plugin.New && BodyCopy.HolesOn && Plugin.InsidePaint.Value && (Plugin.MeatFleshTex == null || Plugin.MeatFleshTex.Value)) bowl = false;
             if (!bowl)
             {
-                // the solid head: only the skin is opened, the head's pieces fill it
                 b.Holes.Add((bone, bone.InverseTransformPoint(at), r));
                 LastHole = null;
-                if (wound) Blood.Wound(p, bone, at, n, r, false);
+                long pw = Prof.Now; if (wound) Blood.Wound(p, bone, at, n, r, false); Prof.Add("blood wound", pw);
                 Plugin.Detail($"[Gore] skin opened r {r:0.000} on {p.Profile?.Nickname} at {bone.name}: [{string.Join(", ", report)}]");
                 return at;
             }
-            // the surface where the hole is: average the normal of the body around it (the collider's is rough)
             var go = new GameObject("Gore hole");
             go.transform.SetParent(bone, false);
             go.transform.position = at;
@@ -720,11 +653,11 @@ namespace Atsuko.Gore
             var mesh = open ? GoreMesh.Bowl(r, wall, seed, 32, 5, true, lip) : GoreMesh.Bowl(r, r * Plugin.BowlDepth.Value, seed, 32, 9, false, lip);
             if (fit.Count > 0) GoreMesh.FitLip(mesh, go.transform.localToWorldMatrix, fit.ToArray(), at, r);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            OwnedMesh.Own(go, mesh);   // 1.0.79: freed with the hole
+            OwnedMesh.Own(go, mesh);
             var bowlR = go.AddComponent<MeshRenderer>(); bowlR.sharedMaterial = FleshMat(0, r);
-            bowlR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 1.2.91.14: inside the body, whose own shadow covers it
-            OwnedMesh.OwnRenderer(go);   // 1.2.84: its flesh material too
-            hw.Show(bowlR);   // 1.0.93: hidden until this hole's background skin cuts are written (at most 1.5 s)
+            bowlR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            OwnedMesh.OwnRenderer(go);
+            hw.Show(bowlR);
             b.Made.Add(go);
             b.Holes.Add((bone, bone.InverseTransformPoint(at), r));
             if (!open) b.Bowls.Add((go, r));
@@ -734,14 +667,125 @@ namespace Atsuko.Gore
             return at;
         }
 
-        // where the body's skin (not gear) is on the far side: going from 'from' along 'dir', the last skin surface within 0.6 m
-        internal static bool FarSide(Player p, Vector3 from, Vector3 dir, float r, out Vector3 back)
+        static readonly Dictionary<Mesh, int[]> trisOf = new Dictionary<Mesh, int[]>();
+        internal static SkinnedMeshRenderer EntryOn;
+        internal static int EntryA, EntryB, EntryC; internal static float EntryU, EntryV;
+        internal static bool ClothPoint(SkinnedMeshRenderer s, int a, int b, int c, float u, float v, out Vector3 w)
+        { w = Vector3.zero; if (s == null) return false; var wv = Baked(s); if (wv == null || a >= wv.Length || b >= wv.Length || c >= wv.Length) return false; w = wv[a] + (wv[b] - wv[a]) * u + (wv[c] - wv[a]) * v; return true; }
+        internal static bool EntrySide(Player p, Vector3 at, Vector3 dir, out Vector3 on) { long pt = Prof.Now; try { return EntrySide0(p, at, dir, out on); } finally { Prof.Add("entry side", pt); } }
+        static bool EntrySide0(Player p, Vector3 at, Vector3 dir, out Vector3 on)
+        {
+            on = at; dir = dir.normalized; EntryOn = null;
+            Vector3 o = at - dir * 0.14f; float best = 0.22f; bool found = false;
+            foreach (var s in Skins(p))
+            {
+                if (!Shown(s) || LaterLod(s)) continue;
+                var box = s.bounds; box.Expand(0.04f);
+                if (!box.IntersectRay(new Ray(o, dir), out float bd) || bd > best) continue;
+                var m = s.sharedMesh; if (m == null || !m.isReadable) continue;
+                var wv = Baked(s); if (wv == null || wv.Length != m.vertexCount) continue;
+                if (!trisOf.TryGetValue(m, out var T) || T == null)
+                {
+                    if (trisOf.Count > 200) trisOf.Clear();
+                    trisOf[m] = T = m.triangles;
+                }
+                int nv = wv.Length; var sd = Sides(wv, o, o + dir * best);
+                for (int t = 0; t + 2 < T.Length; t += 3)
+                {
+                    int t0 = T[t], t1 = T[t + 1], t2 = T[t + 2]; if (t0 >= nv || t1 >= nv || t2 >= nv || (sd[t0] & sd[t1] & sd[t2]) != 0) continue;
+                    Vector3 A = wv[T[t]], e1 = wv[T[t + 1]] - A, e2 = wv[T[t + 2]] - A, h = Vector3.Cross(dir, e2);
+                    float det = Vector3.Dot(e1, h); if (det > -1e-10f && det < 1e-10f) continue;
+                    float inv = 1f / det; Vector3 q = o - A;
+                    float u = Vector3.Dot(q, h) * inv; if (u < 0f || u > 1f) continue;
+                    Vector3 qe = Vector3.Cross(q, e1);
+                    float v = Vector3.Dot(dir, qe) * inv; if (v < 0f || u + v > 1f) continue;
+                    float k = Vector3.Dot(e2, qe) * inv;
+                    if (k >= 0f && k < best) { best = k; found = true; EntryOn = s; EntryA = T[t]; EntryB = T[t + 1]; EntryC = T[t + 2]; EntryU = u; EntryV = v; }
+                }
+            }
+            if (found) on = o + dir * best;
+            return found;
+        }
+
+        internal static bool Beside(Player p, Vector3 at, Vector3 dir, out Vector3 move)
+        {
+            move = Vector3.zero; dir = dir.normalized; float bd = 0.05f * 0.05f; bool found = false;
+            foreach (var s in Skins(p))
+            {
+                if (!Shown(s) || LaterLod(s) || s.name.ToLowerInvariant().Contains("head")) continue;
+                if (s.bounds.SqrDistance(at) > 0.2f * 0.2f) continue; var wv = Baked(s); if (wv == null) continue;
+                foreach (var w in wv) { Vector3 o = w - at; float k = Vector3.Dot(o, dir); if (k < -0.12f || k > 0.12f) continue; o -= dir * k; float d = o.sqrMagnitude; if (d < bd) { bd = d; move = o; found = true; } }
+            }
+            if (found) move += move.normalized * 0.008f; return found;
+        }
+        static byte[] side = new byte[0];
+        static byte[] Sides(Vector3[] v, Vector3 a, Vector3 b)
+        {
+            int n = v.Length; if (side.Length < n) side = new byte[n + 1024]; var o = side; const float pad = 0.0005f;
+            float x0 = Mathf.Min(a.x, b.x) - pad, x1 = Mathf.Max(a.x, b.x) + pad, y0 = Mathf.Min(a.y, b.y) - pad, y1 = Mathf.Max(a.y, b.y) + pad, z0 = Mathf.Min(a.z, b.z) - pad, z1 = Mathf.Max(a.z, b.z) + pad;
+            for (int i = 0; i < n; i++)
+            {
+                ref var p = ref v[i]; int k = 0; float x = p.x, y = p.y, z = p.z;
+                if (x < x0) k = 1; else if (x > x1) k = 2; if (y < y0) k |= 4; else if (y > y1) k |= 8; if (z < z0) k |= 16; else if (z > z1) k |= 32; o[i] = (byte)k;
+            }
+            return o;
+        }
+        internal static bool Surf(SkinnedMeshRenderer s, Vector3 at, Vector3 n, out int a, out int b, out int c, out float u, out float v, out Vector3 on, out Vector3[] wv)
+        { long pt = Prof.Now; try { return Surf0(s, at, n, out a, out b, out c, out u, out v, out on, out wv); } finally { Prof.Add("Surf", pt); } }
+        static bool Surf0(SkinnedMeshRenderer s, Vector3 at, Vector3 n, out int a, out int b, out int c, out float u, out float v, out Vector3 on, out Vector3[] wv)
+        {
+            a = b = c = 0; u = v = 0f; on = at; wv = null; var m = s != null ? s.sharedMesh : null; if (m == null || !m.isReadable) return false;
+            wv = Baked(s); if (wv == null || wv.Length != m.vertexCount) return false;
+            if (!trisOf.TryGetValue(m, out var T) || T == null) { if (trisOf.Count > 200) trisOf.Clear(); trisOf[m] = T = m.triangles; }
+            Vector3 dir = -n.normalized; float best = 0.12f; bool found = false; int nv = wv.Length; var sd = Sides(wv, at - dir * best, at + dir * best);
+            for (int t = 0; t + 2 < T.Length; t += 3)
+            {
+                int t0 = T[t], t1 = T[t + 1], t2 = T[t + 2]; if (t0 >= nv || t1 >= nv || t2 >= nv || (sd[t0] & sd[t1] & sd[t2]) != 0) continue;
+                Vector3 A = wv[T[t]], e1 = wv[T[t + 1]] - A, e2 = wv[T[t + 2]] - A, h = Vector3.Cross(dir, e2);
+                float det = Vector3.Dot(e1, h); if (det > -1e-10f && det < 1e-10f) continue;
+                float inv = 1f / det; Vector3 q = at - A; float U = Vector3.Dot(q, h) * inv; if (U < 0f || U > 1f) continue;
+                Vector3 qe = Vector3.Cross(q, e1); float V = Vector3.Dot(dir, qe) * inv; if (V < 0f || U + V > 1f) continue;
+                float k = Vector3.Dot(e2, qe) * inv; if (Mathf.Abs(k) >= best) continue;
+                best = Mathf.Abs(k); found = true; a = T[t]; b = T[t + 1]; c = T[t + 2]; u = U; v = V; on = at + dir * k;
+            }
+            if (found) return true;
+            float bd = 0.06f * 0.06f; for (int i = 0; i < wv.Length; i++) { float d = (wv[i] - at).sqrMagnitude; if (d < bd) { bd = d; a = b = c = i; found = true; } }
+            if (found) on = wv[a]; return found;
+        }
+
+        internal static void Crossings(Player p, Vector3 o, Vector3 dir, float len, List<(float k, SkinnedMeshRenderer s, bool enter)> L)
+        {
+            L.Clear(); dir = dir.normalized;
+            foreach (var s in Skins(p))
+            {
+                if (!Shown(s) || LaterLod(s)) continue;
+                var box = s.bounds; box.Expand(0.04f);
+                if (!box.IntersectRay(new Ray(o, dir), out float bd) || bd > len) continue;
+                var m = s.sharedMesh; if (m == null || !m.isReadable) continue;
+                var wv = Baked(s); if (wv == null || wv.Length != m.vertexCount) continue;
+                if (!trisOf.TryGetValue(m, out var T) || T == null) { if (trisOf.Count > 200) trisOf.Clear(); trisOf[m] = T = m.triangles; }
+                int nv = wv.Length; var sd = Sides(wv, o, o + dir * len);
+                for (int t = 0; t + 2 < T.Length; t += 3)
+                {
+                    int t0 = T[t], t1 = T[t + 1], t2 = T[t + 2]; if (t0 >= nv || t1 >= nv || t2 >= nv || (sd[t0] & sd[t1] & sd[t2]) != 0) continue;
+                    Vector3 A = wv[T[t]], e1 = wv[T[t + 1]] - A, e2 = wv[T[t + 2]] - A, h = Vector3.Cross(dir, e2);
+                    float det = Vector3.Dot(e1, h); if (det > -1e-10f && det < 1e-10f) continue;
+                    float inv = 1f / det; Vector3 q = o - A; float u = Vector3.Dot(q, h) * inv; if (u < 0f || u > 1f) continue;
+                    Vector3 qe = Vector3.Cross(q, e1); float v = Vector3.Dot(dir, qe) * inv; if (v < 0f || u + v > 1f) continue;
+                    float k = Vector3.Dot(e2, qe) * inv; if (k >= 0f && k < len) L.Add((k, s, det > 0f));
+                }
+            }
+            L.Sort((x, y) => x.k.CompareTo(y.k));
+        }
+
+        internal static bool FarSide(Player p, Vector3 from, Vector3 dir, float r, out Vector3 back) { long pt = Prof.Now; try { return FarSide0(p, from, dir, r, out back); } finally { Prof.Add("far side", pt); } }
+        static bool FarSide0(Player p, Vector3 from, Vector3 dir, float r, out Vector3 back)
         {
             back = from; float best = float.MinValue;
             dir = dir.normalized;
-            foreach (var s in Skins(p))
+            for (int pass = 0; pass < 2 && best <= 0.05f; pass++) foreach (var s in Skins(p))
             {
-                if (!Shown(s) || s.bounds.SqrDistance(from) > 0.6f * 0.6f) continue;
+                if (!Shown(s) || LaterLod(s) != (pass == 1) || s.bounds.SqrDistance(from) > 0.6f * 0.6f) continue;
                 var wv = Baked(s);
                 if (!GoreMesh.SurfaceAlong(wv, from + dir * 0.3f, dir, Mathf.Max(r * 0.5f, 0.015f), 0.3f, out var sp)) continue;
                 float o = Vector3.Dot(sp - from, dir);
@@ -750,7 +794,6 @@ namespace Atsuko.Gore
             return best > 0.05f;
         }
 
-        // ---------------- limbs ----------------
 
         internal static void TestCut()
         {
@@ -759,7 +802,6 @@ namespace Atsuko.Gore
             Sever(p, h.collider.transform, h.point, eye != null ? eye.forward : Vector3.forward);
         }
 
-        // the bone to cut at: the body bone the collider hangs on; a hand counts as the forearm, a foot as the calf, the neck as the head
         internal static Transform CutBone(Transform t)
         {
             while (t != null && !t.name.StartsWith("Base Human")) t = t.parent;
@@ -769,7 +811,6 @@ namespace Atsuko.Gore
             if (n.Contains("Palm") || n.Contains("Hand") || n.Contains("Finger") || n.Contains("Digit")) { while (t.parent != null && !t.parent.name.Contains("Forearm")) t = t.parent; t = t.parent ?? t; }
             if (n.Contains("Foot") || n.Contains("Toe")) t = t.parent ?? t;
             if (n.Contains("Neck")) { foreach (Transform c in t) if (c.name.Contains("Head")) { t = c; break; } }
-            // a forearm has two bones in a row: cut at the first
             while (t.parent != null && t.parent.name.StartsWith("Base Human") && SameLimb(t.parent.name, t.name)) t = t.parent;
             return t;
         }
@@ -780,10 +821,6 @@ namespace Atsuko.Gore
             return Strip(a) == Strip(b);
         }
 
-        // the next joint down the limb (another part: thigh -> calf, upper arm -> forearm, calf -> foot, forearm -> palm)
-        // 1.0.32 (user: an arm was sometimes cut along its length, a long disc): the first other child bone could be a helper / twist
-        // bone beside the joint, so the limb's axis pointed sideways. Now the real next joint by name (upper arm -> forearm, forearm ->
-        // palm, thigh -> calf, calf -> foot), else the old way, and never a bone closer than 8 cm (then the farthest bone below).
         internal static Transform NextJoint(Transform cut)
         {
             if (cut == null) return null;
@@ -794,7 +831,7 @@ namespace Atsuko.Gore
                 foreach (var t in cut.GetComponentsInChildren<Transform>(true))
                 {
                     if (t == cut || !t.name.StartsWith("Base Human") || !t.name.Contains(want) || (side != "" && !t.name.Contains(side))) continue;
-                    if (best == null || Depth(t, cut) < Depth(best, cut)) best = t;   // the first one down the chain (Forearm1, not 2 / 3)
+                    if (best == null || Depth(t, cut) < Depth(best, cut)) best = t;
                 }
             if (best == null) best = OldNextJoint(cut);
             if (best != null && (best.position - cut.position).sqrMagnitude >= 0.08f * 0.08f) return best;
@@ -833,31 +870,23 @@ namespace Atsuko.Gore
             return false;
         }
 
-        // 0.9.0 (user, 2026-12-06): a limb is cut where it was hit, along a ragged line across the bone (it was cut at the joint above
-        // with a flat disc on the stump); both ends get a torn stump fitted to the real edge of the skin (Stump.Build).
-        // place: where along the bone (0 joint .. 1 next joint), < 0 = at the hit (kept 0.3-0.72, off the joints); push: how hard the
-        // piece is thrown (1 = a rifle round)
-        internal static GameObject LastPiece;   // 1.0.31: the piece Sever made last (Head.Explode takes it away at once)
+        static int segMissLogged;
+        internal static GameObject LastPiece;
         internal static bool Sever(Player p, Transform hit, Vector3 at, Vector3 dir, float push = 1f, float place = -1f, Transform forceCut = null, Transform forceEnd = null, bool discard = false)
         {
-            // 1.0.77 (user report: hitches on head shot kills; log: WHOLE HEAD exploded took 15-49 ms in one frame): discard = the piece is
-            // thrown away at once (Head.Explode), so no falling piece is built (no piece meshes / normals / tangents, no gear copies, no cut
-            // face, no physics); a head cut also skips baking the hidden lods (every vertex weighted to the head goes, no positions needed)
             if (Plugin.Flesh == null) { Plugin.Log.LogWarning("[Gore] no flesh shader: no cuts"); return false; }
             var swSever = System.Diagnostics.Stopwatch.StartNew(); double msSkins = 0, msPiece = 0;
-            int gcSever = GC.CollectionCount(0);   // perf branch: was a memory cleanup inside the cut's time?
-            var cut = forceCut ?? CutBone(hit);   // 1.0.39: forceCut = the spine (cut in half)
+            int gcSever = GC.CollectionCount(0);
+            var cut = forceCut ?? CutBone(hit);
             if (cut == null) { Plugin.Detail($"[Gore] cut: '{hit.name}' is not on a limb or the head"); return false; }
-            // 1.1.1: never on someone still alive (safety net for every caller)
             if (Shots.Living(p)) { Plugin.Detail($"[Gore] cut on {p.Profile?.Nickname}: skipped, still alive"); return false; }
             var b = Get(p);
-            InsideMerge.Touch(b);   // 1.2.91.34: the real pieces back (some may go with the limb)
+            InsideMerge.Touch(b);
             if (AlreadyOff(b, cut)) { Plugin.Detail("[Gore] cut: already off"); return false; }
             bool head = cut.name.Contains("Head");
-            bool headCut = head || cut.name.Contains("Neck");   // 1.1.24
+            bool headCut = head || cut.name.Contains("Neck");
             if (head && VcLink.HeadGone(p)) return false;
             var below = new HashSet<Transform>(cut.GetComponentsInChildren<Transform>(true));
-            // the bone: from the cut joint to the next joint (the head, or no next joint: its farthest child bone, else its up)
             var end = head ? null : forceEnd ?? NextJoint(cut);
             Vector3 axis = end != null ? end.position - cut.position : Vector3.zero;
             if (axis.sqrMagnitude < 1e-4f)
@@ -869,33 +898,24 @@ namespace Atsuko.Gore
             float seed = UnityEngine.Random.Range(1f, 90f);
             Vector3 e1 = Vector3.Cross(ax, Mathf.Abs(ax.y) > 0.9f ? Vector3.right : Vector3.up).normalized, e2 = Vector3.Cross(ax, e1);
 
-            // pass 1: every skin (hidden lods too, so they match when they switch): what hangs on the limb, where it is drawn now; the
-            // limb's radius at the cut
             var work = new List<(SkinnedMeshRenderer s, Mesh m, Vector3[] wv, bool[] sub, bool shown)>();
-            float rs = 0f; int rn = 0; var rList = new List<float>();   // 1.2.88: samples kept for the median
-            // 1.0.32 (user: hands / forearms left dangling on a cut arm): the hands mesh is not in the body's renderer list, so it was
-            // never cut. Every other skinned mesh on the body counts too (gloves, wrist gear; only what is weighted to the limb goes)
+            float rs = 0f; int rn = 0; var rList = new List<float>();
             var skinsAll = Skins(p); var extra = new List<string>();
             foreach (var s in ((Component)p).GetComponentsInChildren<SkinnedMeshRenderer>(true))
                 if (s != null && !skinsAll.Contains(s) && !Ours(s.transform) && !s.name.Contains("(gore")) { skinsAll.Add(s); extra.Add(s.name); }
-            // 1.0.32: what hangs on the next joint down (hand, forearm, foot, ...) always goes with the piece, wherever it is (a forearm
-            // bent back past the elbow lay on the body's side of the cut line and stayed)
             var farSet = !head && end != null ? new HashSet<Transform>(end.GetComponentsInChildren<Transform>(true)) : null;
             var farOf = new Dictionary<SkinnedMeshRenderer, bool[]>();
-            // 1.0.96 (log: limb off median 4.5 ms, worst 71; upper body blast 15 ms): the game's lower detail levels (LODGroup keeps
-            // their renderers enabled, so they counted as shown) were baked, copied and even given their own piece mesh on the falling
-            // limb in the hit frame. Now they are cut in the next frames, one per step, along the same ragged line held on the cut bone.
             var hiddenLater = new List<SkinnedMeshRenderer>();
-            // 1.1.14: renderers drawn by the own body copy are cut by the shader: no mesh copy, no rewrite, no piece mesh worked out (the
-            // piece is a bake of the renderer that draws only the limb side); hidden levels just get the same cut
             var shaderWork = new List<(SkinnedMeshRenderer s, Mesh bake, Vector3[] wv, bool[] sub, bool[] far, float[] on)>();
             var shaderQuiet = new List<SkinnedMeshRenderer>();
             var rootT = ((Component)p).transform;
-            var unreadable = new List<SkinnedMeshRenderer>();   // 1.3.0.3: modded clothing / gear (mesh not readable): SplitLimbByBones
+            var unreadable = new List<SkinnedMeshRenderer>();
+            bool shaderKnows = BodyCopy.KnowsLimb(rootT, below);
+            if (!shaderKnows && segMissLogged < 5) { segMissLogged++; Plugin.Log.LogWarning($"[Gore] cut at {cut.name}: the body shader has no part for this limb, cut by mesh instead"); }
             foreach (var s in skinsAll)
             {
                 if (s.sharedMesh != null && !s.sharedMesh.isReadable) { if (Plugin.LimbModded != null && Plugin.LimbModded.Value) unreadable.Add(s); continue; }
-                if ((!headCut || Plugin.HeadShaderCuts.Value) && BodyCopy.CanCut(s))   // 1.1.24: head / neck cuts by mesh again (setting)
+                if ((!headCut || Plugin.HeadShaderCuts.Value) && shaderKnows && BodyCopy.CanCut(s))
                 {
                     var sbones = s.bones;
                     if (sbones == null) continue;
@@ -979,7 +999,6 @@ namespace Atsuko.Gore
                 work.Add((s, m, wv, sub, shown));
             }
             float r0 = rn > 0 ? Mathf.Clamp(LimbR(rList, rs / rn, cut, forceCut != null), 0.02f, forceCut != null ? 0.24f : 0.12f) : (forceCut != null ? 0.14f : 0.045f);
-            // the ragged line: up to +-0.45 r0 along the bone, round the limb by noise (a head: at its joint, by weights only)
             float Rag(Vector3 d) => head ? -9f : RagAt(d, e1, e2, r0, seed);
             msSkins = swSever.Elapsed.TotalMilliseconds;
 
@@ -997,14 +1016,13 @@ namespace Atsuko.Gore
                 for (int i = 0; i < limb.Length; i++)
                 {
                     if (!w.sub[i]) continue;
-                    if (head) { limb[i] = true; nl++; continue; }   // a head goes by weights only (Rag = -9)
+                    if (head) { limb[i] = true; nl++; continue; }
                     Vector3 d = w.wv[i] - C;
                     if ((farV != null && farV[i]) || Vector3.Dot(d, ax) > Rag(d)) { limb[i] = true; nl++; }
                 }
                 if (nl == 0) continue;
                 if (w.shown)
                 {
-                    // the torn edges: what is left either side of the triangles that go across the line
                     for (int sm = 0; sm < w.m.subMeshCount; sm++)
                     {
                         var t = w.m.GetTriangles(sm);
@@ -1016,18 +1034,15 @@ namespace Atsuko.Gore
                         }
                     }
                     if (discard) { hasBounds = true; goto dropped; }
-                    // the falling piece: the limb's triangles, frozen as they are now
                     var lv = new Vector3[w.wv.Length];
                     for (int i = 0; i < lv.Length; i++) lv[i] = inv.MultiplyPoint3x4(w.wv[i]);
-                    // 1.0.79 (perf): the piece keeps only the vertices its triangles use (it kept the whole body mesh's, and its normals /
-                    // tangents were worked out for all of them). Same triangles kept as GoreMesh.Drop(keep) did, same look.
                     var pm = SlimPiece(w.m, lv, limb);
                     var child = new GameObject(w.s.name);
                     child.transform.SetParent(piece.transform, false);
                     child.AddComponent<MeshFilter>().sharedMesh = pm;
                     OwnedMesh.Own(child, pm);
-                    var cr = child.AddComponent<MeshRenderer>(); cr.sharedMaterials = w.s.sharedMaterials; ShadowSwitch.Add(cr);   // 1.2.91.42
-                    BodyCopy.Lend(w.s.sharedMaterials);   // 1.2.86
+                    var cr = child.AddComponent<MeshRenderer>(); cr.sharedMaterials = w.s.sharedMaterials; ShadowSwitch.Add(cr);
+                    BodyCopy.Lend(w.s.sharedMaterials);
                     for (int i = 0; i < lv.Length; i++)
                     {
                         if (!limb[i]) continue;
@@ -1038,7 +1053,6 @@ namespace Atsuko.Gore
                 int gone = GoreMesh.Drop(w.m, limb, false);
                 report.Add($"{w.s.name} {gone}{(w.shown ? "" : " (hidden lod)")}");
             }
-            // 1.1.14: the shader-cut renderers (the ragged line is BodyCopy.Rag, the same as in the shader, so the stump cap meets the edge)
             foreach (var w in shaderWork)
             {
                 int nl = 0;
@@ -1053,7 +1067,6 @@ namespace Atsuko.Gore
                         nl++;
                         if (!discard) { var lp = inv.MultiplyPoint3x4(w.wv[i]); if (!hasBounds) { bounds = new Bounds(lp, Vector3.zero); hasBounds = true; } else bounds.Encapsulate(lp); }
                     }
-                    // the torn edge ring for the stump cap: a head by its blend of weights at the neck, a limb by the line
                     if (head) { if (w.on[i] < 0.8f) stumpEdge.Add(w.wv[i]); }
                     else if (w.far == null || !w.far[i]) { float dd = al - rg; if (dd > -0.015f && dd < 0.015f) (dd > 0f ? pieceEdge : stumpEdge).Add(w.wv[i]); }
                 }
@@ -1069,8 +1082,8 @@ namespace Atsuko.Gore
                     OwnedMesh.Own(child, w.bake);
                     var pr = child.AddComponent<MeshRenderer>();
                     pr.sharedMaterials = w.s.sharedMaterials;
-                    ShadowSwitch.Add(pr);   // 1.2.91.42
-                    BodyCopy.Lend(w.s.sharedMaterials);   // 1.2.86
+                    ShadowSwitch.Add(pr);
+                    BodyCopy.Lend(w.s.sharedMaterials);
                     pr.shadowCastingMode = w.s.shadowCastingMode;
                     BodyCopy.AddPiece(pr, w.s, rootT, below, C, ax, e1, r0, seed);
                 }
@@ -1082,9 +1095,8 @@ namespace Atsuko.Gore
             if (!hasBounds) { UnityEngine.Object.Destroy(piece); Plugin.Detail($"[Gore] cut at {cut.name}: no skin there [{string.Join(", ", report)}]"); return false; }
             b.Cut.Add(cut);
             if (unreadable.Count > 0) { int nm = SplitLimbByBones(unreadable, piece.transform, cut, below, C, axis, tpos, head || discard); if (nm > 0) report.Add($"{nm} unreadable (modded) split by bones"); }
-            MeatMesh.Mark(b.Meat);   // 1.2.91.19: that limb's meat goes
+            MeatMesh.Mark(b.Meat);
             msPiece = swSever.Elapsed.TotalMilliseconds - msSkins;
-            // 1.0.96: the hidden levels, a step each in the next frames (positions held on the cut bone: the body may move meanwhile)
             if (hiddenLater.Count > 0)
             {
                 Vector3 lC = cut.InverseTransformPoint(C), lAx = cut.InverseTransformDirection(ax), lE1 = cut.InverseTransformDirection(e1), lE2 = cut.InverseTransformDirection(e2);
@@ -1096,7 +1108,7 @@ namespace Atsuko.Gore
                     job = () =>
                     {
                         if (hs0 == null || cutT == null || b == null) return;
-                        if (ThreadCuts.Busy(hs0)) { ThreadCuts.After(hs0, job); return; }   // a background hole on it: after that one
+                        if (ThreadCuts.Busy(hs0)) { ThreadCuts.After(hs0, job); return; }
                         CutHiddenLimb(b, hs0, below, farSet, head, cutT.TransformPoint(lC), cutT.TransformDirection(lAx).normalized,
                             cutT.TransformDirection(lE1).normalized, cutT.TransformDirection(lE2).normalized, r0, seed);
                     };
@@ -1104,8 +1116,6 @@ namespace Atsuko.Gore
                 }
             }
 
-            // 1.0.2 (user: an old stump floated in the air after a second cut higher up the limb): what hung on the bones below the cut
-            // (earlier stumps / cut faces of this mod, wounds / gushes of the blood side) goes with the piece
             int moved = 0;
             foreach (var m in b.Made)
             {
@@ -1115,17 +1125,12 @@ namespace Atsuko.Gore
                 if (par == cut && !head && Vector3.Dot(m.transform.position - C, ax) <= 0f) continue;
                 m.transform.SetParent(piece.transform, true); moved++;
             }
-            // 1.0.32: rigid things on the bones below (a watch, wrist / hand gear) go with the piece too.
-            // 1.0.35 (user: after a whole head explode the body could not be hit any more, looting the helmet glitched): those are the
-            // GAME's objects (item views the player / loot pool keep lists of). 1.0.32 moved them onto the piece and the head explode
-            // destroyed it, so every later hit threw in EFT's ShotReactions (destroyed renderer) and the loot pool broke. Now the piece
-            // gets a copy of the mesh and the original is only hidden (forceRenderingOff), never moved or destroyed.
             int rigid = 0;
             var mpbR = new MaterialPropertyBlock();
             foreach (var mr in cut.GetComponentsInChildren<MeshRenderer>(true))
             {
                 if (mr == null || Ours(mr.transform) || mr.transform.IsChildOf(piece.transform)) continue;
-                if (mr.forceRenderingOff || !mr.enabled || !mr.gameObject.activeInHierarchy) continue;   // already hidden (knocked-off gear copies)
+                if (mr.forceRenderingOff || !mr.enabled || !mr.gameObject.activeInHierarchy) continue;
                 if (!head && mr.transform.parent == cut && Vector3.Dot(mr.bounds.center - C, ax) <= 0f) continue;
                 if (mr.transform.name.StartsWith("Base Human")) continue;
                 var mf = mr.GetComponent<MeshFilter>();
@@ -1145,7 +1150,6 @@ namespace Atsuko.Gore
             if (rigid > 0 || extra.Count > 0) Plugin.Detail($"[Gore] cut: also the skins [{string.Join(", ", extra)}], rigid pieces moved {rigid}");
             Blood.LimbOff(p, below, head ? null : cut, C, ax);
 
-            // the torn ends: the stump hangs on the cut bone (it moves with what is left of the limb), the other on the piece
             var stump = Stump.Build("Gore stump", head ? cut.parent : cut, stumpEdge, C, ax, r0, seed, out float rad);
             b.Made.Add(stump);
             if (!discard) Stump.Build("Gore cut face", piece.transform, pieceEdge, C, -ax, r0, seed + 11f, out _);
@@ -1153,7 +1157,6 @@ namespace Atsuko.Gore
             Blood.Wound(p, head ? cut.parent : cut, C, ax, rad, true);
 
             Vector3 vel = dir.normalized * 1.5f * push + Vector3.up * (0.8f + 0.4f * (push - 1f));
-            // 1.0.67: the piece keeps the speed its ragdoll parts had (a limb flung back first flies on, it does not stop dead)
             {
                 Vector3 sum = Vector3.zero; int nv = 0;
                 foreach (var t in below) { var rb = t != null ? t.GetComponent<Rigidbody>() : null; if (rb != null && !rb.isKinematic) { sum += rb.velocity; nv++; } }
@@ -1163,12 +1166,10 @@ namespace Atsuko.Gore
             if (discard) { }
             else if (Plugin.LimbPhysics.Value)
             {
-                // 1.0.2: real physics (a capsule along the limb that ignores its own body: the snag that made 0.9.0 drop physics)
                 LimbBody.Make(piece, p, bounds, piece.transform.InverseTransformDirection(ax), rad, vel, spin);
             }
             else
             {
-                // the piece falls without physics (a collider snagged on the ragdoll and left it hanging in the air)
                 var fall = piece.AddComponent<Fall>();
                 fall.Middle = bounds.center;
                 fall.Along = piece.transform.InverseTransformDirection(ax);
@@ -1178,9 +1179,7 @@ namespace Atsuko.Gore
             }
             UnityEngine.Object.Destroy(piece, 600f);
 
-            Limb.Drop(b, below);   // 1.0.30: the meat + bone inside go with the limb (the stump has its own)
-            // shots go through where the limb was (the stump's own part of the bone keeps its collider)
-            // 1.1.1: a human player's hit colliders stay on (a revive mod, or a death the shooter's machine got wrong, must not leave him unhittable)
+            Limb.Drop(b, below);
             int off = 0;
             if (p.IsAI) foreach (var c in cut.GetComponentsInChildren<Collider>(true))
                 if (c.enabled && (head || !IsPartOf(c.transform, cut) || Vector3.Dot(c.bounds.center - C, ax) > 0f)) { c.enabled = false; off++; }
@@ -1189,14 +1188,6 @@ namespace Atsuko.Gore
             return true;
         }
 
-        // 1.3.0.3 (user: do the cut-in-half fix for limbs too): a limb cut kept modded clothing / gear whose mesh cannot be read whole:
-        // a sleeve / glove / leg armour stayed on the body's limb bones (an empty sleeve where the arm was) and the flying limb had none.
-        // Without reading the mesh:
-        //  - on the body the cut bone is squashed along its length so the cloth ends at the cut, and every bone below shrinks to a point
-        //    there (under the stump);
-        //  - the flying limb gets a copy of the renderer on frozen copies of the limb's bones (children of the piece), the cut bone squashed
-        //    the other way (the cloth starts at the cut) and the body's bones a point at the cut.
-        // A head (or a discarded piece) only gets the body side: everything on it shrinks into the neck stump.
         static int SplitLimbByBones(List<SkinnedMeshRenderer> list, Transform piece, Transform cut, HashSet<Transform> below, Vector3 C, Vector3 axis, float tpos, bool noPiece)
         {
             int n = 0;
@@ -1243,7 +1234,6 @@ namespace Atsuko.Gore
                         if (s.HasPropertyBlock()) { var mpb = new MaterialPropertyBlock(); s.GetPropertyBlock(mpb); r.SetPropertyBlock(mpb); }
                         ShadowSwitch.Add(r);
                     }
-                    // the body side (every detail level)
                     if (bodyPoint == null) bodyPoint = Sink("Gore limb sink", noPiece && cut.parent != null ? cut.parent : cut, C);
                     if (bodySquash == null && !noPiece) bodySquash = Squash("Gore limb squash", cut, cut, cut.position, ax, tpos);
                     var bb = new Transform[bones.Length];
@@ -1263,8 +1253,6 @@ namespace Atsuko.Gore
         }
         static int limbBoneLogs;
 
-        // a bone that draws what hangs on 'bone' squashed along 'axis' toward 'pivot' by k (1 = as it is, 0 = flat at the pivot);
-        // three transforms (turn, scale along x, turn back), child of 'parent' (it moves with that)
         static Transform Squash(string name, Transform parent, Transform bone, Vector3 pivot, Vector3 axis, float k)
         {
             var rw = Quaternion.FromToRotation(Vector3.right, axis);
@@ -1278,8 +1266,6 @@ namespace Atsuko.Gore
             return c;
         }
 
-        // 1.2.88 (user: stump caps far wider than the leg; log: thigh 0.102, upper arm 0.080, calf 0.073 m): the mean distance of the
-        // skin round the cut was pulled out by loose cloth and gear weighted to the limb. The median now, held to a limb's real size.
         static float LimbR(List<float> rl, float mean, Transform cut, bool forced)
         {
             if (rl.Count < 5) return mean;
@@ -1299,8 +1285,6 @@ namespace Atsuko.Gore
             return r0 * (n1 * 0.9f + n2 * 0.35f);
         }
 
-        // 1.0.96: a hidden detail level of a cut limb, cut later along the same line (as Sever's own loop: weights > 0.5 on the limb's
-        // bones, past the ragged line or hanging on the next joint down; a head by weights only, no bake)
         static void CutHiddenLimb(GoreBody b, SkinnedMeshRenderer s, HashSet<Transform> below, HashSet<Transform> farSet, bool head,
             Vector3 C, Vector3 ax, Vector3 e1, Vector3 e2, float r0, float seed)
         {
@@ -1341,8 +1325,6 @@ namespace Atsuko.Gore
             GoreMesh.Drop(m, limb, false);
         }
 
-        // 1.0.79: the falling piece's mesh from the cut mesh: the triangles with any vertex on the limb (as GoreMesh.Drop keep), and only
-        // the vertices those use (positions in the piece's space, uvs); normals / tangents from the same triangles = the same as before
         static Mesh SlimPiece(Mesh src, Vector3[] lv, bool[] limb)
         {
             int n = lv.Length;
@@ -1384,7 +1366,6 @@ namespace Atsuko.Gore
             return pm;
         }
 
-        // a collider object that belongs to the bone itself (on it, or a child that is not another bone)
         static bool IsPartOf(Transform c, Transform bone)
         {
             for (var t = c; t != null; t = t.parent)
@@ -1395,10 +1376,7 @@ namespace Atsuko.Gore
             return false;
         }
 
-        // ---------------- upkeep ----------------
 
-        // is there a hole already at 'at' (within its radius x share)?
-        // how many shots so far landed within 'reach' of 'at' (bone: only those on that bone)
         internal static int HitsNear(GoreBody b, Vector3 at, float reach, Transform bone = null)
         {
             int n = 0;
@@ -1407,7 +1385,6 @@ namespace Atsuko.Gore
             return n;
         }
 
-        // 1.0.29: plain hole bowls inside an opening or touching its edge (within r + margin) go
         internal static int ClearBowls(GoreBody b, Vector3 at, float r, float margin = 0.04f)
         {
             if (b == null) return 0;
@@ -1423,10 +1400,7 @@ namespace Atsuko.Gore
             return n;
         }
 
-        // 1.1.9: a plain bullet hole, or (a hit beside one, which made nothing before) the hole torn longer toward it: a smaller hole
-        // overlapping its edge, "Plain holes: extensions per hole" times; after that a hit past its edge makes a new hole on that spot
-        // (which can be torn longer again). limb = the limbs' kind of plain hole. True when something was cut.
-        // 1.2.91.11: shader = a shader hole even with "Test: shader holes instead of cuts" off (the exit holes)
+        internal static int MidHole;
         internal static bool PlainHole(Player p, GoreBody b, Vector3 at, Vector3 n, Transform bone, float r, bool limb, bool shader = false)
         {
             Vector3 Cut(Vector3 x, float rr) => limb ? Hole(p, x, n, bone, rr, false, 0.014f, 0.1f, true, false, shader) : Hole(p, x, n, bone, rr, shader: shader);
@@ -1439,12 +1413,17 @@ namespace Atsuko.Gore
                 if (d < lim * lim && d < best) { best = d; i = k; }
             }
             if (i < 0) { Cut(at, r); return true; }
+            if (Voxels.OwnHoles)
+            {
+                if (best < 0.3f * 0.3f * b.Holes[i].r * b.Holes[i].r) { MidHole++; return false; }
+                Cut(at, r); return true;
+            }
             if (!Plugin.WoundLobes.Value || Plugin.HoleExtMax.Value <= 0) return false;
             var h = b.Holes[i];
             Vector3 c = h.bone.TransformPoint(h.local), nn = n.sqrMagnitude > 1e-6f ? n.normalized : Vector3.up;
             Vector3 v = at - c; v -= nn * Vector3.Dot(v, nn);
             float off = v.magnitude;
-            if (off <= Plugin.LobeEdge.Value * h.r || off < 0.003f) return false;   // in the hole itself: nothing, as before
+            if (off <= Plugin.LobeEdge.Value * h.r || off < 0.003f) return false;
             int root = b.HoleRoot.TryGetValue(i, out var rt) ? rt : i;
             int used = b.HoleExt.TryGetValue(root, out var u) ? u : 0;
             int idx = b.Holes.Count;
@@ -1468,7 +1447,7 @@ namespace Atsuko.Gore
             return false;
         }
 
-        static readonly Dictionary<Mesh, Mesh> origOf = new Dictionary<Mesh, Mesh>();   // 1.3.0.4: our mesh copy -> the game's mesh
+        static readonly Dictionary<Mesh, Mesh> origOf = new Dictionary<Mesh, Mesh>();
         static int reusedLogs;
 
         internal static void Tick()
@@ -1477,11 +1456,6 @@ namespace Atsuko.Gore
             nextClean = Time.time + 10f;
             var gone = new List<Player>();
             foreach (var kv in bodies) if (kv.Key == null) gone.Add(kv.Key);
-            // 1.3.0.4 (tester on 1.1.0: armour vests / armoured rigs of bots invisible up close, fine from further away; spawning groups
-            // of Killa then Knights made it worse): a body whose player is gone had its mesh copies destroyed here, but the game reuses
-            // gear objects (pooled item views): the same vest renderer could be on another bot by then, still drawing our copy (made
-            // ahead for the nearest detail level only) -> a destroyed mesh, nothing drawn up close. Now any renderer still showing the
-            // copy gets the game's mesh back first; a copy we cannot give back is kept, not destroyed.
             foreach (var p in gone)
             {
                 int back = 0, kept = 0;

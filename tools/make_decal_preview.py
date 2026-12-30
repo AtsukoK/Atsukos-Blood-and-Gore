@@ -1,6 +1,3 @@
-# Blood Flow: big labelled preview of every splat picture in the 4 atlases, with what uses each group.
-# Run again after any atlas rebuild. Writes Preview/<n>_*.png into the project folder.
-# usage: python tools/make_decal_preview.py
 import os, re, numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -15,13 +12,13 @@ F = 'C:/Windows/Fonts/'
 def font(sz, bold=False): return ImageFont.truetype(F + ('arialbd.ttf' if bold else 'arial.ttf'), sz)
 fT, fH, fB, fS, fL = font(54, True), font(38, True), font(26), font(22), font(24, True)
 
-SHOW = 440          # shown size of one cell (px)
+SHOW = 440
 COLS = 8
 PAD = 16
 LABEL = 34
-BG = np.array([196, 193, 186], np.float32)         # concrete grey
-RED = np.array([92, 6, 6], np.float32)              # blood
-LATE = np.array([235, 120, 20], np.float32)         # drip reveal: late parts
+BG = np.array([196, 193, 186], np.float32)
+RED = np.array([92, 6, 6], np.float32)
+LATE = np.array([235, 120, 20], np.float32)
 
 DARK = (30, 30, 30)
 SUB = (90, 90, 90)
@@ -88,18 +85,17 @@ def sheet(fname, title, intro, sections):
             d.rectangle((x0, y0 + LABEL, x0 + SHOW - 1, y0 + LABEL + SHOW - 1), outline=(150, 150, 150))
             d.text((x0 + 4, y0 + 4), lab, font=fL, fill=DARK)
             if note: d.text((x0 + SHOW - 4 - d.textlength(note, font=fS), y0 + 6), note, font=fS, fill=SUB)
-            # +v (the way the blood flew / up the wall) arrow, top right of the picture
             ax, ay = x0 + SHOW - 22, y0 + LABEL + 12
             d.line((ax, ay + 34, ax, ay), fill=(60, 60, 200), width=4)
             d.polygon([(ax - 8, ay + 10), (ax + 8, ay + 10), (ax, ay - 2)], fill=(60, 60, 200))
-            if hv is not None:   # where the blood hit (the spreading starts here)
+            if hv is not None:
                 hx, hy = x0 + SHOW // 2, y0 + LABEL + int((1 - hv) * SHOW)
                 d.line((hx - 16, hy, hx + 16, hy), fill=HIT, width=4); d.line((hx, hy - 16, hx, hy + 16), fill=HIT, width=4)
         rows = (len(cells) + COLS - 1) // COLS
         y += rows * (SHOW + LABEL + PAD) + 24
     p = os.path.join(OUT, fname)
     try: img.save(p, optimize=True)
-    except OSError:   # open in a viewer
+    except OSError:
         p = p[:-4] + '_new.png'; img.save(p, optimize=True)
     print('written', p, img.size)
 
@@ -109,7 +105,6 @@ LEGEND = ("Blood is drawn dark red on grey. The blue arrow (top right of each pi
           "cell in the atlas file (cells counted from the bottom-left, 8 per row). Sizes: every picture fills its square; in game the "
           "square is 2 x 'half' metres across, and the half sizes are given per group.")
 
-# ---------- 1. stamp atlas (StampAtlas.png, alpha) ----------
 st = load('StampAtlas.png')[..., 3]
 grp = lambda g, pre: [(f'{pre}{i}', tint(cell(st, g * 16 + i)), None, f'cell {g * 16 + i}') for i in range(16)]
 sheet('1_stamp_sheet_large_medium_clusters_spray.png', 'Sheet 1: StampAtlas.png (splat sheets)', LEGEND, [
@@ -128,7 +123,6 @@ sheet('1_stamp_sheet_large_medium_clusters_spray.png', 'Sheet 1: StampAtlas.png 
      'Used for: spatter clusters that flew 1.6-2.2 m (55 % of them). The directional ones have their tail along +v (the way it flew).', grp(3, 'S')),
 ])
 
-# ---------- 2. impact atlas (ImpactAtlas.png) ----------
 im = load('ImpactAtlas.png')[..., 0]
 sheet('2_impact_sheet_round_angled.png', 'Sheet 2: ImpactAtlas.png (single drops landing)', LEGEND, [
     ('R0-R31  ROUND impacts (sheet7)  -  World.ImpactRound',
@@ -142,7 +136,6 @@ sheet('2_impact_sheet_round_angled.png', 'Sheet 2: ImpactAtlas.png (single drops
      [(f'A{i}', tint(cell(im, 32 + i)), 0.22, f'cell {32 + i}') for i in range(32)]),
 ])
 
-# ---------- 3. drip atlas (DripAtlas.png: R ink, G reveal) ----------
 dr = load('DripAtlas.png')
 DripHitV = [0.684, 0.798, 0.692, 0.711, 0.719, 0.816, 0.685, 0.669, 0.66, 0.766, 0.673, 0.763, 0.563, 0.66, 0.749, 0.729, 0.582, 0.591, 0.581, 0.553, 0.581, 0.669, 0.651, 0.613]
 FloorHitV = [0.272, 0.267, 0.309, 0.279, 0.287, 0.304, 0.339, 0.317, 0.155, 0.17, 0.197, 0.307, 0.221, 0.189, 0.239, 0.366, 0.181, 0.269, 0.243, 0.289, 0.315, 0.204, 0.428, 0.389]
@@ -173,7 +166,6 @@ sheet('3_drip_sheet_wall_drips_floor_impacts_blast.png', 'Sheet 3: DripAtlas.png
      [(f'B{i}', dcell(48 + i, False), None, f'cell {48 + i}') for i in range(8)]),
 ])
 
-# ---------- 4. splat outlines (SplatAtlas.png, distance field; drawn where > 0.5) ----------
 sp = np.asarray(Image.open(os.path.join(TEX, 'SplatAtlas.png'))).astype(np.float32) / 255
 def scell(i):
     c = cell(sp, i)
@@ -194,7 +186,6 @@ for name, ids, pre in kinds:
 sheet('4_splat_outlines_small_drops.png', 'Sheet 4: SplatAtlas.png (small drop outlines, own splat shader)', LEGEND + (
     ' This sheet is a distance field: the shader draws a sharp, shiny edge at the outline, so only the shape counts here.'), secs)
 
-# ---------- 5. only the single drops in use (small + directional), one sheet ----------
 sheet('5_drops_in_use_small_and_directional.png', 'Sheet 5: every single-drop picture in use now (0.14.31)', LEGEND + (
     ' Which a flying drop gets: 1 cm or bigger (or a main drop) -> R if it lands square (within ~35 deg of straight on), A at an angle. '
     'Smaller than 1 cm -> drawn by the splat shader: sR when its stretch is under 2.2, sX when it hits glancing or fast (stretch 2.2-8, '
@@ -217,7 +208,6 @@ sheet('5_drops_in_use_small_and_directional.png', 'Sheet 5: every single-drop pi
      [(f'sB{k}', scell(c), None, f'cell {c}') for k, c in enumerate([24, 25, 26, 27, 28, 29])]),
 ])
 
-# ---------- 0. everything in use now, one overview sheet (smaller pictures) ----------
 SHOW, COLS = 300, 12
 fL, fS = font(20, True), font(16)
 over = [

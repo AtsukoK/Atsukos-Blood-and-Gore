@@ -4,24 +4,14 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // A head burst that takes part of the head away (2026-12-05, user: "the head is still mostly intact"):
-    //  - the game's own head model (face, scalp, hair, beard) loses a big ragged piece on the side the round came out, tilted up (the top
-    //    and back of the skull go, the jaw stays); a torn bowl is fitted into the opening, drawn with the solid head's layer field
-    //    (scalp at its rim, the skull's ring, brain inside), so the opening is filled and never see-through
-    //  - a few torn flaps of the scalp stay hanging at the edge and swing with the body (FlapSwing)
-    //  - helmets / caps / masks / headsets fly off whole (a copy of what is drawn flies, the real one is hidden)
-    //  - the ragdoll's head snaps back along the round
-    //  - a cone of blood, mist and fast bits sprays out behind
     internal static partial class Head
     {
         internal static float Punch = 1f;
-        // 1.2.60: dynamic blowouts (the dynamic head + the setting); BlowShare >= 0: the share the next burst takes (set round Chunks)
         internal static float BlowShare = -1f;
         internal static bool Blowouts => HeadMorph.On && Plugin.HeadBlowouts.Value;
         internal static float MaxShare => Mathf.Clamp(1f - Plugin.HeadBlowLeast.Value, 0.1f, 0.92f);
         internal static float ShareOf(float punch) => Mathf.Clamp((0.2f + 0.45f * (punch - 1f)) * Plugin.HeadBlowAmt.Value, 0.12f, MaxShare);
-        internal static Vector3 BlowCentre, BlowAxis; internal static float BlowR, BlowHoleR;   // the last blow: the skull's middle, out of the opening, the head's radius there   // the last head shot's punch (Shots.Punch): 1 = a 5.45 rifle round
-        // returns false if nothing could be cut (then the caller does the old burst only); hole: the middle of the opening, n: out of it
+        internal static Vector3 BlowCentre, BlowAxis; internal static float BlowR, BlowHoleR;
         internal static bool Blow(Player p, GoreBody b, Transform head, Vector3 at, Vector3 dir, Vector3 outN, float power, out Vector3 hole, out Vector3 n)
         {
             hole = at; n = outN;
@@ -29,22 +19,20 @@ namespace Atsuko.Gore
             var sw = System.Diagnostics.Stopwatch.StartNew();
             Axes(head, out var fwd, out var up);
             Vector3 centre = head.position + up * Plugin.SkullUp.Value + fwd * Plugin.SkullForward.Value;
-            // the exit side, tilted up: the top / back of the skull goes, never the jaw
             Vector3 side = Vector3.ProjectOnPlane(outN, up);
             n = (side.normalized * 0.75f + up * 0.85f).normalized;
             if (side.sqrMagnitude < 1e-4f) n = up;
-            float r = Plugin.HeadBlowSize.Value * Mathf.Lerp(0.92f, 1.1f, Mathf.InverseLerp(0.8f, 1.6f, power)) * Mathf.Clamp(0.75f + 0.25f * Punch, 0.85f, 1.25f);   // 0.8.4: bigger rounds take more
-            // 1.2.49 the dynamic head: the burst is one more (big) hit on it, from inside out
+            float r = Plugin.HeadBlowSize.Value * Mathf.Lerp(0.92f, 1.1f, Mathf.InverseLerp(0.8f, 1.6f, power)) * Mathf.Clamp(0.75f + 0.25f * Punch, 0.85f, 1.25f);
             bool morph = false; int cut = 0;
-            // 1.2.60 (user): a dynamic blowout: the side the round came out is blown away (a share by the round), weak parts tear off / hang
             if (Blowouts)
             {
                 float share = BlowShare >= 0f ? BlowShare : ShareOf(Punch);
-                HeadShape.BowlY = Plugin.HeadBlowBowl.Value ? 0.125f : 0f; HeadShape.BowlPart = Plugin.HeadBlowBowl.Value ? 0.2f : 2f; HeadShape.ThinHangs = !Plugin.HeadBlowBowl.Value;   // 1.2.62 (off = 1.2.60 rules)
+                HeadShape.BowlY = Plugin.HeadBlowBowl.Value ? 0.125f : 0f; HeadShape.BowlPart = Plugin.HeadBlowBowl.Value ? 0.2f : 2f; HeadShape.ThinHangs = !Plugin.HeadBlowBowl.Value;
                 var req = HeadShape.BlowRequest(HeadMorph.PointIn(head, at - dir.normalized * 0.12f), HeadMorph.DirIn(head, dir), Mathf.Clamp(Punch, 1f, 2.5f), share, Random.Range(1, 1 << 23), HeadMorph.DirIn(head, Vector3.down));
-                morph = HeadMorph.Add(p, b, head, new[] { req });
+                long pq = Prof.Now; morph = HeadMorph.Add(p, b, head, new[] { req }); Prof.Add("blow: head job", pq); pq = Prof.Now;
                 if (morph) { n = (dir.normalized * 0.8f + up * 0.2f).normalized; r = 0.06f + 0.07f * share; }
                 if (morph) Plugin.Detail($"[Gore] head BLOWOUT on {p.Profile?.Nickname}: {share * 100f:0}% of the head, power {Punch:0.00}");
+                if (morph) OpenNow(p, b, head, centre, dir, up, share); Prof.Add("blow: open now", pq);
             }
             else if (HeadMorph.On)
             {
@@ -58,17 +46,17 @@ namespace Atsuko.Gore
                 if (!Cutter.BlowSkin(p, b, head, centre + n * 0.09f, n, r, out hole, out cut)) return false;
                 Cutter.BlowBowl(b, head, hole, n, r, CoreMatrix(b, head, fwd, up), centre);
             }
-            BlowHoleR = r;   // 0.9.2: the opening's radius, for Blood Flow's pour (Blood.Bowl)
+            BlowHoleR = r;
             BlowCentre = centre; BlowR = Mathf.Max(0.04f, (hole - centre).magnitude); BlowAxis = BlowR > 0.04f ? (hole - centre).normalized : n;
             int flaps = !morph && Plugin.HeadFlaps.Value > 0 ? Cutter.LastFlaps(b, head, hole, n, r, Plugin.HeadFlaps.Value) : 0;
-            int gear = Plugin.HeadGearOff.Value ? Cutter.KnockGear(p, b, head, dir, n, power) : 0;
+            long pg = Prof.Now; int gear = Plugin.HeadGearOff.Value && !Atsuko.BloodFlow.KillTest.Off("GEAR") ? Cutter.KnockGear(p, b, head, dir, n, power) : 0;
             if (Plugin.HeadSnap.Value > 0f) Snap(head, ((dir.normalized * 0.8f + n * 0.3f).normalized * 4f * Plugin.HeadSnap.Value * Mathf.Clamp(power, 0.8f, 1.5f)));
-            BackSpray(hole, dir.normalized, n, power, ((Component)p).transform);
+            Prof.Add("blow: gear, snap", pg); pg = Prof.Now;
+            BackSpray(hole, dir.normalized, n, power, ((Component)p).transform); Prof.Add("blow: back spray", pg);
             Plugin.Detail($"[Gore] head BLOWN on {p.Profile?.Nickname}: r {r:0.000}, triangles out {cut}, flaps {flaps}, gear off {gear}, took {sw.Elapsed.TotalMilliseconds:0.0} ms");
             return true;
         }
 
-        // the solid head's layer field space (what GoreHead.shader reads from uv0.xy + uv1.x) for a point in the world
         static Matrix4x4 CoreMatrix(GoreBody b, Transform head, Vector3 fwd, Vector3 up)
         {
             if (b.Head != null && b.Head.Core != null) return Gibs.HeadToCore * b.Head.Core.worldToLocalMatrix;
@@ -88,8 +76,6 @@ namespace Atsuko.Gore
             }
             Blood.Mist(from, main, 35f, 40, 5.5f * Mathf.Clamp(power, 0.8f, 1.4f));
             Blood.Mist(from, n, 50f, 20, 3f);
-            // fast bits that reach the wall behind (each leaves its mark and slides)
-            // (0.8.7, user: not too many brain / bone bits) 2 brain, 2 skull bits, 2 meat
             for (int i = 0; i < 6; i++)
             {
                 var kind = i < 2 ? Gibs.Kind.Brain : i < 4 ? Gibs.Kind.Bone : Gibs.Kind.Meat;
@@ -100,15 +86,12 @@ namespace Atsuko.Gore
             }
         }
 
-        // ---- the head snapping back: a push on the ragdoll's head (it may only become a ragdoll a moment after death: tried a few times)
         sealed class SnapJob { public Transform Head; public Vector3 V; public float Due; public int Tries; }
         static readonly List<SnapJob> snaps = new List<SnapJob>();
         static int snapLogs;
 
         static void Snap(Transform head, Vector3 v) { if (head != null && snaps.Count < 16) snaps.Add(new SnapJob { Head = head, V = v, Due = Time.time }); }
 
-        // 1.0.81: the whole-head-explode shove: on the chest part (the ragdoll part holding the neck), pushed at the top of the neck so
-        // the torso tips back; the part below it (spine / pelvis) gets a third so the body goes along instead of only folding
         sealed class ShoveJob { public Transform Neck; public Vector3 LocalAt, V; public float Due; public int Tries; }
         static readonly List<ShoveJob> shoves = new List<ShoveJob>();
         static void Shove(Transform neck, Vector3 at, Vector3 v) { if (neck != null && shoves.Count < 16) shoves.Add(new ShoveJob { Neck = neck, LocalAt = neck.InverseTransformPoint(at), V = v, Due = Time.time }); }
@@ -127,11 +110,11 @@ namespace Atsuko.Gore
                     rb.AddForceAtPosition(s.V * rb.mass, s.Neck.TransformPoint(s.LocalAt), ForceMode.Impulse);
                     var below = rb.transform.parent != null ? rb.transform.parent.GetComponentInParent<Rigidbody>() : null;
                     if (below != null && !below.isKinematic) below.AddForce(s.V * 0.35f, ForceMode.VelocityChange);
-                    Ragdolls.Pushed(rb.GetComponentInParent<EFT.Interactive.Corpse>());   // Fika: not pulled back to the host's copy
+                    Ragdolls.Pushed(rb.GetComponentInParent<EFT.Interactive.Corpse>());
                     if (shoveLogs++ < 6) Plugin.Detail($"[Gore] head explode shove: {rb.name} {s.V.magnitude:0.0} m/s{(below != null ? ", " + below.name + " too" : "")}");
                     shoves.RemoveAt(i);
                 }
-                else if (++s.Tries < 10) s.Due = now + 0.08f;   // not a ragdoll yet (dies this frame)
+                else if (++s.Tries < 10) s.Due = now + 0.08f;
                 else { if (shoveLogs++ < 6) Plugin.Detail($"[Gore] head explode shove: no loose ragdoll ({(rb == null ? "no rigidbody" : "kinematic")})"); shoves.RemoveAt(i); }
             }
         }
@@ -163,18 +146,14 @@ namespace Atsuko.Gore
 
     internal static partial class Cutter
     {
-        // the last blow's skin: which triangles each head skin lost (for the flaps)
         static SkinnedMeshRenderer blowSkin; static Mesh blowMesh; static List<int[]> blowBefore;
         static readonly List<Vector3> blowFit = new List<Vector3>(), blowEdge = new List<Vector3>();
-        static HashSet<long> blowGone;   // 1.1.14: the triangles a shader hole hides (the mesh keeps them all), for the flaps
+        static HashSet<long> blowGone;
 
-        // the head's skins lose the ragged ball (centre: the skin along n through 'aim', radius r); returns the skin point there
         internal static bool BlowSkin(Player p, GoreBody b, Transform head, Vector3 aim, Vector3 n, float r, out Vector3 sp, out int cut)
         {
             sp = aim; cut = 0; blowSkin = null; blowMesh = null; blowBefore = null; blowGone = null; blowFit.Clear(); blowEdge.Clear();
-            // the triangles before (to find what went), for the head's own skins only (not gear)
             var before = new Dictionary<SkinnedMeshRenderer, (Mesh m, List<int[]> t, int count)>();
-            // 1.1.14: skins the shader will hole keep their mesh: no copy, the hole is told by the hole count
             var shaderSkins = new Dictionary<SkinnedMeshRenderer, int>();
             foreach (var s in Skins(p, false))
             {
@@ -198,7 +177,6 @@ namespace Atsuko.Gore
                 cut += gone;
                 if (gone > 0)
                 {
-                    // the skin round the opening as it is drawn now; and what is left of it near the opening (where the torn edge is)
                     var bw = Baked(kv.Key);
                     float reach2 = (2.6f * r) * (2.6f * r);
                     foreach (var w in bw) if ((w - sp).sqrMagnitude < reach2) blowFit.Add(w);
@@ -213,9 +191,6 @@ namespace Atsuko.Gore
             return cut > 0;
         }
 
-        // 1.1.14: the blow on skins drawn by the own body shader: the mesh stays whole, the hole is a capsule from the aim point in along
-        // -n (BodyCopy.TryHole). What it hides is worked out here the same way, so the bowl (fit + torn edge) and the flaps get what the
-        // mesh cut gave them before. sp: the outermost skin point on the shot line (the mesh cut found it by its surface search).
         static void ShaderBlow(Vector3 aim, Vector3 n, float r, Dictionary<SkinnedMeshRenderer, int> skins, ref Vector3 sp, ref int cut)
         {
             int most = 0; float spOut = float.MinValue; bool spSet = false;
@@ -224,11 +199,10 @@ namespace Atsuko.Gore
             foreach (var kv in skins)
             {
                 var s = kv.Key;
-                if (BodyCopy.HolesOf(s) <= kv.Value) continue;   // this one got no hole (not reached, or not swapped)
+                if (BodyCopy.HolesOf(s) <= kv.Value) continue;
                 var bw = Baked(s);
                 var m = s.sharedMesh;
                 if (bw == null || m == null || bw.Length != m.vertexCount) continue;
-                // which vertices lie inside the hole
                 var inside = new bool[bw.Length];
                 for (int i = 0; i < bw.Length; i++)
                 {
@@ -255,7 +229,6 @@ namespace Atsuko.Gore
                 }
                 if (gone == 0) continue;
                 cut += gone;
-                // the torn edge: what is still drawn near the opening
                 for (int i = 0; i < bw.Length; i++)
                 {
                     if ((bw[i] - aim).sqrMagnitude >= reach2 * 4f) continue;
@@ -264,7 +237,6 @@ namespace Atsuko.Gore
                 }
                 if (gone > most) { most = gone; blowSkin = s; blowMesh = m; blowBefore = tl; blowGone = goneSet; }
             }
-            // fit / edge were gathered round the aim point, the bowl wants them round the skin point: keep the old reach there
             if (spSet && blowFit.Count > 0)
             {
                 float rr = (2.6f * r) * (2.6f * r); var sv = sp;
@@ -279,12 +251,6 @@ namespace Atsuko.Gore
             return (v - (a + (b - a) * t)).sqrMagnitude < hr * hr;
         }
 
-        // the torn bowl in the opening, drawn with the solid head's layers (core: world -> the layer field's space)
-        // (0.8.1, user + video 2026-12-05: the 0.8.0 bowl was a flat disc laid over the opening, so the head kept its whole round
-        // outline (a red dome) and the disc's edge stuck out in spikes where the head curved away under it.) Now every vertex is placed
-        // round the head's middle c: the lip follows the torn edge of what is left of the skin (sector by sector, from blowEdge) and
-        // lies on the head's surface (blowFit), then the wall drops straight in through scalp and skull and the bowl goes down to
-        // below the head's middle: a real hollow, the outline of the head is gone there.
         internal static void BlowBowl(GoreBody b, Transform head, Vector3 sp, Vector3 n, float r, Matrix4x4 core, Vector3 c)
         {
             float seed = UnityEngine.Random.Range(1f, 90f);
@@ -293,14 +259,13 @@ namespace Atsuko.Gore
             go.transform.position = sp;
             go.transform.rotation = Quaternion.LookRotation(n);
             const int segs = 40, rings = 10;
-            var mesh = GoreMesh.Bowl(r, r * 0.5f, seed, segs, rings);   // for its triangles only: every vertex is placed again here
+            var mesh = GoreMesh.Bowl(r, r * 0.5f, seed, segs, rings);
             var v = mesh.vertices;
             int row = segs + 1;
             Vector3 a = sp - c; float headR = a.magnitude;
             if (headR < 0.03f) { a = n; headR = 0.09f; } else a /= headR;
             Vector3 e1 = Vector3.Cross(a, Mathf.Abs(a.y) > 0.9f ? Vector3.right : Vector3.up).normalized, e2 = Vector3.Cross(a, e1);
 
-            // the skin's surface: directions from c and how far out
             var fd = new List<Vector3>(blowFit.Count); var fr = new List<float>(blowFit.Count);
             foreach (var w in blowFit) { Vector3 d = w - c; float m = d.magnitude; if (m < 0.03f || m > 0.2f) continue; fd.Add(d / m); fr.Add(m); }
             float Surf(Vector3 d)
@@ -313,11 +278,10 @@ namespace Atsuko.Gore
                     else if (dt > b2) { b3 = b2; r3 = r2; b2 = dt; r2 = fr[i]; }
                     else if (dt > b3) { b3 = dt; r3 = fr[i]; }
                 }
-                if (b1 < 0.97f) return headR;                              // nothing near that way: a round head
+                if (b1 < 0.97f) return headR;
                 return (r1 * 3f + r2 * 2f + r3) / 6f;
             }
 
-            // the torn edge: the least angle off the axis of what is left of the skin, per sector round it
             float th0 = 2f * Mathf.Asin(Mathf.Min(0.95f, r / (2f * headR)));
             var edge = new float[segs];
             for (int s = 0; s < segs; s++) edge[s] = 9f;
@@ -337,10 +301,9 @@ namespace Atsuko.Gore
             {
                 float l = edge[(s + segs - 1) % segs], m0 = edge[s], rr = edge[(s + 1) % segs];
                 sm[s] = (l + m0 * 2f + rr) / 4f;
-                hi[s] = Mathf.Max(l, Mathf.Max(m0, rr));                  // the lip reaches past the farthest bit of the edge near it
+                hi[s] = Mathf.Max(l, Mathf.Max(m0, rr));
             }
 
-            // rings 0-2: the lip on the skin round the torn edge, then the wall straight in; the rest: the hollow down to B
             Vector3 B = c - a * headR * 0.25f;
             var ring2 = new Vector3[row];
             for (int k = 0; k <= rings; k++)
@@ -385,11 +348,10 @@ namespace Atsuko.Gore
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = mat;
-            OwnedMesh.OwnRenderer(go);   // 1.2.84
+            OwnedMesh.OwnRenderer(go);
             b.Made.Add(go);
         }
 
-        // torn flaps of the scalp hanging at the opening's edge: pieces of what the blow took out of the skin, put back hinged at the edge
         internal static int LastFlaps(GoreBody b, Transform head, Vector3 sp, Vector3 n, float r, int count)
         {
             var s = blowSkin; var m = blowMesh;
@@ -424,7 +386,7 @@ namespace Atsuko.Gore
             var mats = s.sharedMaterials;
             var mpb = new MaterialPropertyBlock();
             s.GetPropertyBlock(mpb);
-            BodyCopy.Clean(mpb);   // 1.1.14: the flap is drawn whole (the body's holes would clip it)
+            BodyCopy.Clean(mpb);
             for (int tries = 0; tries < count * 5 && made < count && cand.Count > 6; tries++)
             {
                 var seedT = cand[UnityEngine.Random.Range(0, cand.Count)];
@@ -433,7 +395,6 @@ namespace Atsuko.Gore
                 for (int i = cand.Count - 1; i >= 0; i--)
                     if (cand[i].sub == seedT.sub && (cand[i].mid - seedT.mid).sqrMagnitude < reach * reach) { tris.Add((cand[i].a, cand[i].b, cand[i].c)); cand.RemoveAt(i); }
                 if (tris.Count < 6) continue;
-                // the hinge: the flap's corner farthest from the opening's middle (at the torn edge)
                 Vector3 hp = sp; float hd = -1f;
                 foreach (var t in tris) foreach (int vi in new[] { t.a, t.b, t.c }) { float d = (bv[vi] - sp).sqrMagnitude; if (d > hd) { hd = d; hp = bv[vi]; } }
                 Vector3 radial = Vector3.ProjectOnPlane(hp - sp, n);
@@ -459,7 +420,6 @@ namespace Atsuko.Gore
                         }
                         front.Add(ni);
                     }
-                // the back of the flap: torn flesh (the skin is drawn one-sided)
                 int nf = lv.Count;
                 var back = new List<int>();
                 for (int i = 0; i < nf; i++) { lv.Add(lv[i] - ln[i] * 0.0015f); ln.Add(-ln[i]); lt.Add(lt[i]); lu.Add(new Vector2(0.3f, UnityEngine.Random.value)); }
@@ -471,13 +431,13 @@ namespace Atsuko.Gore
                 go.AddComponent<MeshFilter>().sharedMesh = fm;
                 var mr = go.AddComponent<MeshRenderer>();
                 mr.sharedMaterials = new[] { mats.Length > 0 ? mats[Mathf.Min(seedT.sub, mats.Length - 1)] : FleshMat(0, 0.03f), FleshMat(0, 0.03f) };
-                OwnedMesh.OwnRenderer(go);   // 1.2.84
+                OwnedMesh.OwnRenderer(go);
                 if (!mpb.isEmpty) mr.SetPropertyBlock(mpb, 0);
                 Vector3 com = Vector3.zero; for (int i = 0; i < nf; i++) com += lv[i]; com /= Mathf.Max(1, nf);
                 var sw = go.AddComponent<FlapSwing>();
                 sw.Axis = go.transform.InverseTransformDirection(axisW).normalized;
                 sw.Com = com;
-                sw.A = UnityEngine.Random.Range(1.7f, 2.4f); sw.W = UnityEngine.Random.Range(0.5f, 2f);   // 0.8.1: starts folded out over the torn edge (lying flat they covered the opening), then it hangs
+                sw.A = UnityEngine.Random.Range(1.7f, 2.4f); sw.W = UnityEngine.Random.Range(0.5f, 2f);
                 b.Made.Add(go);
                 made++;
             }
@@ -486,23 +446,19 @@ namespace Atsuko.Gore
 
         static long Key(int a, int b, int c) => ((long)a << 42) | ((long)b << 21) | (long)c;
 
-        // helmets, caps, masks, glasses, headsets: what is drawn of them flies off whole (copied), the real ones are hidden
         internal static int KnockGear(Player p, GoreBody b, Transform head, Vector3 dir, Vector3 n, float power)
         {
             var skins = new HashSet<Renderer>(Skins(p, false));
             var groups = new Dictionary<Transform, List<Renderer>>();
             var names = new List<string>();
             Vector3 hc = head.position + n * 0.06f;
-            // 1.2.88 (user: a blown-off helmet is back on the head up close, gone far away): the game shows one level of detail of a
-            // gear piece at a time (the others inactive); only the one shown at the hit was hidden. Now every level is taken (and hidden),
-            // only the shown one is copied into the flying piece.
             foreach (var r in ((Component)p).GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null || r.forceRenderingOff || skins.Contains(r)) continue;
                 if (!(r is MeshRenderer) && !(r is SkinnedMeshRenderer)) continue;
                 if (Ours(r.transform)) continue;
                 string ln = r.name.ToLowerInvariant();
-                if (ln.Contains("eye") || ln.Contains("teeth") || ln.Contains("tongue") || ln.Contains("jaw")) continue;   // the body's own bits
+                if (ln.Contains("eye") || ln.Contains("teeth") || ln.Contains("tongue") || ln.Contains("jaw")) continue;
                 Transform key = null;
                 if (r.transform.IsChildOf(head) && r.transform != head)
                 {
@@ -518,7 +474,6 @@ namespace Atsuko.Gore
             var mpb = new MaterialPropertyBlock();
             foreach (var kv in groups)
             {
-                // only the closest level of detail (the others would be drawn on top of it)
                 var skip = new HashSet<Renderer>();
                 foreach (var lg in kv.Key.GetComponentsInChildren<LODGroup>(true))
                 {
@@ -531,7 +486,7 @@ namespace Atsuko.Gore
                 bool any = false; Bounds bb = new Bounds();
                 foreach (var r in kv.Value)
                 {
-                    if (skip.Contains(r) || !r.enabled || !r.gameObject.activeInHierarchy) { HiddenGear.Hide(r, ((Component)p).transform); continue; }   // 1.2.88: other levels: hidden, not copied
+                    if (skip.Contains(r) || !r.enabled || !r.gameObject.activeInHierarchy) { HiddenGear.Hide(r, ((Component)p).transform); continue; }
                     Mesh mesh; Matrix4x4 world;
                     bool baked = false;
                     if (r is SkinnedMeshRenderer s) { mesh = new Mesh(); s.BakeMesh(mesh, true); baked = true; world = Matrix4x4.TRS(s.transform.position, s.transform.rotation, Vector3.one); }
@@ -543,10 +498,10 @@ namespace Atsuko.Gore
                     c.transform.localRotation = local.rotation;
                     c.transform.localScale = local.lossyScale;
                     c.AddComponent<MeshFilter>().sharedMesh = mesh;
-                    if (baked) OwnedMesh.Own(c, mesh);   // 1.0.79: the baked copy is ours, freed with it (a plain gear mesh is the game's)
+                    if (baked) OwnedMesh.Own(c, mesh);
                     var mr = c.AddComponent<MeshRenderer>();
                     mr.sharedMaterials = r.sharedMaterials;
-                    BodyCopy.Lend(r.sharedMaterials);   // 1.2.86
+                    BodyCopy.Lend(r.sharedMaterials);
                     r.GetPropertyBlock(mpb); BodyCopy.Clean(mpb); if (!mpb.isEmpty) mr.SetPropertyBlock(mpb);
                     var mb = mesh.bounds;
                     for (int k = 0; k < 8; k++)
@@ -562,13 +517,12 @@ namespace Atsuko.Gore
                 var box = go.AddComponent<BoxCollider>();
                 box.center = bb.center; box.size = Vector3.Max(bb.size * 0.85f, Vector3.one * 0.03f);
                 var rb = go.AddComponent<Rigidbody>();
-                GamePhysics.Add(rb);   // 1.3.0.9
+                GamePhysics.Add(rb);
                 rb.mass = 1.2f; rb.drag = 0.1f; rb.angularDrag = 0.4f;
                 rb.interpolation = RigidbodyInterpolation.Interpolate;
                 rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
                 rb.velocity = (n * 0.7f + dir.normalized * 0.6f + Vector3.up * 0.4f + Random.insideUnitSphere * 0.25f).normalized * Random.Range(2.5f, 4.5f) * Mathf.Clamp(power, 0.8f, 1.4f);
                 rb.angularVelocity = Random.insideUnitSphere * 10f;
-                // it should not catch on the body it came off
                 foreach (var col in ((Component)p).GetComponentsInChildren<Collider>()) if (col != null && col.enabled) Physics.IgnoreCollision(box, col);
                 Object.Destroy(go, Plugin.GibLife.Value);
                 flew++;
@@ -584,11 +538,10 @@ namespace Atsuko.Gore
         }
     }
 
-    // a flap hinged at one edge: gravity (and the body's own moves) swing it about the hinge, damped
     internal sealed class FlapSwing : MonoBehaviour
     {
-        public Vector3 Axis, Com;     // in this object's own space at rest (Com: from the hinge)
-        public float W, A;            // rad/s, rad (0 = where it was on the head; + = peeled up and out)
+        public Vector3 Axis, Com;
+        public float W, A;
         Quaternion rest; Vector3 lastP, lastV; bool has;
 
         void Start() { rest = transform.localRotation; }
@@ -609,7 +562,7 @@ namespace Atsuko.Gore
             float tau = Vector3.Dot(Vector3.Cross(comW, g), axisW) / Mathf.Max(Com.sqrMagnitude, 1e-4f);
             W += (tau - 2.5f * W) * dt;
             A += W * dt;
-            if (A < 1.0f) { A = 1.0f; W = -W * 0.2f; }   // never back over the opening (0.8.1)
+            if (A < 1.0f) { A = 1.0f; W = -W * 0.2f; }
             if (A > 3f) { A = 3f; W = -W * 0.2f; }
             transform.localRotation = rest * Quaternion.AngleAxis(A * Mathf.Rad2Deg, Axis);
         }

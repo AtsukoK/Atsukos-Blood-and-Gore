@@ -4,27 +4,22 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.91.4 (JJ feature request): rain washes blood away. Off by default ("Rain washes blood away").
-    // Blood out in the open (open sky above it; not under a roof, not on ceilings) slowly shrinks while it rains and is taken away
-    // at the end: pools, splats, wall runs, stamps (this mod's own-shader decals). The blood layer on bodies out in the rain fades
-    // down to "Rain: body blood washes down to". No shader change: the decal's box and its size data are scaled in place
-    // (World.Wash), so the picture shrinks round its middle. Local only (cosmetic, no Fika sync; the weather is the same for all).
     internal static class Rain
     {
         sealed class State
         {
             public Kind K;
-            public int[] Own;        // the owner id the state below belongs to (a new decal in the slot = fresh state)
-            public sbyte[] Out;      // 0 not checked yet, 1 open sky, 2 covered / ceiling
-            public float[] F, Applied, Last;   // F: how much is left (1 .. 0); Applied: the scale the decal has now
+            public int[] Own;
+            public sbyte[] Out;
+            public float[] F, Applied, Last;
             public int Next;
         }
 
         static readonly List<State> states = new List<State>();
-        internal static float Now;            // rain strength used (0..1), for the summary
+        internal static float Now;
         internal static int Washed, Shrunk;
-        const float Step = 0.06f;             // rescale a decal only when it has shrunk this much more (fewer mesh uploads)
-        const float Gone = 0.15f;             // taken away below this
+        const float Step = 0.06f;
+        const float Gone = 0.15f;
 
         internal static float Strength()
         {
@@ -68,7 +63,7 @@ namespace Atsuko.BloodFlow
             if (k == null) return;
             var st = For(k);
             float t = Time.time;
-            int n = Mathf.Min(384, k.Cap);   // each kind its own share per frame (a full pass of the biggest in ~27 frames)
+            int n = Mathf.Min(384, k.Cap);
             for (int i = 0; i < n; i++)
             {
                 int s = st.Next;
@@ -78,7 +73,7 @@ namespace Atsuko.BloodFlow
                 if (st.Own[s] != id) { st.Own[s] = id; st.Out[s] = 0; st.F[s] = 1f; st.Applied[s] = 1f; st.Last[s] = t; }
                 if (st.Out[s] == 0)
                 {
-                    if (rays <= 0) continue;   // checked on a later pass
+                    if (rays <= 0) continue;
                     rays--;
                     if (!World.Where(k, s, out var c, out var nrm)) { st.Out[s] = 2; continue; }
                     st.Out[s] = (sbyte)(nrm.y > -0.5f && Open(c + nrm * 0.04f) ? 1 : 2);
@@ -92,12 +87,11 @@ namespace Atsuko.BloodFlow
                 if (st.Applied[s] - st.F[s] >= Step)
                 {
                     if (World.Wash(k, s, st.F[s] / st.Applied[s])) { st.Applied[s] = st.F[s]; Shrunk++; }
-                    else { st.Out[s] = 2; }   // hidden / crowded out: leave it
+                    else { st.Out[s] = 2; }
                 }
             }
         }
 
-        // open sky above this point (nothing of the world in the 60 m above it)
         internal static bool Open(Vector3 p)
         {
             int mask = Spray.WorldMask;

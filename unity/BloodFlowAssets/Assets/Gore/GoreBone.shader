@@ -1,9 +1,3 @@
-// Atsuko's Gore: bone pieces (skull shards, broken bones). One material per part of the fractured model:
-//   _Part 0 outer surface (the model's textures), 1 inner wall (brain side), 2 break faces (spongy bone, blood in the pores),
-//   3 a torn soft tissue face (brain: grey rim over white matter, wet, streaked with blood).
-// GoreCut.cginc: shot-away tunnels (the ribcage / organs under a wound) are not drawn; the inside of a cut piece shows as
-// broken bone (bone) or torn tissue (organs).
-// _Blood 0..1: how much blood coats it. Own deferred pass (GoreDeferred.cginc) like GoreFlesh.
 Shader "Atsuko/Gore/Bone"
 {
     Properties
@@ -30,12 +24,14 @@ Shader "Atsuko/Gore/Bone"
         Pass
         {
         Tags { "LightMode" = "Deferred" }
+        Stencil { Ref 1 WriteMask 3 Comp Always Pass Replace }
         Cull Off
         CGPROGRAM
         #pragma vertex gvertw
         #pragma fragment frag
         #pragma target 4.0
         #pragma multi_compile_prepassfinal
+        #define GORE_SRC float3(1, 1, 0)
         #include "GoreDeferred.cginc"
         #include "GoreCut.cginc"
 
@@ -61,7 +57,6 @@ Shader "Atsuko/Gore/Bone"
                         lerp(lerp(h3(i + float3(0, 0, 1)), h3(i + float3(1, 0, 1)), f.x), lerp(h3(i + float3(0, 1, 1)), h3(i + float3(1, 1, 1)), f.x), f.y), f.z);
         }
         float fbm(float3 p) { return n3(p) * 0.55 + n3(p * 2.03) * 0.3 + n3(p * 4.1) * 0.15; }
-        // pores: distance to the nearest random point in a cell grid (small round pits)
         float pores(float3 p)
         {
             float3 i = floor(p), f = frac(p); float d = 9;
@@ -80,11 +75,9 @@ Shader "Atsuko/Gore/Bone"
             float3 q = v.lp / max(_Scale, 1e-3);
             float3 wn = normalize(v.wn);
             float part = _Part;
-            // the inside of a piece (seen through a cut): broken bone, facing the eye
             if (face < 0) { wn = -wn; part = _Part > 2.5 ? 3 : 2; }
             float3 nTex = wn;
             float3 col; float smooth; float hgt = 0;
-            // blood: patches over everything, thicker where the noise is low; wet and glossy
             float bl = saturate((fbm(q * 0.8) - (0.78 - _Blood * 0.5)) * 5);
 
             if (part < 0.5)
@@ -98,7 +91,6 @@ Shader "Atsuko/Gore/Bone"
             }
             else if (part < 1.5)
             {
-                // the brain side: grooves of the vessels, torn membrane, mostly bloody
                 col = _Tint.rgb * 0.55 * (0.7 + 0.4 * fbm(q * 3));
                 col = lerp(col, _Sponge.rgb * 0.6, saturate((fbm(q * 2 + 5) - 0.45) * 3));
                 bl = max(bl, 0.35 + _Blood * 0.5);
@@ -107,7 +99,6 @@ Shader "Atsuko/Gore/Bone"
             }
             else if (part > 2.5)
             {
-                // torn brain: a grey-pink rim (grey matter) folding into paler matter, very wet, blood streaks and small clots
                 float layer = fbm(q * 1.6 + 4);
                 float3 grey = float3(0.46, 0.32, 0.32), white = float3(0.66, 0.55, 0.52);
                 col = lerp(grey, white, saturate((layer - 0.45) * 3));
@@ -120,7 +111,6 @@ Shader "Atsuko/Gore/Bone"
             }
             else
             {
-                // the break: dense bone at both skins, a spongy red layer between them; fine pores full of blood, wet
                 float pd = pores(q * 32);
                 float pit = saturate((0.38 - pd) * 5);
                 float layer = fbm(q * 1.2 + 11);
@@ -131,9 +121,7 @@ Shader "Atsuko/Gore/Bone"
                 hgt = -pit * 0.3 + fbm(q * 6) * 0.3;
                 bl *= 0.7;
             }
-            // 1.2.91.20 (user: the ribs too red to see): a thin film: the bone's own colour and shading through light red, darker only in
-            // small clots where the blood is thick
-            [branch] if (bl > 0)   // 1.2.91.28: the blood's own look only where there is blood
+            [branch] if (bl > 0)
             {
             float thick = saturate((fbm(q * 0.8 + 3.1) - 0.5) * 3);
             float3 blood = lerp(_BloodCol.rgb, _BloodDark.rgb, thick) * (0.8 + 0.4 * n3(q * 6));

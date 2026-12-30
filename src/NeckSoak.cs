@@ -3,10 +3,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.0.103 (user: after a whole head explode the clothes round the blown-out neck stayed clean when nothing fell on them): the collar
-    // soaks. Right away a ring of soak stamps round the neck stump (front, back, shoulders), then for a few seconds the soak keeps
-    // spreading and heavy runs leave the collar and flow down with gravity over the body as it falls and lies (same steps as a wound's
-    // trickle: down, back onto the body's shapes; off the body they drip, on a face looking up they gather).
     internal static class NeckSoak
     {
         sealed class Job
@@ -27,7 +23,6 @@ namespace Atsuko.BloodFlow
 
         internal static void Clear() { jobs.Clear(); runs.Clear(); }
 
-        // top: where the head sat on the neck (the stump); up: the body's up through the neck; neck: the bone it rides on
         internal static void Begin(Body b, Transform neck, Vector3 top, Vector3 up, float power)
         {
             if (b == null || neck == null || !Plugin.CollarSoak.Value) return;
@@ -37,7 +32,6 @@ namespace Atsuko.BloodFlow
             up = up.sqrMagnitude > 1e-6f ? up.normalized : Vector3.up;
             var j = new Job { B = b, Bone = neck, LTop = neck.InverseTransformPoint(top), LUp = neck.InverseTransformDirection(up), Start = Time.time, Amount = amount };
             jobs.Add(j);
-            // the first ring: six round the collar
             float a0 = R(0f, 360f);
             int made = 0;
             for (int i = 0; i < 6; i++) if (Soak(j, a0 + i * 60f + R(-15f, 15f), R(0.02f, 0.06f), R(0.11f, 0.16f))) made++;
@@ -58,7 +52,6 @@ namespace Atsuko.BloodFlow
                 if (now >= j.NextSoak)
                 {
                     j.NextSoak = now + R(0.3f, 0.5f);
-                    // the soak spreads: lower and bigger as time goes on
                     Soak(j, R(0f, 360f), Mathf.Lerp(0.04f, 0.14f, t) * R(0.8f, 1.2f), Mathf.Lerp(0.13f, 0.2f, t));
                 }
                 if (now >= j.NextRun && j.Runs < 10) { j.NextRun = now + R(0.4f, 0.8f); StartRun(j); }
@@ -72,7 +65,6 @@ namespace Atsuko.BloodFlow
             }
         }
 
-        // a point on the body round the collar: deg round the neck's up, down from the top (m); cast in from outside onto the body
         static bool Collar(Job j, float deg, float down, out Vector3 hp, out Vector3 hn)
         {
             hp = default; hn = default;
@@ -90,7 +82,7 @@ namespace Atsuko.BloodFlow
                 if (c.Raycast(ray, out var h, 0.4f) && h.distance < best) { best = h.distance; hp = h.point; hn = h.normal; }
             }
             if (best == float.MaxValue) return false;
-            if ((hp - centre).sqrMagnitude > 0.3f * 0.3f) return false;   // something far off (an arm reaching out)
+            if ((hp - centre).sqrMagnitude > 0.3f * 0.3f) return false;
             return true;
         }
 
@@ -115,7 +107,6 @@ namespace Atsuko.BloodFlow
             });
         }
 
-        // like a wound's trickle step (Bodies.Step), heavier: false = it has ended
         static bool Step(Run r)
         {
             Vector3 next = r.Pos + Vector3.down * R(0.015f, 0.028f) + Vector3.ProjectOnPlane(Random.insideUnitSphere * 0.006f, r.N);
@@ -128,7 +119,6 @@ namespace Atsuko.BloodFlow
             r.Size *= 0.985f;
             if (hn.y > 0.75f && r.Steps > 2)
             {
-                // lying down: it gathers on the face looking up
                 BodyPaint.Add(new BodyPaint.Stamp { B = r.B, P = hp, N = hn, Size = r.Size * 3f, H = 0.08f, Tex = BodyPaint.Pick(Tex.Soak) }, false);
                 return false;
             }

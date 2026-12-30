@@ -6,11 +6,6 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // An opened head: the skull model (16 vault pieces + the face) and the brain are placed inside the head, on its bone; the scalp is
-    // torn open where the round came out (a hole in the head meshes with an open lip); the skull pieces at the opening fly off with
-    // brain chunks and bits of meat; the rest of the skull and brain show through the opening.
-    // The head bone's own axes (which way is the face, which way is up) are the same for every character (one rig): they are learned
-    // once from a living bot standing up (its body faces where it walks, the world's up is the head's up).
     internal static partial class Head
     {
         internal static bool Known => Rig.Known;
@@ -18,45 +13,40 @@ namespace Atsuko.Gore
 
         internal sealed class Open
         {
-            public Transform Root;                    // the skull + brain, on the head bone
+            public Transform Root;
             public readonly List<Transform> Pieces = new List<Transform>();
             public int Holes;
             public readonly List<Renderer> Lining = new List<Renderer>(), Brain = new List<Renderer>();
             public readonly List<Opening> Openings = new List<Opening>();
-            public int Entries;                       // small entry holes made on this head (a few at most)
-            // the solid head
-            public Transform Core;                    // the model's root (its space is what HeadMap maps)
+            public int Entries;
+            public Transform Core;
             public Material KeepMat;
             public readonly List<Piece> Solid = new List<Piece>();
-            public int Total;                         // pieces it started with
-            public float MinY, MaxY;                  // the pieces' middles, lowest / highest (Root's space, y up)
-            public float TopDamage;                   // hits on the top of the head so far (power summed)
-            public readonly List<Vector4> Skin = new List<Vector4>();   // where the skin is cut open (Root's space xyz, radius m): the head's outer shell shows only there
-            public bool Popped;                       // the top of the head is blown off
+            public int Total;
+            public float MinY, MaxY;
+            public float TopDamage;
+            public readonly List<Vector4> Skin = new List<Vector4>();
+            public bool Popped;
         }
 
-        // one piece of the solid head, still on it: its middle + size in Root's space, what it holds
         internal sealed class Piece
         {
             public Transform T; public Renderer R; public Vector3 Mid; public float Size; public bool Brain, Bone; public int Index;
         }
 
-        // one opening in the head; more hits near it make it bigger (chipping the head away) instead of opening a new one
         internal sealed class Opening
         {
-            public Vector3 Local;                     // its middle on the skin, in Root's space
-            public float R;                           // metres (the scalp opening; it stays this size)
-            public float Crater;                      // how far the brain / lining are shot away round it (grows with more hits)
+            public Vector3 Local;
+            public float R;
+            public float Crater;
             public GameObject Lip;
-            public float Keep;                        // the solid head: how far round it the head's pieces are drawn
-            public Opening Parent;                    // 1.1.9: a lobe of this opening (a hit near its edge)
-            public int LobeCount;                     // 1.1.9: lobes / reaches made from it
+            public float Keep;
+            public Opening Parent;
+            public int LobeCount;
         }
 
-        // 1.1.9: openings that are not lobes (the per-head limits count these)
         static int MainCount(Open o) { int n = 0; foreach (var h in o.Openings) if (h.Parent == null) n++; return n; }
 
-        // is 'at' on / near an opening of this head (a small entry hole there would only clutter it)?
         internal static bool NearOpening(GoreBody b, Vector3 at, float share)
         {
             var o = b.Head;
@@ -67,7 +57,6 @@ namespace Atsuko.Gore
 
         static readonly List<(Vector3 c, float r)> spheres = new List<(Vector3, float)>();
 
-        // the lining and the brain are cut out at every opening (a crater), their back stays: the head is never see-through
         static void ApplyCuts(Open o)
         {
             spheres.Clear();
@@ -89,10 +78,6 @@ namespace Atsuko.Gore
             return root;
         }
 
-        // ---------------- the solid head ----------------
-        // A head of flesh, skull and brain (one solid, broken into pieces, the layers drawn by GoreHead.shader) sits in the head, hidden
-        // except within the keep balls round the openings. Every hit opens the skin there (no bowl: the pieces fill it) and knocks out
-        // the pieces on the round's line nearest the surface: more hits in one place chip deeper, bit by bit.
         static void SolidHit(Player p, GoreBody b, Transform head, Vector3 at, Vector3 dir, float power, bool entry)
         {
             var o = b.Head;
@@ -109,7 +94,7 @@ namespace Atsuko.Gore
                     var r = t.GetComponent<Renderer>();
                     var mf = t.GetComponent<MeshFilter>();
                     if (r == null || mf == null || mf.sharedMesh == null) continue;
-                    var mb = mf.sharedMesh.bounds;   // (a hidden renderer's bounds are not kept up to date)
+                    var mb = mf.sharedMesh.bounds;
                     r.sharedMaterial = o.KeepMat;
                     r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                     r.enabled = false;
@@ -126,7 +111,6 @@ namespace Atsuko.Gore
             float rs = Mathf.Max(1e-5f, o.Root.lossyScale.x);
             Vector3 centre = o.Root.position;
             Vector3 outN = (at - centre).normalized;
-            // into the head from 'at': back along the round where it came out, along it where it went in
             Vector3 inward = Vector3.Dot(dir, outN) > 0f ? -dir.normalized : dir.normalized;
             float r0 = Mathf.Clamp(Plugin.HeadHole.Value * (0.45f + 0.2f * power), 0.022f, 0.06f) * (entry ? 0.7f : 1f);
 
@@ -137,8 +121,6 @@ namespace Atsuko.Gore
                 if (d < best) { best = d; op = h; }
             }
             bool grow = op != null && (best < op.R * 1.6f + 0.01f || o.Openings.Count >= 4);
-            // 1.1.9: an off-centre hit reaches the opening toward it (its own skin cut there, kept as its own ball); once it has reached
-            // "lobes per wound" times, a hit past its edge starts a new opening on that spot
             if (grow && Plugin.WoundLobes.Value && best < op.R * 1.6f + 0.01f && best > Plugin.LobeEdge.Value * op.R)
             {
                 if (op.LobeCount < Plugin.LobeMax.Value) op.LobeCount++;
@@ -150,25 +132,19 @@ namespace Atsuko.Gore
             if (grow) op.Keep = Mathf.Min(Mathf.Max(op.Keep, Vector3.Distance(o.Root.TransformPoint(op.Local), skin) + r0 + 0.05f), 0.2f);
             else { op = new Opening { Local = o.Root.InverseTransformPoint(skin), R = r0, Keep = r0 + 0.06f }; o.Openings.Add(op); }
 
-            // the pieces on the line, nearest the surface first
             var line = new List<(float t, Piece pc)>();
             Vector3 a0 = skin - inward * 0.01f;
             foreach (var pc in o.Solid)
             {
                 Vector3 m = o.Root.TransformPoint(pc.Mid);
                 float t = Vector3.Dot(m - a0, inward);
-                // never deeper than ~9 cm, and the middle of the head always stays (shots from all sides tunnelled right through: see-through)
-                // (and never past the chip depth: 9 cm from every side hollowed the head out, 2026-12-04)
                 if (t < -0.02f || t > Plugin.HeadDepth.Value) continue;
                 if ((pc.Mid - o.Root.InverseTransformPoint(centre)).magnitude * rs < 0.05f) continue;
                 float off = (m - (a0 + inward * t)).magnitude;
                 if (off < pc.Size * rs * 0.55f + r0 * 0.3f) line.Add((t, pc));
             }
             line.Sort((x, y) => x.t.CompareTo(y.t));
-            // an entry knocks one piece in (the front chips too, 2026-12-04: only exits used to), an exit more
             int most = entry ? 1 : grow ? UnityEngine.Random.Range(1, 3) : (power > 1.3f ? 3 : 2);
-            // the head keeps most of its fill: once its share is out, hits only bleed and throw small bits (a head with 46 of 56
-            // pieces gone was an empty shell, 2026-12-04)
             int left = Mathf.Max(0, Mathf.RoundToInt(o.Total * Plugin.HeadKeep.Value) - (o.Total - o.Solid.Count));
             most = Mathf.Min(most, left);
             int gone = 0, brains = 0, bones = 0;
@@ -182,10 +158,8 @@ namespace Atsuko.Gore
                 if (pc.Brain) brains++;
                 if (pc.Bone) bones++;
                 gone++;
-                // the keep ball reaches past what was knocked out (so the pieces behind it are drawn)
                 op.Keep = Mathf.Min(Mathf.Max(op.Keep, Vector3.Distance(o.Root.TransformPoint(op.Local), m) + pc.Size * rs + 0.05f), 0.2f);
             }
-            // many hits on the top of the head blow its top half off (2026-12-05)
             Vector3 atL = o.Root.InverseTransformPoint(at);
             bool popped = false;
             if (atL.y > Mathf.Lerp(o.MinY, o.MaxY, 0.55f))
@@ -193,11 +167,9 @@ namespace Atsuko.Gore
                 o.TopDamage += power * (entry ? 0.6f : 1f);
                 if (Plugin.HeadPop.Value && !o.Popped && o.TopDamage >= Plugin.HeadPopDamage.Value) { Pop(p, b, o, head, dir, outN, power); popped = true; }
             }
-            // pieces left hanging with nothing joining them to the neck fall out too (one was seen floating, 2026-12-05)
             int loose = DropLoose(o, dir, power);
             ApplyKeep(o);
 
-            // small bits: bone shards, brain, meat
             Vector3 from = skin + outN * 0.01f;
             Vector3 fly = (dir.normalized * 0.6f + outN * 0.4f).normalized;
             for (int i = 0; i < bones; i++)
@@ -212,7 +184,6 @@ namespace Atsuko.Gore
             Plugin.Detail($"[Gore] solid head {(entry ? "entry " : "")}{(grow ? "chipped" : "opened")} on {p.Profile?.Nickname}: pieces out {gone} of {line.Count} on the line ({o.Solid.Count} left of {o.Total}, may still lose {Mathf.Max(0, left - gone)}, loose fell {loose}, top damage {o.TopDamage:0.0}{(popped ? " POPPED" : "")}, brain {brains}, bone {bones}), openings {o.Openings.Count}, keep {op.Keep:0.000} m, axes {(Known ? "learned" : "guessed")}");
         }
 
-        // a piece of the solid head flies off (drawn whole with the all-material, a bit smaller so it does not catch on the head)
         static void KnockOut(Piece pc, Vector3 v)
         {
             if (pc.T == null || pc.R == null) return;
@@ -223,7 +194,6 @@ namespace Atsuko.Gore
             pc.T.localScale *= 0.85f;
         }
 
-        // which pieces of the head model touch (share face corners): worked out once from the model, by child index
         static List<int>[] adj;
         static void Neighbours()
         {
@@ -265,10 +235,9 @@ namespace Atsuko.Gore
                 adj[a].Add(c); adj[c].Add(a); pairs++;
             }
             Plugin.Detail($"[Gore] solid head: {pairs} touching piece pairs among {n}");
-            if (pairs == 0) adj = new List<int>[0];      // nothing learned: never drop pieces as loose
+            if (pairs == 0) adj = new List<int>[0];
         }
 
-        // pieces no longer joined (through other pieces) to the bottom of the head fall out; returns how many
         static readonly Queue<Piece> bfs = new Queue<Piece>();
         static int DropLoose(Open o, Vector3 dir, float power)
         {
@@ -300,8 +269,6 @@ namespace Atsuko.Gore
             return fell;
         }
 
-        // the top half of the head is blown off: every piece above a cut (tilted a little towards the hit side) flies, the scalp above it
-        // goes, lots of brain, bone and blood; the head's lower half stays, drawn round the cut
         static void Pop(Player p, GoreBody b, Open o, Transform head, Vector3 dir, Vector3 outN, float power)
         {
             o.Popped = true;
@@ -323,19 +290,16 @@ namespace Atsuko.Gore
                 KnockOut(pc, v);
                 flew++;
             }
-            // the scalp above the cut (a big ragged ball round the crown)
             float above = (o.MaxY - cL.y) * rs + 0.03f;
             Vector3 crown = o.Root.TransformPoint(cL) + upW * above;
             Vector3 cut = Cutter.Hole(p, crown, upW, head, Mathf.Clamp(above * 1.15f, 0.08f, 0.13f), false, 0.014f, 0.1f, true, false);
             AddSkin(o, cut, Mathf.Clamp(above * 1.15f, 0.08f, 0.13f));
-            // the lower half is drawn round the cut: two balls just above it (front and back) reach a few cm under it
             Vector3 fwdL = Vector3.ProjectOnPlane(Vector3.forward, nL).normalized;
             for (int k = 0; k < 2; k++)
             {
                 Vector3 c = cL + (nL * 0.1f + fwdL * (k == 0 ? 0.05f : -0.05f)) / rs;
                 o.Openings.Insert(0, new Opening { Local = c, R = 0f, Keep = 0.15f });
             }
-            // brain, bone and blood everywhere
             Vector3 from = o.Root.TransformPoint(cL) + upW * 0.03f;
             int brains = UnityEngine.Random.Range(7, 12), bones = UnityEngine.Random.Range(5, 9), meat = UnityEngine.Random.Range(2, 4);
             for (int i = 0; i < brains + bones + meat; i++)
@@ -354,7 +318,6 @@ namespace Atsuko.Gore
         static readonly Vector4[] keeps = new Vector4[4];
         static readonly Vector4[] skins = new Vector4[8];
 
-        // a cut in the skin (world point, radius m); at most 8 balls: one inside / near another, or past 8, grows the nearest to hold both
         static void AddSkin(Open o, Vector3 w, float r)
         {
             Vector3 l = o.Root.InverseTransformPoint(w);
@@ -373,7 +336,7 @@ namespace Atsuko.Gore
             {
                 var h = o.Skin[near];
                 float d = ((Vector3)h - l).magnitude * rs;
-                if (d + r <= h.w) return;                                   // already inside it
+                if (d + r <= h.w) return;
                 if (d + h.w <= r) { o.Skin[near] = new Vector4(l.x, l.y, l.z, r); return; }
                 float nr = Mathf.Min((d + r + h.w) * 0.5f, 0.15f);
                 Vector3 c = (Vector3)h + ((l - (Vector3)h).normalized * (nr - h.w) / rs);
@@ -383,7 +346,6 @@ namespace Atsuko.Gore
             o.Skin.Add(new Vector4(l.x, l.y, l.z, r));
         }
 
-        // the keep balls (in the model's own space) on the head's material; pieces wholly outside them are not drawn at all
         static void ApplyKeep(Open o)
         {
             if (o.Core == null || o.KeepMat == null) return;
@@ -420,7 +382,6 @@ namespace Atsuko.Gore
             }
         }
 
-        // the head of p opened at 'at' (on the head's surface) by a round going 'dir'; power 0.5 .. 2
         internal static bool Solid(GoreBody b) => Plugin.SolidHead.Value && Gibs.HeadReady && (b.Head == null || b.Head.Core != null);
 
         internal static void OpenAt(Player p, GoreBody b, Transform head, Vector3 at, Vector3 dir, float power, bool entry = false)
@@ -444,7 +405,6 @@ namespace Atsuko.Gore
                 Gibs.Paint(skull, Gibs.Kind.Skull);
                 foreach (Transform c in skull.transform)
                 {
-                    // the face (with the jaw) would show through the cheeks and chin: only the vault is kept
                     if (c.name.StartsWith("face")) { c.gameObject.SetActive(false); continue; }
                     o.Pieces.Add(c);
                 }
@@ -458,7 +418,6 @@ namespace Atsuko.Gore
                     o.Brain.AddRange(brain.GetComponentsInChildren<Renderer>(true));
                 }
                 o.Root = root;
-                // a dark lining round the brain, inside the skull: what shows behind the brain (and fills the gaps), never see-through
                 var bb = new Bounds(); bool any = false;
                 foreach (var rr in o.Brain)
                 {
@@ -481,12 +440,11 @@ namespace Atsuko.Gore
                 lin.transform.localScale = Vector3.one / Mathf.Max(1e-4f, rs);
                 lin.AddComponent<MeshFilter>().sharedMesh = Clip.Egg(bb.extents.x * 1.1f * rs, bb.extents.y * 1.1f * rs, bb.extents.z * 1.1f * rs);
                 var linR = lin.AddComponent<MeshRenderer>(); linR.sharedMaterial = Cutter.FleshMat(0, 0.05f);
-                OwnedMesh.OwnRenderer(lin);   // 1.2.84
+                OwnedMesh.OwnRenderer(lin);
                 o.Lining.Add(linR);
                 b.Made.Add(root.gameObject);
             }
 
-            // a hit near an opening makes it bigger (the head is chipped away bit by bit); else a new one (3 at most, then the nearest grows)
             float r0 = Mathf.Clamp(Plugin.HeadHole.Value * (0.55f + 0.25f * power), 0.03f, 0.08f);
             Opening op = null; float best = float.MaxValue;
             foreach (var h in o.Openings)
@@ -495,8 +453,6 @@ namespace Atsuko.Gore
                 if (d < best) { best = d; op = h; }
             }
             bool grow = op != null && (best < op.R * 1.8f || (Plugin.WoundLobes.Value ? MainCount(o) : o.Openings.Count) >= 3);
-            // 1.1.9: near an opening but off its middle: a lobe there (a smaller opening overlapping it: the hole tears toward the hit);
-            // its lobes used up, a hit past its edge starts a new opening on that spot (3 at most), which can grow lobes again
             bool lobe = false;
             if (grow && Plugin.WoundLobes.Value && best < op.R * 1.8f && best > Plugin.LobeEdge.Value * op.R && o.Openings.Count < Clip.Slots)
             {
@@ -512,7 +468,6 @@ namespace Atsuko.Gore
             {
                 var root = op.Parent ?? op;
                 r = Mathf.Max(0.02f, root.R * UnityEngine.Random.Range(0.6f, 0.8f));
-                // on the edge, toward the hit (overlapping, so it reads as one torn opening)
                 Vector3 oc = o.Root.TransformPoint(op.Local);
                 Vector3 at2 = oc + (at - oc).normalized * Mathf.Min(best, op.R * 0.95f + r * 0.35f);
                 Vector3 skin = Cutter.Hole(p, at2, (at2 - o.Root.position).normalized, head, r, true);
@@ -524,8 +479,6 @@ namespace Atsuko.Gore
             }
             else if (grow)
             {
-                // chipped, not re-torn (a re-torn bigger lip made a big dark ring, 2026-12-04): the scalp opening stays, the crater
-                // inside goes a little deeper, one or two skull pieces near the hit come off
                 op.Crater = Mathf.Min(Mathf.Max(op.Crater, op.R * 1.05f) + 0.006f * Mathf.Clamp(power, 0.6f, 1.5f), op.R * 1.5f);
                 r = op.R * 1.3f;
                 mid = at;
@@ -541,7 +494,6 @@ namespace Atsuko.Gore
             }
             ApplyCuts(o);
 
-            // skull pieces at the opening fly off, along the round and out of the head (nearest first; a chip only one or two)
             int flew = 0;
             Vector3 centre = o.Root.position;
             o.Pieces.RemoveAll(t => t == null);
@@ -564,7 +516,6 @@ namespace Atsuko.Gore
                 Gibs.Throw(t, dir.normalized * UnityEngine.Random.Range(1.5f, 4f) * power + outw * UnityEngine.Random.Range(1f, 3f) + Vector3.up * UnityEngine.Random.Range(0f, 1.5f));
                 flew++;
             }
-            // brain and meat out of the opening
             Vector3 outDir = (at - centre).normalized;
             int chunks = Mathf.RoundToInt(UnityEngine.Random.Range(grow ? 1f : 2f, grow ? 2.5f : 4f) * Mathf.Clamp(power, 0.6f, 1.5f));
             for (int i = 0; i < chunks; i++)

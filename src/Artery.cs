@@ -6,9 +6,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // An opened artery: the wound throws a jet of blood with every heartbeat (drops that land as blades and stains on walls and
-    // floor), fading out after death. With Visceral Combat installed its squirt particle shows the jet in the air, turned out of
-    // the wound and switched on for each beat.
     internal static class Artery
     {
         sealed class Jet
@@ -20,7 +17,7 @@ namespace Atsuko.BloodFlow
             public ParticleSystem[] Ps;
             public float[] BaseSpeed;
             public bool On;
-            public bool Short;                       // a wound's short squirt, not an artery
+            public bool Short;
             public float Power = 1f, Count = 1f;
         }
 
@@ -35,7 +32,6 @@ namespace Atsuko.BloodFlow
             jets.Clear();
         }
 
-        // the chance a hit on this piece opens an artery
         internal static float Chance(EBodyPartColliderType t)
         {
             switch (t)
@@ -70,7 +66,6 @@ namespace Atsuko.BloodFlow
             Made++;
         }
 
-        // a hit wound squirts a few short pulses (weaker and shorter than an artery; one at a time per body, a few in all)
         internal static void Squirt(Body b, Wound w)
         {
             if (b == null || w == null || w.Bone == null) return;
@@ -108,7 +103,6 @@ namespace Atsuko.BloodFlow
                     jets.RemoveAt(i);
                     continue;
                 }
-                // dead: the heart has stopped - a few weakening pushes, then it only runs out
                 if (j.B.Dead && j.Until > j.B.DeadAt + 9f) j.Until = j.B.DeadAt + Rand(5f, 9f);
                 float strength = j.B.Dead ? Mathf.Clamp01(1f - (now - j.B.DeadAt) / 8f) : Mathf.Clamp01((j.Until - now) / 4f) * 0.4f + 0.6f;
                 if (j.On && now >= j.PulseOff) SetVis(j, false, strength);
@@ -119,15 +113,11 @@ namespace Atsuko.BloodFlow
                 SetVis(j, true, strength);
                 j.PulseOff = now + 0.22f;
                 Vector3 n = j.W.Nrm, p = j.W.Pos + n * 0.015f;
-                // the jet: along the wound's normal, a little upwards, with some spread
                 Vector3 dir = (n + Vector3.up * 0.25f + UnityEngine.Random.insideUnitSphere * 0.18f).normalized;
-                // (0.13.1) without Visceral Combat's jet particle: each beat is a short smooth stream of this mod's own (it lands and
-                // spatters itself), with fewer loose drops beside it
                 bool own = j.Vis == null && Plugin.SmoothStreams.Value && StreamTube.Ready;
                 if (own) Gush.Spurt(j.W.Bone, p, dir, Mathf.Lerp(0.55f, 1.15f, strength) * j.Power * (j.Short ? 0.8f : 1f), j.Short ? 0.14f : 0.22f);
                 Spray.Jet(p, dir, Rand(2.5f, 5f) * Mathf.Lerp(0.35f, 1f, strength) * Plugin.ArterialPower.Value * j.Power, Mathf.Max(own ? 2 : 3, Mathf.RoundToInt(Rand(10f, 22f) * Mathf.Lerp(0.4f, 1f, strength) * j.Count * (own ? 0.35f : 1f))), j.B.Root);
                 if (Plugin.Mist.Value) Airborne.Mist(p, dir, 25f, Mathf.RoundToInt(6f * strength), 2.5f * j.Power + 1f);
-                // what runs back over the skin
                 if (UnityEngine.Random.value < 0.5f)
                     BodyPaint.Add(new BodyPaint.Stamp { B = j.B, P = j.W.Pos, N = n, Size = Rand(0.04f, 0.07f), H = 0.1f, Tex = BodyPaint.Pick(Tex.Soak) }, false);
             }

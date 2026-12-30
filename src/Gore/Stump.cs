@@ -3,18 +3,10 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 0.9.0 (user, 2026-12-06: cut limbs need real insides, like the head burst): the torn end of a cut limb, fitted to the skin's real
-    // torn edge the way the head bowl is (HeadBlow.BlowBowl): per sector round the limb, the lip sits on the last skin that is left
-    // (over the jagged triangle edge, so there is never a see-through gap), then a ring of fat, the muscle bulging out torn and lumpy
-    // (it pulls out past the skin, which shrinks back), and the broken bone sticking out of the middle with marrow in its jagged end.
-    // Colours come from the flesh shader's cut face (_Kind 1, uv.x = share of the radius: < 0.13 marrow, < 0.24 bone, 0.84-0.94 fat,
-    // > 0.94 the bloody skin edge), so no bundle change was needed.
     internal static class Stump
     {
         const int S = 36;
 
-        // the bone model (Sourceart/3brokenbone, 15 cm): its long axis, the splintered end (more vertices: the jagged break with the
-        // marrow) and its middle width, measured once from the mesh, in the model's own root space
         static bool boneKnown; static Vector3 boneTip, boneDir; static float boneLength, boneWidth;
         static bool MeasureBone()
         {
@@ -44,7 +36,6 @@ namespace Atsuko.Gore
             return boneLength > 0f;
         }
 
-        // the model in the stump: splintered end out along z, 'boneLen' past the muscle top, as thick as the limb's bone, the rest inside
         static void BoneIn(Transform stump, Vector3 Bc, Vector3 z, float rb, float hb, float boneLen, float seed)
         {
             if (!MeasureBone()) return;
@@ -52,10 +43,8 @@ namespace Atsuko.Gore
             foreach (var c in g.GetComponentsInChildren<Collider>(true)) UnityEngine.Object.Destroy(c);
             foreach (var r in g.GetComponentsInChildren<Rigidbody>(true)) UnityEngine.Object.Destroy(r);
             Gibs.Paint(g, Gibs.Kind.Bone);
-            // 1.2.91.35 (perf check, 53 blown bodies: 520 stump bones, 262 stumps, 258 cut faces all casting shadows, about 2 ms and
-            // 24 million shadow vertices a frame): the bone sits in the stump and the stump in the body's own shadow: none of their own
             foreach (var rr in g.GetComponentsInChildren<Renderer>(true)) rr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            PieceMerge.Add(g);   // 1.2.91.37
+            PieceMerge.Add(g);
             float scale = Mathf.Clamp(3.0f * rb / Mathf.Max(boneWidth, 0.005f), 0.15f, 2f);
             Quaternion rot = Quaternion.AngleAxis(Mathf.Repeat(seed * 47f, 360f), z) * Quaternion.FromToRotation(boneDir, z);
             Vector3 tipAt = Bc + z * (hb + boneLen * 1.1f);
@@ -65,7 +54,6 @@ namespace Atsuko.Gore
             g.transform.position = tipAt - rot * (boneTip * scale);
         }
 
-        // one stump made and thrown away at raid start: the first real cut has no extra hitch
         internal static void Warm()
         {
             var g = new GameObject("Gore stump warm-up"); g.SetActive(false);
@@ -74,16 +62,13 @@ namespace Atsuko.Gore
             finally { Wait = false; UnityEngine.Object.Destroy(g); }
         }
 
-        // 1.2.91.21: the torn look (StumpTorn.cs)
-        // 1.2.91.27 (user's log: every limb cut cost 6-7 ms more since then): its shape is worked out on a background thread (2-3 ms for
-        // each of the two ends), the mesh is put in when it is done, normally the next frame. The object is there at once.
         sealed class TornJob
         {
             public StumpTorn T; public GameObject Go; public Matrix4x4 ToL; public Vector3 Bc, Z; public float Rm, Rb, Hb, BoneLen, Seed;
             public volatile bool Done; public System.Exception Err;
         }
         static readonly List<TornJob> jobs = new List<TornJob>();
-        internal static bool Wait;   // true: made at once (the warm-up, the test project)
+        internal static bool Wait;
 
         static GameObject BuildTorn(string name, Transform parent, Vector3 O, Vector3 Bc, Vector3 z, Vector3 e1, Vector3 e2, float[] Rs, float[] Lo, float[] Hi, float rm, float rb, float boneLen, float seed)
         {
@@ -95,8 +80,7 @@ namespace Atsuko.Gore
             var pic = Atsuko.BloodFlow.World.StumpMuscle(out var gain, out var tint);
             if (pic != null) { mat.SetTexture("_MusTex", pic); mat.SetVector("_MusGain", gain); mat.SetVector("_LookTint", tint); mat.SetFloat("_MusOn", 1f); }
             var tornR = go.AddComponent<MeshRenderer>(); tornR.sharedMaterial = mat;
-            tornR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 1.2.91.35
-            // the limb moves on while the shape is worked out: everything is kept in the parent's space as it was now
+            tornR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var j = new TornJob { T = new StumpTorn(), Go = go, ToL = parent.worldToLocalMatrix, Rm = rm, Rb = rb, BoneLen = boneLen, Seed = seed };
             j.Bc = j.ToL.MultiplyPoint3x4(Bc); j.Z = j.ToL.MultiplyVector(z);
             void Work()
@@ -109,7 +93,7 @@ namespace Atsuko.Gore
                 catch (System.Exception e) { j.Err = e; }
                 j.Done = true;
             }
-            if (Wait || !System.Threading.ThreadPool.QueueUserWorkItem(_ => Work())) { Work(); Finish(j); }
+            if (Wait || !Crew.Queue(_ => Work())) { Work(); Finish(j); }
             else jobs.Add(j);
             return go;
         }
@@ -121,13 +105,13 @@ namespace Atsuko.Gore
                 if (!jobs[i].Done) continue;
                 var j = jobs[i]; jobs.RemoveAt(i);
                 try { Finish(j); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] torn stump: " + e); }
-                return;   // one a frame
+                return;
             }
         }
 
         static void Finish(TornJob j)
         {
-            if (j.Go == null) return;   // the body was cleaned up meanwhile
+            if (j.Go == null) return;
             if (j.Err != null) throw j.Err;
             var t = j.T; var go = j.Go;
             var m = new Mesh { name = go.name };
@@ -138,18 +122,15 @@ namespace Atsuko.Gore
             m.normals = nm; m.RecalculateBounds();
             go.GetComponent<MeshFilter>().sharedMesh = m;
             OwnedMesh.OwnRenderer(go);
-            PieceMerge.Add(go);   // 1.2.91.37
+            PieceMerge.Add(go);
             if (Gibs.BoneModel != null) { try { BoneIn(go.transform, go.transform.TransformPoint(j.Bc), go.transform.TransformDirection(j.Z).normalized, j.Rb, j.Hb, j.BoneLen + j.Rb * 1.5f, j.Seed); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] stump bone: " + e.Message); } }
             Plugin.Detail($"[Gore] {go.name} (torn): radius {j.Rm:0.000}, {t.V.Count} points, {t.Tri.Count / 3} triangles");
         }
 
-        // edge: the torn skin edge (world); C: where the bone is cut (world); z: out of this end (towards where the rest went);
-        // r0: the limb's radius there (guess); parent: what it hangs on (the stump's bone, or the falling piece)
         internal static GameObject Build(string name, Transform parent, List<Vector3> edge, Vector3 C, Vector3 z, float r0, float seed, out float rMean)
         {
             z.Normalize();
             Vector3 e1 = Vector3.Cross(z, Mathf.Abs(z.y) > 0.9f ? Vector3.right : Vector3.up).normalized, e2 = Vector3.Cross(z, e1);
-            // the middle of the torn edge, in the cut plane (the bone is not in the limb's middle: a thigh's bone is to the outside)
             Vector3 O = C;
             if (edge.Count >= 6)
             {
@@ -161,14 +142,13 @@ namespace Atsuko.Gore
             foreach (var w in edge)
             {
                 Vector3 d = w - O; float h = Vector3.Dot(d, z); Vector3 rv = d - z * h; float r = rv.magnitude;
-                if (r < 0.004f || r > r0 * 1.5f || Mathf.Abs(h) > r0 * 1.6f) continue;   // 1.2.88: 2.6 -> 1.5 (loose cloth made caps wider than the body)
+                if (r < 0.004f || r > r0 * 1.5f || Mathf.Abs(h) > r0 * 1.6f) continue;
                 float az = Mathf.Atan2(Vector3.Dot(rv, e2), Vector3.Dot(rv, e1));
                 int s = ((int)Mathf.Floor((az / (2f * Mathf.PI) + 1f) * S)) % S;
                 if (!has[s]) { has[s] = true; R[s] = r; lo[s] = h; hi[s] = h; }
                 else { R[s] = Mathf.Max(R[s], r); lo[s] = Mathf.Min(lo[s], h); hi[s] = Mathf.Max(hi[s], h); }
             }
             int found = 0; for (int s = 0; s < S; s++) if (has[s]) found++;
-            // sectors with no edge point: from the nearest found ones on both sides (none at all: a round limb of r0)
             for (int s = 0; s < S; s++)
             {
                 if (has[s]) continue;
@@ -179,7 +159,6 @@ namespace Atsuko.Gore
                 float t = (float)da / (da + db);
                 R[s] = Mathf.Lerp(R[a], R[b], t); lo[s] = Mathf.Lerp(lo[a], lo[b], t); hi[s] = Mathf.Lerp(hi[a], hi[b], t);
             }
-            // a little smoothing (the lip reaches past the farthest bit of the edge near it)
             var Rs = new float[S]; var Lo = new float[S]; var Hi = new float[S];
             float rm = 0f;
             for (int s = 0; s < S; s++)
@@ -191,9 +170,9 @@ namespace Atsuko.Gore
                 rm += Rs[s];
             }
             rm /= S; rMean = rm;
-            float rb = Mathf.Clamp(rm * 0.24f, 0.007f, 0.02f);           // the bone (femur ~13 mm, forearm ~7 mm)
-            float boneLen = rb * Random.Range(1.6f, 3.2f);                   // how far the broken bone sticks out of the muscle
-            Vector3 Bc = C + (O - C) * 0.15f;                                 // the bone: on the bone line
+            float rb = Mathf.Clamp(rm * 0.24f, 0.007f, 0.02f);
+            float boneLen = rb * Random.Range(1.6f, 3.2f);
+            Vector3 Bc = C + (O - C) * 0.15f;
 
             if (Plugin.TornStumps.Value)
             {
@@ -214,12 +193,10 @@ namespace Atsuko.Gore
                     uv.Add(new Vector2(u, (float)si / S));
                 }
             }
-            // 0: on the skin, just behind the torn edge; 1: over the jagged edge; 2-3: fat and the start of the muscle
             Ring(O, s => Rs[s] * 1.03f + 0.0018f, s => Lo[s] - 0.006f, 1.0f);
             Ring(O, s => Rs[s] * 1.015f + 0.0012f, s => Hi[s] + 0.002f, 0.97f);
             Ring(O, s => Rs[s] * 0.94f, s => Hi[s] + 0.004f + (N(s * 0.6f, 1f) - 0.5f) * 0.004f, 0.9f);
             Ring(O, s => Rs[s] * 0.86f, s => Hi[s] + 0.006f + (N(s * 0.6f, 2f) - 0.5f) * 0.006f, 0.83f);
-            // the muscle: pulled out past the skin, torn and lumpy, closing in on the bone
             const int M = 6;
             float top = 0f; for (int s = 0; s < S; s++) top += Hi[s]; top /= S;
             for (int k = 1; k <= M; k++)
@@ -233,10 +210,8 @@ namespace Atsuko.Gore
                     s => Mathf.Lerp(Hi[s], top, q) + 0.006f + rm * (0.12f + 0.32f * Mathf.Sin(q * Mathf.PI * 0.85f) * (0.45f + N(s * 0.5f, kk * 0.9f))),
                     u);
             }
-            // the bone: its side out of the muscle, the broken jagged end, marrow in the middle
             float hb = top + 0.006f + rm * 0.12f;
             var jag = new float[S]; for (int s = 0; s < S; s++) jag[s] = 0.55f + 0.45f * N(s * 1.7f, 9f) + ((s * 7) % 5 == 0 ? 0.25f : 0f);
-            // 0.9.1 (user): the detailed broken bone model goes in the middle when it is there; the drawn bone only without it
             bool model = Gibs.BoneModel != null;
             if (!model)
             {
@@ -262,7 +237,6 @@ namespace Atsuko.Gore
             var m = new Mesh { name = name };
             m.SetVertices(v); m.SetUVs(0, uv); m.SetTriangles(tri, 0);
             m.RecalculateNormals();
-            // the outside must be the front (the shader darkens back faces): check on the fat ring, flip if it faces in
             Vector3 zl = parent.InverseTransformDirection(z).normalized;
             var nm = m.normals; float dot = 0f;
             for (int s = 0; s < S; s++) dot += Vector3.Dot(nm[2 * row + s], zl);
@@ -278,9 +252,9 @@ namespace Atsuko.Gore
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = m;
             var capR = go.AddComponent<MeshRenderer>(); capR.sharedMaterial = Cutter.FleshMat(1, rm);
-            capR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;   // 1.2.91.35
-            OwnedMesh.OwnRenderer(go);   // 1.2.84
-            PieceMerge.Add(go);   // 1.2.91.37
+            capR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            OwnedMesh.OwnRenderer(go);
+            PieceMerge.Add(go);
             if (model) { try { BoneIn(go.transform, Bc, z, rb, hb, boneLen, seed); } catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] stump bone: " + e.Message); } }
             Plugin.Detail($"[Gore] {name}: torn edge found in {found}/{S} sectors ({edge.Count} points), radius {rm:0.000}, bone {rb:0.000} out {boneLen:0.000}");
             return go;

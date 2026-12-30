@@ -6,18 +6,6 @@ using Unity.Jobs;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.0.61 (user log 2026-12-09: fps 75 -> 48 as corpses pile up; each corpse is ~40 of the game's renderers, ours 10-15 %;
-    // 30-35 of 48 corpses drawn at once, many only into the shadow map): on dead bodies
-    //  - farther than "Corpse shadows up to" their renderers cast no shadow (no shadow pass for them at all);
-    //  - farther than "Hide small gear on corpses beyond" gear pieces smaller than "Small gear size" are not drawn (pouches,
-    //    attachments, patches); the body, its clothes and hands always stay.
-    // 1.0.78 (user 2026-12-10: big CPU cost looking some ways; log: 80 bodies known behind walls, still 1100+ game renderers drawn,
-    // frame 30 ms vs 16 ms at ~400): "Hide dead bodies behind walls" = a body no ray reaches is not drawn at all. Against pop-in the
-    // rays start from several eyes: the real one, where you will be after "look ahead" at your speed, and "peek reach" left / right /
-    // above (each eye moved only as far as no wall is in the way). Rays go to the body's middle, its sides (a bit wider than the
-    // body) and its top. One clear ray shows it at once; it is hidden only after "hide after" seconds unseen. Near bodies are asked
-    // more often (10 / s within 15 m, 4 / s within 40 m, 2 / s farther).
-    // Only what we changed is put back (when nearer / seen again, when the setting is turned off, or when the piece leaves the body).
     internal static class CorpseLod
     {
         sealed class Mark { public Renderer R; public Transform Root; public ShadowCastingMode Shadow; public bool ShadowOff, Hidden, Occl; }
@@ -28,10 +16,6 @@ namespace Atsuko.BloodFlow
         internal static int ShadowsOff, GearHidden, OccRays;
         static float nextCheck;
         static int occBodies, occRenderers;
-        // 1.0.94 (log: "corpse detail" 0.7-1.2 ms a frame with a 10-20 ms spike in nearly every 30 s): Unity's r.name makes a new
-        // string on every call (tens of thousands a second here = garbage collector pauses) -> asked once per renderer;
-        // all bodies' renderer lists were rebuilt together every 10 s -> staggered, at most a few a frame; the once-a-second check of
-        // every marked renderer (thousands) in one frame -> a slice each frame.
         static readonly Dictionary<Renderer, bool> oursCache = new Dictionary<Renderer, bool>();
         static bool Ours(Renderer r)
         {
@@ -62,7 +46,6 @@ namespace Atsuko.BloodFlow
         static readonly HashSet<Transform> workSet = new HashSet<Transform>();
         static readonly List<Transform> extra = new List<Transform>();
 
-        // the eye's own speed (for look ahead)
         static Vector3 lastEye, eyeVel; static float lastEyeT = -1f;
 
         internal static string OccSummary() =>
@@ -72,14 +55,13 @@ namespace Atsuko.BloodFlow
 
         internal static void Tick(IEnumerable<Body> bodies)
         {
-            if (pending) Late();   // 1.0.94: a batch LateUpdate did not read (should not happen): read it before a new one
+            if (pending) Late();
             float now = Time.time;
             float sf = Plugin.CorpseShadowFar.Value, gf = Plugin.SmallGearFar.Value, gs = Plugin.SmallGearSize.Value;
             Transform eye = null; try { eye = Blood.Eye(); } catch { }
             if (eye == null) return;
             Vector3 ep = eye.position;
             bool occOn = Plugin.HideOccluded != null && Plugin.HideOccluded.Value;
-            // eye speed, smoothed; a jump (teleport, respawn, camera switch) starts over
             if (lastEyeT >= 0f && now > lastEyeT)
             {
                 Vector3 v = (ep - lastEye) / (now - lastEyeT);
@@ -89,13 +71,11 @@ namespace Atsuko.BloodFlow
             lastEye = ep; lastEyeT = now;
             Eyes(eye, ep, occOn);
 
-            // 1.0.79: every corpse of the raid (Ragdolls' list), not only the bodies Blood Flow knows (hit near you). The far shadow /
-            // small gear trims stay on Blood Flow's bodies as before (same look); the hiding behind walls covers all of them
             work.Clear(); workSet.Clear();
             rescansThisFrame = 0;
             foreach (var b in bodies)
             {
-                if (b.Root == null || b.Foreign) continue;   // 1.1.8: creatures (UT Monsters) look after themselves
+                if (b.Root == null || b.Foreign) continue;
                 workSet.Add(b.Root);
                 work.Add((b.Root, b.Dead && !b.Gone, true));
             }
@@ -115,19 +95,15 @@ namespace Atsuko.BloodFlow
                 }
                 if (!lists.TryGetValue(root, out var l)) { l = new List { Next = now + Random.value * 0.5f, NextOcc = now + Random.value * 0.2f, LastSeen = now }; lists[root] = l; }
                 bool rescan = false;
-                // 1.0.94: a new body is listed at once; a re-list waits if this frame already did its share (spread over frames, and
-                // 8-12 s apart so bodies made together drift apart)
                 if (l.R == null || (now >= l.NextScan && rescansThisFrame < MaxRescansPerFrame))
                 {
                     l.R = root.GetComponentsInChildren<Renderer>(true); l.NextScan = now + 8f + Random.value * 4f; rescan = true; rescansThisFrame++;
                 }
 
-                // behind walls (own timing, near bodies often)
                 if (occOn)
                 {
                     if ((now >= l.NextOcc || rescan) && !l.Queued)
                     {
-                        // 1.0.94: the rays go in one batch on worker threads (read in LateUpdate); the old one-by-one way if that fails
                         if (!batchBroken) Queue(l, root, ep, now, rescan);
                         else
                         {
@@ -147,7 +123,6 @@ namespace Atsuko.BloodFlow
                     if (r == null) continue;
                     if (Ours(r)) continue;
                     marks.TryGetValue(r, out var m);
-                    // shadows
                     if (noShadow)
                     {
                         if (r.shadowCastingMode != ShadowCastingMode.Off && r.shadowCastingMode != ShadowCastingMode.ShadowsOnly)
@@ -157,7 +132,6 @@ namespace Atsuko.BloodFlow
                         }
                     }
                     else if (m != null && m.ShadowOff) { r.shadowCastingMode = m.Shadow; m.ShadowOff = false; ShadowsOff--; }
-                    // small gear
                     bool small = false;
                     if (hideSmall && !(r is SkinnedMeshRenderer && !IsGear(r)) && !(r is ParticleSystemRenderer) && !(r is TrailRenderer) && !(r is LineRenderer))
                     {
@@ -170,7 +144,7 @@ namespace Atsuko.BloodFlow
                         {
                             if (m == null)
                             {
-                                if (r.forceRenderingOff) continue;   // hidden by someone else
+                                if (r.forceRenderingOff) continue;
                                 m = new Mark { R = r, Root = root }; marks[r] = m;
                             }
                             m.Hidden = true; r.forceRenderingOff = true; GearHidden++;
@@ -181,8 +155,6 @@ namespace Atsuko.BloodFlow
                 }
             }
             Send(now);
-            // a piece taken off the body (loot, a dropped gun) gets back what we changed; dead entries go
-            // 1.0.94: every marked renderer is still checked about once a second, but a slice of them each frame
             if (checkAt >= checkList.Count && now >= nextCheck)
             {
                 nextCheck = now + 1f;
@@ -201,7 +173,7 @@ namespace Atsuko.BloodFlow
                 for (; checkAt < end; checkAt++)
                 {
                     var r = checkList[checkAt];
-                    if (!marks.TryGetValue(r, out var m)) continue;   // already put back meanwhile
+                    if (!marks.TryGetValue(r, out var m)) continue;
                     if (r == null) { if (m.Occl) occRenderers--; drop.Add(r); oursCache.Remove(r); gearCache.Remove(r); continue; }
                     if (m.Root == null || !r.transform.IsChildOf(m.Root)) { Restore(m); drop.Add(r); }
                 }
@@ -209,12 +181,10 @@ namespace Atsuko.BloodFlow
             }
         }
 
-        // ---------------- behind walls ----------------
 
         static readonly Vector3[] eyes = new Vector3[8];
         static int eyeN;
 
-        // the eyes the rays start from: each moved from the real eye only as far as nothing is in the way
         static void Eyes(Transform eye, Vector3 ep, bool on)
         {
             eyeN = 0;
@@ -226,7 +196,7 @@ namespace Atsuko.BloodFlow
             eyes[eyeN++] = ep;
             Vector3 ahead = ep; bool moving = false;
             Vector3 mv = eyeVel; mv.y = 0f;
-            if (lead > 0f && mv.sqrMagnitude > 0.25f)   // moving faster than 0.5 m/s
+            if (lead > 0f && mv.sqrMagnitude > 0.25f)
             {
                 ahead = Reach(ep, ep + mv * lead, mask);
                 eyes[eyeN++] = ahead; moving = true;
@@ -259,7 +229,6 @@ namespace Atsuko.BloodFlow
 
         static bool Occluded(List l, Vector3 ep, float now)
         {
-            // where the body is: its skinned meshes' bounds (a ragdoll lies away from the player's root)
             bool any = false; Bounds bb = default;
             foreach (var r in l.R)
             {
@@ -290,9 +259,6 @@ namespace Atsuko.BloodFlow
             return now - l.LastSeen >= Plugin.HideDelay.Value;
         }
 
-        // 1.0.94 (log: ~100k wall rays per 30 s with 80 bodies, all on the main thread): the same rays as Occluded, but every body
-        // due this frame goes into one RaycastCommand batch, scheduled now and read in LateUpdate (same frame: no added delay).
-        // A body is seen if any of its rays is clear, exactly as before (it just no longer stops at the first clear ray).
         sealed class Ask { public List L; public Transform Root; public bool Rescan; public int Start, Count; public bool SeenNow; }
         static readonly List<Ask> asks = new List<Ask>();
         static readonly List<RaycastCommand> cmdList = new List<RaycastCommand>();
@@ -334,7 +300,6 @@ namespace Atsuko.BloodFlow
             asks.Add(a); l.Queued = true;
         }
 
-        // end of Tick: send the batch
         static void Send(float now)
         {
             if (pending || asks.Count == 0) return;
@@ -364,7 +329,6 @@ namespace Atsuko.BloodFlow
             }
         }
 
-        // LateUpdate: read the batch
         internal static void Late()
         {
             if (!pending) return;
@@ -390,7 +354,7 @@ namespace Atsuko.BloodFlow
             {
                 if (cmds.IsCreated) cmds.Dispose();
                 if (hits.IsCreated) hits.Dispose();
-                foreach (var a in asks) a.L.Queued = false;   // an error part way must not leave bodies waiting forever
+                foreach (var a in asks) a.L.Queued = false;
                 asks.Clear(); cmdList.Clear();
             }
         }
@@ -408,7 +372,7 @@ namespace Atsuko.BloodFlow
                     if (m != null && m.Occl) continue;
                     if (m == null)
                     {
-                        if (r.forceRenderingOff) continue;   // hidden by someone else (knocked-off gear, other mods)
+                        if (r.forceRenderingOff) continue;
                         m = new Mark { R = r, Root = root }; marks[r] = m;
                     }
                     m.Occl = true; occRenderers++;
@@ -423,7 +387,6 @@ namespace Atsuko.BloodFlow
             }
         }
 
-        // drawn again unless something else of ours still wants it hidden (small gear, gear the gore side took off)
         static void Show(Mark m)
         {
             if (m.R == null || m.Hidden || m.Occl) return;

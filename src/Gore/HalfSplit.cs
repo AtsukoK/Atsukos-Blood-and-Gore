@@ -4,13 +4,6 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.0.40 (user: "why can't the top stay as the ragdoll?"): cut in half WITHOUT freezing the upper body into a solid piece.
-    //  - the ragdoll joint(s) that tie the upper body (Spine1 and down from it) to the pelvis are handed to an unseen loose rigidbody
-    //    (no gravity, no collider, tiny mass) instead of the pelvis: the joint object stays (the game keeps lists of its joints: a
-    //    destroyed one would break its clean-up, as the destroyed helmet did in 1.0.34), but nothing holds the halves together now;
-    //  - every skin on the body is split at the waist where its weights change over (ragged by noise): each vertex goes wholly to its
-    //    side's bones (no skin stretched across the gap), the triangles across it are dropped; both halves stay skinned, so both bend;
-    //  - a torn stump on each side (on the pelvis and on Spine1), blood, a push on the upper half away from the blast.
     internal static partial class Cutter
     {
         sealed class JointAnchor : MonoBehaviour
@@ -20,14 +13,10 @@ namespace Atsuko.Gore
             {
                 if (Time.time < next) return;
                 next = Time.time + 2f;
-                // 1.2.87: only when the joint or the body is gone. A body only switched off for a while kept its joint but lost
-                // the anchor, so the joint held to the world point instead: the torso was back at the legs when it showed again
                 if (J == null || Body == null) Destroy(gameObject);
             }
         }
 
-        // the first bone above the pelvis (towards the head) that is a ragdoll part (has a rigidbody): bones between it and the pelvis
-        // move with the pelvis, so the split must be there (else the skin of those bones would stretch to the flying half)
         internal static Transform UpperRoot(Player p, Transform s1)
         {
             var pelvis = s1 != null ? s1.parent : null;
@@ -57,8 +46,6 @@ namespace Atsuko.Gore
             return false;
         }
 
-        // the ragdoll joints across the waist (one side in 'upper', the other not) handed to loose anchors; joints already on an
-        // anchor are left as they are. Returns how many were handed over now.
         static int FreeWaist(Player p, HashSet<Transform> upper, Transform body)
         {
             int freed = 0;
@@ -82,7 +69,6 @@ namespace Atsuko.Gore
             return freed;
         }
 
-        // 1.2.91.25: the upper half's first bone when t is part of a halved body (either half), else null
         internal static Transform HalfOf(Transform t)
         {
             foreach (var kv in bodies)
@@ -94,11 +80,8 @@ namespace Atsuko.Gore
             return null;
         }
 
-        internal static int Refreed;   // 1.2.87: waist joints that came back with a rebuilt ragdoll and were freed again
+        internal static int Refreed;
 
-        // 1.2.87 (tester: torsos of halved bodies teleported back to the legs, or stretched while still joined): after the game or
-        // Euphoria Style Physics rebuilt a ragdoll (CorpseRagdoll.Start), every halved body on it gets its waist joints freed
-        // again, before the next physics step.
         internal static void RagdollRebuilt(object ragdoll)
         {
             if (ragdoll == null) return;
@@ -126,25 +109,22 @@ namespace Atsuko.Gore
         internal static bool SplitHalf(Player p, Transform s1, Transform s2, Vector3 away, float push)
         {
             var b = Get(p);
-            InsideMerge.Touch(b);   // 1.2.91.34
+            InsideMerge.Touch(b);
+            VoxBody.BeforeSplit(p, b);
             var root = UpperRoot(p, s1);
             if (root == null) { Plugin.Detail("[Gore] cut in half: no ragdoll part above the pelvis"); return false; }
-            var pelvis = root.parent;   // what the stump hangs on (moves with the pelvis part)
+            var pelvis = root.parent;
             Plugin.Detail($"[Gore] cut in half: split above {pelvis.name} at {root.name}");
             s1 = root;
             var upper = new HashSet<Transform>(root.GetComponentsInChildren<Transform>(true));
             var body = ((Component)p).transform;
 
-            EspLink.Take(p);   // 1.0.59: its muscles would pull the halves back together
-            // 1. the joints across the waist go to loose anchors
+            EspLink.Take(p);
             int freed = FreeWaist(p, upper, body);
             if (freed == 0) { Plugin.Detail("[Gore] cut in half: no ragdoll joint across the waist"); return false; }
             b.HalfRoot = root;
-            // 1.2.87: the game strips a still body's rigidbodies and rebuilds the ragdoll later (and so does Euphoria Style Physics
-            // near you): a rebuilt ragdoll has a fresh waist joint that pulled the torso back to the legs. Kept, and freed again on a rebuild
             try { var cp = ((Component)p).GetComponentInChildren<EFT.Interactive.Corpse>(true) ?? ((Component)p).GetComponentInParent<EFT.Interactive.Corpse>(); if (cp != null && cp.Ragdoll != null) cp.Ragdoll._keepRigidbody = true; } catch { }
 
-            // 2. the skins split at the waist
             float seed = Random.Range(1f, 90f);
             var upEdge = new List<Vector3>(); var lowEdge = new List<Vector3>();
             var skinsAll = Skins(p);
@@ -154,9 +134,6 @@ namespace Atsuko.Gore
             Transform upSink = null, lowSink = null;
             foreach (var s in skinsAll)
             {
-                // 1.3.0.2 (tester: halved bots in MODDED clothes and gear (APBS: CAG, Artem, Painter, Courtier) stretched between the halves):
-                // modded meshes are often built without Read/Write, so Own() cannot copy them and they were left whole, joined across the gap.
-                // Split by bones instead, no mesh reading needed: see SplitByBones
                 if (s.sharedMesh != null && !s.sharedMesh.isReadable)
                 {
                     if (Plugin.HalfModded != null && Plugin.HalfModded.Value && SplitByBones(s, upper, root, pelvis, ref upSink, ref lowSink)) byBones++;
@@ -178,7 +155,7 @@ namespace Atsuko.Gore
                 Vector3[] wv; try { wv = Baked(s); } catch { continue; }
                 if (wv.Length != bw.Length) continue;
                 bool shown = Shown(s);
-                bool moved = false;   // 1.2.91.18: any weight changed
+                bool moved = false;
                 var side = new bool[bw.Length]; bool anyUp = false, anyLow = false;
                 for (int i = 0; i < bw.Length; i++)
                 {
@@ -190,7 +167,6 @@ namespace Atsuko.Gore
                     if (u > 0.02f && u < 0.98f) nz = (Mathf.PerlinNoise(wv[i].x * 9f + seed, wv[i].z * 9f + wv[i].y * 4f) - 0.5f) * 0.5f;
                     side[i] = u + nz > 0.5f;
                     if (side[i]) anyUp = true; else anyLow = true;
-                    // wholly to its own side's bones
                     float k0 = up[w.boneIndex0] == side[i] ? w.weight0 : 0f, k1 = up[w.boneIndex1] == side[i] ? w.weight1 : 0f;
                     float k2 = up[w.boneIndex2] == side[i] ? w.weight2 : 0f, k3 = up[w.boneIndex3] == side[i] ? w.weight3 : 0f;
                     float sum = k0 + k1 + k2 + k3;
@@ -205,9 +181,7 @@ namespace Atsuko.Gore
                 }
                 if (!anyUp || !anyLow)
                 {
-                    // 1.2.91.18: all of it on one side (a cut-off jacket, a belt): no triangle to drop, but some corners may still have
-                    // hung a little on the other half's bones; that was left as it was and stretched when the halves came apart
-                    if (moved) { GoreMesh.SetWeights(m, bw); Cutter.Rebind(s, m); s.updateWhenOffscreen = true; oneSide++; }
+                    if (moved) { GoreMesh.SetWeights(m, bw); Atsuko.Gore.SkinPaint.Reweigh(m, bw); Cutter.Rebind(s, m); s.updateWhenOffscreen = true; oneSide++; }
                     continue;
                 }
                 for (int sm = 0; sm < m.subMeshCount; sm++)
@@ -224,17 +198,18 @@ namespace Atsuko.Gore
                     }
                     m.SetTriangles(keep, sm);
                 }
-                GoreMesh.SetWeights(m, bw);   // 1.0.54: keeps the skin layout (was m.boneWeights = bw: always 4 bones per vertex)
-                Cutter.Rebind(s, m);          // 1.0.55: the renderer rebuilds its skinning buffers for the new weights
-                s.updateWhenOffscreen = true;   // the halves may lie apart: never culled by the old bounds
+                Atsuko.Gore.SkinPaint.Reweigh(m, bw);
+                GoreMesh.SetWeights(m, bw);
+                Cutter.Rebind(s, m);
+                s.updateWhenOffscreen = true;
                 split++;
             }
             if (split == 0) { Plugin.Detail("[Gore] cut in half: no skin to split (the joints are loose anyway)"); }
             b.Halved = true;
-            MeatMesh.Mark(b.Meat);   // 1.2.91.19: its meat splits too
-            WatchStretch(p, skinsAll);   // 1.2.91.18
+            float most = Plugin.SolidBurst.Value * 0.5f; b.UpDmg = Mathf.Min(b.UpDmg, most); b.LowDmg = Mathf.Min(b.LowDmg, most);
+            MeatMesh.Mark(b.Meat);
+            WatchStretch(p, skinsAll);
 
-            // 3. the torn ends
             var hd = p.PlayerBones?.Head?.Original;
             Vector3 ax = hd != null ? hd.position - pelvis.position : root.position - pelvis.position; ax = ax.sqrMagnitude > 1e-6f ? ax.normalized : Vector3.up;
             Vector3 C = Vector3.zero; int nc = 0;
@@ -246,8 +221,8 @@ namespace Atsuko.Gore
             float rad = r0;
             try
             {
-                if (lowEdge.Count >= 6) { var st = Stump.Build("Gore stump", pelvis, lowEdge, C, ax, r0, seed, out rad); b.Made.Add(st); }
-                if (upEdge.Count >= 6) { var st2 = Stump.Build("Gore cut face", s1, upEdge, C, -ax, r0, seed + 11f, out _); b.Made.Add(st2); }
+                if (lowEdge.Count >= 6) { var st = Stump.Build("Gore stump", pelvis, lowEdge, C, ax, r0, seed, out rad); b.Made.Add(st); b.WaistCaps.Add(st); }
+                if (upEdge.Count >= 6) { var st2 = Stump.Build("Gore cut face", s1, upEdge, C, -ax, r0, seed + 11f, out _); b.Made.Add(st2); b.WaistCaps.Add(st2); }
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("[Gore] cut in half stumps: " + e.Message); }
             Blood.Wound(p, pelvis, C, ax, rad, true);
@@ -255,7 +230,6 @@ namespace Atsuko.Gore
             Blood.Gush(pelvis, C, ax, 1.4f);
             Blood.Gush(s1, C, -ax, 1.2f);
 
-            // 4. the upper half thrown
             Ragdolls.WakeBody(p);
             int pushed = 0;
             Vector3 vel = (away + Vector3.up * 0.5f).normalized * push;
@@ -268,7 +242,6 @@ namespace Atsuko.Gore
             }
             foreach (var rb in ((Component)p).GetComponentsInChildren<Rigidbody>(true))
                 if (rb != null && !rb.isKinematic && !upper.Contains(rb.transform) && rb.GetComponent<JointAnchor>() == null) rb.velocity += -away * push * 0.25f;
-            // 1.2.91.23: guts hanging out of both halves
             int guts = Plugin.HangGuts.Value;
             if (guts > 0)
             {
@@ -283,11 +256,6 @@ namespace Atsuko.Gore
             return true;
         }
 
-        // 1.3.0.2: a skin whose mesh cannot be read (modded clothing / gear) split without touching the mesh. The game's renderer keeps the
-        // UPPER half: its lower bones are swapped for a point of no size at the cut on the torso, so the lower part of the cloth shrinks
-        // into the cut instead of stretching to the legs. A second renderer with the same mesh (child of the first: it goes, hides and
-        // is looted with it) keeps the LOWER half the same way, with its upper bones swapped for a point at the cut on the pelvis.
-        // Cloth that hung on both halves near the waist is pulled in toward the cut (no torn edge there: the stumps cover it).
         static bool SplitByBones(SkinnedMeshRenderer s, HashSet<Transform> upper, Transform root, Transform pelvis, ref Transform upSink, ref Transform lowSink)
         {
             try
@@ -296,7 +264,7 @@ namespace Atsuko.Gore
                 if (bones == null || bones.Length == 0) return false;
                 bool anyU = false, anyL = false;
                 foreach (var t in bones) { if (t == null) continue; if (upper.Contains(t)) anyU = true; else anyL = true; }
-                if (!anyU || !anyL) return false;   // all on one side: it goes with its half already
+                if (!anyU || !anyL) return false;
                 if (upSink == null) upSink = Sink("Gore half sink (upper)", root, root.position);
                 if (lowSink == null) lowSink = Sink("Gore half sink (lower)", pelvis, root.position);
                 var upB = new Transform[bones.Length]; var lowB = new Transform[bones.Length];
@@ -321,7 +289,6 @@ namespace Atsuko.Gore
                 r.allowOcclusionWhenDynamic = s.allowOcclusionWhenDynamic;
                 for (int i = 0; i < s.sharedMesh.blendShapeCount; i++) r.SetBlendShapeWeight(i, s.GetBlendShapeWeight(i));
                 if (s.HasPropertyBlock()) { var mpb = new MaterialPropertyBlock(); s.GetPropertyBlock(mpb); r.SetPropertyBlock(mpb); }
-                // same detail level as the original (else it would draw on top of the other levels)
                 var lod = s.GetComponentInParent<LODGroup>();
                 if (lod != null)
                 {
@@ -348,12 +315,10 @@ namespace Atsuko.Gore
             var t = new GameObject(name).transform;
             t.SetParent(parent, false);
             t.position = at; t.localRotation = Quaternion.identity;
-            t.localScale = Vector3.one * 1e-4f;   // a point: whatever hangs on it shrinks into the cut
+            t.localScale = Vector3.one * 1e-4f;
             return t;
         }
 
-        // the lower-half copy shows when the game's renderer shows (switched off, hidden by distance / walls, knocked off: the same);
-        // while the body is frozen (BodyFreeze) each one has its own frozen twin, so only hides that are not the freeze are copied
         sealed class HalfFollow : MonoBehaviour
         {
             SkinnedMeshRenderer src, me; bool iHid;

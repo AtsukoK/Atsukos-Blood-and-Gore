@@ -6,9 +6,6 @@ using G = Atsuko.Gore.Plugin;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.67 (user: the calibre power was hard to find, most people will tune it): every calibre's Power on one page, the master Round
-    // power on top, and per calibre what that power does right now (worked out with the same formulas and settings the hits use,
-    // the calibre's own values included: CalMods.Enter swaps them in for the sums, Done puts the master back).
     internal static class PowerPage
     {
         internal sealed class Row { public string Line1, Line2; public float Raw, P, Joules; public bool Pellets; }
@@ -36,20 +33,18 @@ namespace Atsuko.BloodFlow
             var row = new Row();
             var a = r.Loads.Count > 0 ? r.Loads[Mathf.Clamp(r.Default, 0, r.Loads.Count - 1)] : null;
             if (a == null) { row.Line1 = "(no ammo found)"; return row; }
-            if (CalMods.CurrentCal != null) { row.Line1 = "…"; return row; }   // a hit is being worked out right now: next refresh
+            if (CalMods.CurrentCal != null) { row.Line1 = "…"; return row; }
             row.Joules = 0.5f * a.BulletMassGram * 0.001f * a.InitialSpeed * a.InitialSpeed;
             row.Pellets = a.ProjectileCount > 1;
             try
             {
-                CalMods.Enter(r.Cal);   // this calibre's multipliers and own settings, as on a real hit
+                CalMods.Enter(r.Cal);
                 float raw = Atsuko.Gore.Shots.Raw(row.Joules, 0.92f);
                 float P = Atsuko.Gore.Shots.Punch(row.Joules, 0.92f);
                 row.Raw = raw; row.P = P;
-                // 1.3.0.1 Realistic ballistics: the head feels hard penetrators less (PH), and they tunnel more (same sums as Shots.HeadShot)
                 float penT = Atsuko.Gore.Shots.PenT(a.PenetrationPower, row.Joules, row.Pellets, a.FragmentationChance), fx = Atsuko.Gore.Shots.FragX(a.FragmentationChance, row.Joules, row.Pellets), PH = P * Atsuko.Gore.Shots.PenScaleOf(penT) * fx, rawH = raw * Atsuko.Gore.Shots.PenScaleOf(penT) * fx;
                 float burst = CalMods.X("headburst");
                 bool dyn = Atsuko.Gore.Head.Blowouts;
-                // head: the killing shot
                 string head;
                 if (row.Pellets && G.PelletHead.Value != Atsuko.Gore.PelletMode.AddTogether)
                     head = G.PelletHead.Value == Atsuko.Gore.PelletMode.TightGroupBlowsOut ? "head: small pellet holes; a tight group up close blows it out" : "head: small pellet holes";
@@ -60,7 +55,6 @@ namespace Atsuko.BloodFlow
                     float chance = G.HeadBurstByRound.Value ? 1f - Mathf.Pow(1f - Mathf.Clamp(G.HeadKillBurst.Value, 0f, 0.999f), Mathf.Pow(PH, 3.5f)) : G.HeadKillBurst.Value;
                     chance = Mathf.Clamp01(chance * burst);
                     float whole = G.HeadFull.Value ? chance * Mathf.Clamp01(G.HeadFullChance.Value * burst * PH * PH * PH * CalMods.X("headfull")) : 0f;
-                    // 1.2.69: the clean tunnel is rolled after the whole head and takes the place of a burst (Shots.HeadShot)
                     float tun = Atsuko.Gore.HeadMorph.On && P >= 0.8f ? Mathf.Clamp01(Atsuko.Gore.Shots.TunnelChance(penT) * CalMods.X("headhole")) : 0f;
                     float tunnel = (1f - whole) * tun, blow = whole + (chance - whole) * (1f - tun);
                     head = dyn ? $"killing head shot: blowout {Pct(blow)} (takes ~{Atsuko.Gore.Head.ShareOf(PH) * 100f:0}% of the head), biggest blowout {Pct(whole)}"
@@ -72,13 +66,11 @@ namespace Atsuko.BloodFlow
                 if (!row.Pellets) head += hx >= 0.85f ? "; exit wound: always" : "; exit wound: 35%";
                 if (penT > 0f || fx > 1.0001f) head += $"; realistic ballistics: pen {a.PenetrationPower:0}{(G.RealFrag.Value ? $", frag {a.FragmentationChance:0.00}" : "")}, head feels x{PH / Mathf.Max(1e-4f, P):0.00}";
                 else if (G.RealBallistics.Value && !row.Pellets && a.PenetrationPower > 0f) head += G.RealBypassJ.Value > 0f && row.Joules >= G.RealBypassJ.Value ? $"; realistic ballistics: big round, not changed" : $"; realistic ballistics: pen {a.PenetrationPower:0}, expands (not changed)";
-                // body
                 float strength = 0.92f * P;
                 float wound = Mathf.Sqrt(Mathf.Clamp(strength, 0.5f, 2f)) / Mathf.Sqrt(0.92f);
                 string body = $"wounds x{wound:0.00} of a 5.45";
                 if (!G.Cutting) body += "; no cuts (paint only)";
                 else if (G.PaintFirst) body += P >= G.CutAtOnce.Value ? "; chest/belly CUT OPEN at once" : "; chest/belly open once painted deep";
-                // limbs (dead bodies)
                 string limbs;
                 if (!G.Dismember.Value) limbs = "limbs: off";
                 else

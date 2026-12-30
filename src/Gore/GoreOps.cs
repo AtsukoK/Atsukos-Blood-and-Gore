@@ -9,24 +9,15 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.2.47 (user, Fika test: cuts mostly synced, ragdolls desynced after torso splits, no blood from the other player's hits):
-    // gore decisions that were made on every machine by itself (random rolls) are made on one and sent:
-    //   1 = explosion gore on a body (killed by a blast, or a dead body near one): the "lead" player (BodySync.Lead) decides
-    //   2 = cut in half by a mod weapon, 3 = limb off by a mod weapon: the machine that did it
-    //   5 = a hit on a dead man's head (1.2.49): what it does (explode / clean hole / burst) and the damage on the head, as the shooter's machine has it
-    //   4 = the blood of a mod weapon's hit (stakes, blades, beams: their shots are made on the shooter's machine only)
-    // The receiver runs the same code with the same random seed, at points given relative to the body.
-    // object[] { Sender, Victim, Kind, Seed, Flags, I1, S1, A, B, C, F }
     internal static class GoreOps
     {
-        internal const string PackPrefix = "675a4f1ac0ffee0000f1a";   // Atsuko's Weapons item ids
+        internal const string PackPrefix = "675a4f1ac0ffee0000f1a";
         internal static int Sent, Got, Applied, Missed;
 
-        internal static bool Blasts => BodySync.On;   // the same switch: ragdoll sync carries the blast gore too
+        internal static bool Blasts => BodySync.On;
         internal static bool Cuts => BodySync.On;
         internal static bool BloodOn => GoreSync.On && !GoreSync.Headless && Plugin.SyncBlood != null && Plugin.SyncBlood.Value;
 
-        // ---------------- seeded runs ----------------
         internal static void Seeded(int seed, Action a)
         {
             var st = UnityEngine.Random.state;
@@ -41,7 +32,6 @@ namespace Atsuko.Gore
         }
         internal static int NewSeed() => UnityEngine.Random.Range(1, int.MaxValue);
 
-        // the body's pelvis (where it really lies), else the player object
         internal static Transform Anchor(Player p)
         {
             try
@@ -62,11 +52,10 @@ namespace Atsuko.Gore
             catch (Exception e) { Plugin.Log.LogWarning("[Gore] op send: " + e.Message); }
         }
 
-        // ---------------- senders ----------------
-        internal static void SendBlast(Player p, Vector3 src, bool known, bool dead, float d, int seed, Vector3? from = null)
+        internal static void SendBlast(Player p, Vector3 src, bool known, bool dead, float d, int seed, Vector3? from = null, float power = 1f)
         {
             var an = Anchor(p);
-            Send(p, 1, seed, (known ? 1 : 0) | (dead ? 2 : 0) | 4, 0, null, an.InverseTransformPoint(src), from ?? Vector3.zero, Vector3.zero, new[] { d });   // 1.2.91.30: b = where the blast really was (things fly away from it)
+            Send(p, 1, seed, (known ? 1 : 0) | (dead ? 2 : 0) | 4, 0, null, an.InverseTransformPoint(src), from ?? Vector3.zero, Vector3.zero, new[] { d, power });
             Plugin.Detail($"[Gore] op sent: explosion gore on {p.Profile?.Nickname}{(dead ? " (dead body)" : "")}");
         }
 
@@ -81,7 +70,6 @@ namespace Atsuko.Gore
             Send(p, 3, seed, 0, 0, path, hit.InverseTransformPoint(at), hit.InverseTransformDirection(dir), Vector3.zero, null);
         }
 
-        // flags: Shots.HeadDo; a / b / c in the head bone's space
         internal static void SendHead(Player p, int seed, int flags, int pellets, Vector3 a, Vector3 b, Vector3 c, float[] f) => Send(p, 5, seed, flags, pellets, null, a, b, c, f);
 
         static readonly AccessTools.FieldRef<Shot, RaycastHit> shotHit = AccessTools.FieldRefAccess<Shot, RaycastHit>("_hit");
@@ -89,7 +77,17 @@ namespace Atsuko.Gore
 
         static bool IsPack(Item i) { try { return i != null && i.TemplateId.ToString().StartsWith(PackPrefix, StringComparison.Ordinal); } catch { return false; } }
 
-        // Hooks.Hit: a mod weapon's hit made by this machine's player: its blood goes to the others
+        internal static bool PackBlast(IExplosiveItem e)
+        {
+            try { return e is Item i ? IsPack(i) : e is ExplosiveAmmoComponent c && c.Template is AmmoTemplate t && t._id.ToString().StartsWith(PackPrefix, StringComparison.Ordinal); } catch { return false; }
+        }
+        internal static bool ExplosiveAmmo(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            if (id.StartsWith(PackPrefix, StringComparison.Ordinal)) return true;
+            try { return Singleton<ItemFactory>.Instantiated && Singleton<ItemFactory>.Instance.ItemTemplates.TryGetValue(id, out var t) && t is AmmoTemplate a && a.ExplosionStrength > 0f; } catch { return false; }
+        }
+
         internal static void MaybeSendBlood(Shot s)
         {
             if (s == null || !BloodOn || !(s.HittedBallisticCollider is BodyPartCollider bpc)) return;
@@ -106,7 +104,6 @@ namespace Atsuko.Gore
                 new[] { speed, s.BulletMassGram, s.BulletDiameterMilimeters, s.PenetrationPower });
         }
 
-        // ---------------- receiving ----------------
         sealed class Op { public Player P; public int Kind, Seed, Flags, I1; public string S1, From; public Vector3 A, B, C; public float[] F; public float Until; }
         static readonly List<Op> waiting = new List<Op>();
 
@@ -120,7 +117,6 @@ namespace Atsuko.Gore
             if (!TryApply(op)) waiting.Add(op);
         }
 
-        // ops on a body that is still alive here (the death came later than the op) wait up to 3 s
         internal static void Tick()
         {
             if (waiting.Count == 0) return;
@@ -147,14 +143,14 @@ namespace Atsuko.Gore
                     Vector3 src = Anchor(p).TransformPoint(op.A);
                     bool known = (op.Flags & 1) != 0, dead = (op.Flags & 2) != 0;
                     float d = op.F != null && op.F.Length > 0 ? op.F[0] : 0f;
-                    VcLink.BodyBlast(p, src, known, dead, d, op.Seed, (op.Flags & 4) == 0, false, op.B == Vector3.zero ? (Vector3?)null : op.B);   // 1.2.91.29: 4 = a cut in half comes as its own op
+                    VcLink.BodyBlast(p, src, known, dead, d, op.Seed, (op.Flags & 4) == 0, false, op.B == Vector3.zero ? (Vector3?)null : op.B, op.F != null && op.F.Length > 1 ? Mathf.Clamp(op.F[1], 1f, 4f) : 1f);
                     break;
                 }
                 case 2:
                 {
-                    if (Shots.Living(p)) return false;   // 1.2.91.29: the death is not here yet
+                    if (Shots.Living(p)) return false;
                     Vector3 at = Anchor(p).TransformPoint(op.A);
-                    Seeded(op.Seed, () => VcLink.HalfNow(p, at, true, op.B == Vector3.zero ? (Vector3?)null : op.B));   // 1.2.91.29: it happened there, so it does here, whatever the distance
+                    Seeded(op.Seed, () => VcLink.HalfNow(p, at, true, op.B == Vector3.zero ? (Vector3?)null : op.B));
                     break;
                 }
                 case 3:

@@ -5,20 +5,15 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.2.91.37 (perf check, 53 blown-open bodies: 262 stumps + 258 cut faces + 520 bones in them, each its own renderer and the
-    // stumps / faces each their own material: about 1,000 separate draws). Stumps, cut faces and their bones that have lain still
-    // for a moment are drawn as a few merged meshes per 4 m cell and look (same look: each piece keeps its own place, seed, size and
-    // normal in the merged mesh, the flesh / bone shaders' _Rest); the real pieces stay where they are, switched off. Every frame
-    // each merged piece is checked: moved, gone, or switched on by anything else, and its cell's merge is undone at once.
     internal static class PieceMerge
     {
         sealed class Piece
         {
             public Renderer R; public Transform T; public MeshFilter F;
-            public Matrix4x4 M;            // localToWorld when last looked at
+            public Matrix4x4 M;
             public float StillSince;
-            public Group G;                 // merged into (null = drawn itself)
-            public bool Child;              // a bone in a stump / face: moves only with it (1.2.91.39: not checked itself)
+            public Group G;
+            public bool Child;
         }
         sealed class Group { public readonly List<Piece> Pieces = new List<Piece>(); public readonly List<GameObject> Made = new List<GameObject>(); public bool Dead; public int Id; }
         sealed class Src { public Vector3[] V, N; public Vector4[] T; public Vector2[] U; public int[][] Tri; }
@@ -30,7 +25,7 @@ namespace Atsuko.Gore
         static readonly Dictionary<Renderer, Piece> byR = new Dictionary<Renderer, Piece>();
         static readonly List<Group> groups = new List<Group>();
         static readonly List<Job> jobs = new List<Job>();
-        static readonly Dictionary<Mesh, Src> shared = new Dictionary<Mesh, Src>();   // the bone model's mesh (one for all)
+        static readonly Dictionary<Mesh, Src> shared = new Dictionary<Mesh, Src>();
         static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
         static float nextScan, nextClean; static int logs, groupIds;
         internal static int Merges, Splits, PiecesMerged;
@@ -38,7 +33,10 @@ namespace Atsuko.Gore
 
         internal static bool On => Plugin.MergePieces == null || Plugin.MergePieces.Value;
 
-        // a stump, cut face or bone was made (Stump.cs)
+        internal static void Changed(Renderer r)
+        {
+            if (r == null || !byR.TryGetValue(r, out var p)) return; if (p.G != null) Split(p.G); p.StillSince = Time.time;
+        }
         internal static void Add(GameObject g)
         {
             if (g == null) return;
@@ -52,8 +50,6 @@ namespace Atsuko.Gore
             }
         }
 
-        // 1.2.91.37 (80 bodies: this check 1.25 ms a frame reading every piece's matrix): only a transform Unity marks as changed
-        // (itself or a parent) is read; these are our own objects, nobody else clears the mark
         static bool Moved(Piece p)
         {
             if (!p.T.hasChanged) return false;
@@ -88,15 +84,12 @@ namespace Atsuko.Gore
 
         internal static void Tick()
         {
-            // the merged pieces: one moved, went, or was switched on by someone else -> its cell's merge is undone
-            // 1.2.91.39 (82 bodies: 0.7 ms): each frame only the stumps / faces themselves (their bones move with them); whether a
-            // piece was switched on again by something else or removed, every 8th frame of a cell
             int fc = Time.frameCount;
             for (int i = groups.Count - 1; i >= 0; i--)
             {
                 var g = groups[i];
                 bool full = (fc + g.Id) % 8 == 0;
-                if (!full && (fc + g.Id) % 2 != 0) continue;   // 1.2.91.45: the stumps / faces every 2nd frame (0.6 ms a frame with 73 bodies)
+                if (!full && (fc + g.Id) % 2 != 0) continue;
                 foreach (var p in g.Pieces)
                 {
                     if (p.Child && !full) continue;
@@ -111,7 +104,7 @@ namespace Atsuko.Gore
                 jobs.RemoveAt(i);
                 if (j.Error != null) { if (logs++ < 20) Plugin.Log.LogWarning("[Gore] merging stumps: " + j.Error.Message); foreach (var p in j.G.Pieces) { p.G = null; p.StillSince = Time.time + 60f; } continue; }
                 Show(j);
-                return;   // one a frame
+                return;
             }
             if (Time.time < nextScan || jobs.Count > 0 || Atsuko.BloodFlow.PerfCheck.Running) return;
             nextScan = Time.time + 0.25f;
@@ -121,17 +114,16 @@ namespace Atsuko.Gore
                 for (int i = pieces.Count - 1; i >= 0; i--) if (pieces[i].R == null && pieces[i].G == null) { byR.Remove(pieces[i].R); pieces.RemoveAt(i); }
                 var dead = new List<Renderer>(); foreach (var k in byR.Keys) if (k == null) dead.Add(k); foreach (var k in dead) byR.Remove(k);
             }
-            // still pieces by cell
             float now = Time.time;
             Dictionary<(int, int, int), List<Piece>> cells = null;
             foreach (var p in pieces)
             {
                 if (p.G != null || p.R == null || !p.R.enabled || !p.R.gameObject.activeInHierarchy) continue;
-                if (p.F == null || p.F.sharedMesh == null) continue;   // a torn stump still being made
+                if (p.F == null || p.F.sharedMesh == null) continue;
                 if (Moved(p)) { p.StillSince = now; continue; }
                 var m = p.M;
                 if (now - p.StillSince < Quiet) continue;
-                if (p.R.HasPropertyBlock()) continue;   // something of its own on it (holes, wobble): left alone
+                if (p.R.HasPropertyBlock()) continue;
                 var c = ((int)Mathf.Floor(m.m03 / Cell), (int)Mathf.Floor(m.m13 / Cell), (int)Mathf.Floor(m.m23 / Cell));
                 if (cells == null) cells = new Dictionary<(int, int, int), List<Piece>>();
                 if (!cells.TryGetValue(c, out var l)) cells[c] = l = new List<Piece>();
@@ -140,12 +132,11 @@ namespace Atsuko.Gore
             if (cells == null) return;
             foreach (var kv in cells)
             {
-                if (kv.Value.Count < 6) continue;   // not worth it
-                if (Begin(kv.Value, new Vector3((kv.Key.Item1 + 0.5f) * Cell, (kv.Key.Item2 + 0.5f) * Cell, (kv.Key.Item3 + 0.5f) * Cell))) return;   // one a scan
+                if (kv.Value.Count < 6) continue;
+                if (Begin(kv.Value, new Vector3((kv.Key.Item1 + 0.5f) * Cell, (kv.Key.Item2 + 0.5f) * Cell, (kv.Key.Item3 + 0.5f) * Cell))) return;
             }
         }
 
-        // what a material is drawn with, as the merged one needs it (flesh: everything but the seed and size, which go per point)
         static string Key(Material m, out bool flesh)
         {
             flesh = Plugin.Flesh != null && m.shader == Plugin.Flesh;
@@ -183,7 +174,6 @@ namespace Atsuko.Gore
                 var ms = p.R.sharedMaterials; if (ms.Length == 0) continue;
                 bool ok = true; foreach (var x in ms) if (x == null || !x.HasProperty("_Rest")) { ok = false; break; }
                 if (!ok) continue;
-                // the bone model's mesh is the same for every bone: read once; a stump's own mesh each time
                 var src = Read(mesh, !OwnedMesh.Owns(p.R.gameObject, mesh)); if (src == null) continue;
                 var M = Matrix4x4.Translate(-origin) * p.M;
                 for (int i = 0; i < src.Tri.Length; i++)
@@ -196,14 +186,13 @@ namespace Atsuko.Gore
                 g.Pieces.Add(p);
             }
             if (g.Pieces.Count < 6) return false;
-            foreach (var p in g.Pieces) p.G = g;   // taken: not scanned again until this is shown or thrown away
+            foreach (var p in g.Pieces) p.G = g;
             var j = new Job { G = g, Origin = origin, Outs = new List<Out>(outs.Values) };
             jobs.Add(j);
-            ThreadPool.QueueUserWorkItem(_ => { try { foreach (var o in j.Outs) Build(o); } catch (Exception e) { j.Error = e; } j.Done = true; });
+            Crew.Queue(_ => { try { foreach (var o in j.Outs) Build(o); } catch (Exception e) { j.Error = e; } j.Done = true; });
             return true;
         }
 
-        // any thread: only arrays. uv1 = the piece's own point + seed, uv2 = its own normal + size (the shaders' _Rest)
         static void Build(Out o)
         {
             var V = new List<Vector3>(); var N = new List<Vector3>(); var T = new List<Vector4>(); var U = new List<Vector2>();
@@ -237,7 +226,6 @@ namespace Atsuko.Gore
         static void Show(Job j)
         {
             var g = j.G;
-            // anything changed while it was built: nothing shown, looked at again
             foreach (var p in g.Pieces)
                 if (p.R == null || p.T == null || !p.R.enabled || Moved(p)) { foreach (var q in g.Pieces) { q.G = null; q.StillSince = Time.time; } return; }
             int verts = 0;

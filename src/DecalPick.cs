@@ -5,25 +5,18 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.21 decal sheet picker (user: "pick from our decal sheets ... which decals a certain splat or drop ... is allowed to use ...
-    // on which bullet type, and on which kind of particle. it must be easy to understand and see"). Each kind of splat picture
-    // (World.Stamp's groups) has a list of the sheet cells it may use; the hit designer shows the sheets and you tick pictures.
-    //  - stored in one setting, "Splat pictures allowed (made in the hit designer)", in the Splat pictures stage: so a calibre can
-    //    have its own picks like any other setting (CalOwn); only kinds that differ from the built-in choice are written
-    //  - a kind with nothing ticked leaves no mark
     internal static class DecalPick
     {
         internal sealed class Group
         {
-            public string Id, Name, Help; public int Atlas;   // atlas: 0 StampAtlas, 1 ImpactAtlas, 2 DripAtlas (8 x 8 cells, rows from the bottom)
+            public string Id, Name, Help; public int Atlas;
             public int[] Cells; public bool[] Default;
         }
         static int[] Range(int from, int n) => Enumerable.Range(from, n).ToArray();
         static bool[] All(int n, params int[] off) { var a = new bool[n]; for (int i = 0; i < n; i++) a[i] = !off.Contains(i); return a; }
         static bool[] Only(int n, int[] on) { var a = new bool[n]; foreach (var i in on) if (i >= 0 && i < n) a[i] = true; return a; }
-        static readonly int[] FloorKeepDefault = { 0, 2, 5, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 22 };   // = World.FloorKeep (0.14.40)
+        static readonly int[] FloorKeepDefault = { 0, 2, 5, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 22 };
 
-        // the ids are stored: never rename one
         internal static readonly Group[] Groups =
         {
             new Group { Id = "large", Name = "Big splats", Help = "Wall splats, big floor splats under hits, head hits on the floor.", Atlas = 0, Cells = Range(0, 16), Default = All(16) },
@@ -38,8 +31,6 @@ namespace Atsuko.BloodFlow
         };
         internal static readonly Dictionary<string, int> IndexOf = Groups.Select((g, i) => (g.Id, i)).ToDictionary(x => x.Id, x => x.i);
 
-        // ---------------- stored text <-> ticks ----------------
-        // "floor:1010...;drips:0111..." (one 0/1 per cell of the kind)
         internal static bool[][] Parse(string v)
         {
             var r = new bool[Groups.Length][];
@@ -66,8 +57,6 @@ namespace Atsuko.BloodFlow
         }
         internal static bool IsDefault(bool[][] t, int g) { for (int i = 0; i < t[g].Length; i++) if (t[g][i] != Groups[g].Default[i]) return false; return true; }
 
-        // ---------------- in use (World.Stamp) ----------------
-        // the setting's text -> for each kind the allowed indexes (cached by text: a calibre with its own picks has its own text)
         static readonly Dictionary<string, int[][]> cache = new Dictionary<string, int[][]>();
         static string lastText; static int[][] last;
         static int[][] Now()
@@ -85,9 +74,7 @@ namespace Atsuko.BloodFlow
             lastText = v; last = a;
             return a;
         }
-        internal static int Kills;   // stamps left out because their kind had nothing ticked
-        // a random allowed index (into the kind's Cells) of a kind, -1 = nothing allowed
-        // 1.2.22 impact builder: one splat with its own pictures (World.Stamp's kind must match, else the normal choice)
+        internal static int Kills;
         static int forceG = -1; static int[] forceIx;
         internal static void Force(int g, int[] ix) { forceG = g; forceIx = ix; }
         internal static int Pick(int g)

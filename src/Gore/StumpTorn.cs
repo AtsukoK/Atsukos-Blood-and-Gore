@@ -3,17 +3,12 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // 1.2.91.21 (user: stumps look smooth and flat, more jagged): the torn look of a stump. Same fitted skin edge as Stump.Build, but
-    // - the muscle is torn bundles of uneven length with deep splits between them, sunk in round the bone,
-    // - the fat line is patchy, the skin edge ragged, with flaps of skin torn out / in,
-    // - strips of torn muscle stick out.
-    // One mesh, made once. uv.x = what it is (as in Stump: > 0.94 skin, 0.84-0.94 fat, below muscle), uv.y = light that gets in (_Torn).
     internal sealed class StumpTorn
     {
         internal readonly List<Vector3> V = new List<Vector3>();
         internal readonly List<Vector2> UV = new List<Vector2>();
         internal readonly List<int> Tri = new List<int>();
-        internal readonly List<(int a, int b)> Weld = new List<(int, int)>();   // the first and last column of a closed strip: one normal
+        internal readonly List<(int a, int b)> Weld = new List<(int, int)>();
 
         System.Random rng;
         Vector3 O, Bc, z, e1, e2; float[] R, Lo, Hi; int S; float seed, rm, rb, a, top;
@@ -28,10 +23,8 @@ namespace Atsuko.Gore
             return Mathf.Lerp(f[i], f[(i + 1) % S], t - Mathf.Floor(t));
         }
         Vector3 Side(float az) => e1 * Mathf.Cos(az) + e2 * Mathf.Sin(az);
-        // noise round the limb without a seam
         float Around(float az, float freq, float k) => N(seed + 20f + k * 7.3f + Mathf.Cos(az) * freq, seed * 0.7f + 20f + k * 3.1f + Mathf.Sin(az) * freq);
 
-        // rows x cols grid; out1(r, c) = which way is out there
         void Grid(int rows, int cols, System.Func<int, int, Vector3> p, System.Func<int, int, Vector2> uv, System.Func<int, int, Vector3> outward, bool closed)
         {
             int b0 = V.Count, t0 = Tri.Count;
@@ -50,10 +43,8 @@ namespace Atsuko.Gore
 
         float Ragged(float az) { float n = Around(az, 2.6f, 1f), m = Around(az, 7f, 2f); return 0.002f + a * (0.34f * n * n * n + 0.34f * m * m * m); }
 
-        // blood and torn skin down the outside: an uneven lower edge, not a band
         float Drip(float az) { float n = Around(az, 3.5f, 5f), m = Around(az, 9f, 6f); return a * (0.16f + 0.35f * n * n + 0.15f * m); }
 
-        // the muscle's height over the middle plane at the point p (1 = the skin edge), and how much light gets in there
         float Face(Vector2 p, float rho, float hiAz, float ragAz, out float light, out float split)
         {
             Vector2 w = p + new Vector2(N(seed + p.x * 2.6f + 9f, p.y * 2.6f + 5f) - 0.5f, N(p.x * 2.6f + 31f, seed + p.y * 2.6f + 17f) - 0.5f) * 0.34f;
@@ -90,14 +81,13 @@ namespace Atsuko.Gore
             return Vector3.Lerp(O, Bc, k) + side * Mathf.Lerp(rAz * 0.955f, rb * 1.04f, k) + z * h;
         }
 
-        // hb: how high the muscle stands at the bone
         internal void Make(Vector3 O, Vector3 Bc, Vector3 z, Vector3 e1, Vector3 e2, float[] R, float[] Lo, float[] Hi, float rm, float rb, float seed, out float hb)
         {
             this.O = O; this.Bc = Bc; this.z = z; this.e1 = e1; this.e2 = e2; this.R = R; this.Lo = Lo; this.Hi = Hi; this.rm = rm; this.rb = rb;
             this.seed = Mathf.Repeat(seed * 1.37f, 90f); S = R.Length; rng = new System.Random((int)(seed * 1000f) ^ 7919);
-            a = Mathf.Clamp(rm, 0.025f, 0.075f);          // how rough it is (m): a waist is not torn deeper than a thigh
+            a = Mathf.Clamp(rm, 0.025f, 0.075f);
             top = 0f; for (int s = 0; s < S; s++) top += Hi[s]; top /= S;
-            float ta = Rnd(0f, 6.28f); tilt = new Vector2(Mathf.Cos(ta), Mathf.Sin(ta)) * Rnd(0.08f, 0.3f);   // torn longer on one side
+            float ta = Rnd(0f, 6.28f); tilt = new Vector2(Mathf.Cos(ta), Mathf.Sin(ta)) * Rnd(0.08f, 0.3f);
             int n = rm > 0.11f ? 18 : rm > 0.05f ? 10 : 7;
             bun = new Vector2[n]; bunH = new float[n];
             for (int i = 0; i < n; i++)
@@ -114,13 +104,12 @@ namespace Atsuko.Gore
 
             const int A = 60, K = 17;
             float Az(int c) => (c % A) / (float)A * Mathf.PI * 2f;
-            // the skin: from behind the torn edge over it (no gap anywhere), ragged, and into the wound
             Grid(5, A + 1, (r, c) =>
             {
                 float az = Az(c), rr = At(R, az), g = Ragged(az);
                 switch (r)
                 {
-                    case 0: return O + Side(az) * (rr * 1.035f + 0.0018f) + z * (At(Lo, az) - 0.006f - Drip(az));   // frays out in the shader
+                    case 0: return O + Side(az) * (rr * 1.035f + 0.0018f) + z * (At(Lo, az) - 0.006f - Drip(az));
                     case 1: return O + Side(az) * (rr * 1.03f + 0.0018f) + z * (At(Lo, az) - 0.006f);
                     case 2: return O + Side(az) * (rr * 1.02f + 0.0014f) + z * (At(Hi, az) + g);
                     case 3: return O + Side(az) * (rr * 0.985f) + z * (At(Hi, az) + g * 0.95f);
@@ -128,14 +117,12 @@ namespace Atsuko.Gore
                 }
             }, (r, c) => new Vector2(r == 0 ? 1f : r == 4 ? 0.95f : 0.985f, r == 4 ? 0.6f : 1f), (r, c) => r == 3 ? z : Side(Az(c)) , true);
 
-            // the muscle
             float inner = rb / rm;
-            // per column, once
             var dirs = new Vector2[A + 1]; var sides = new Vector3[A + 1]; var rA = new float[A + 1]; var hA = new float[A + 1]; var gA = new float[A + 1]; var fatA = new float[A + 1]; var rhoK = new float[K];
             for (int c = 0; c <= A; c++)
             {
                 float az = Az(c); dirs[c] = new Vector2(Mathf.Cos(az), Mathf.Sin(az)); sides[c] = Side(az); rA[c] = At(R, az); hA[c] = At(Hi, az); gA[c] = Ragged(az);
-                fatA[c] = Mathf.Max(0f, Around(az, 1.7f, 3f) - 0.42f) * 0.26f + Mathf.Max(0f, Around(az, 6f, 4f) - 0.5f) * 0.12f;   // 0 = none here
+                fatA[c] = Mathf.Max(0f, Around(az, 1.7f, 3f) - 0.42f) * 0.26f + Mathf.Max(0f, Around(az, 6f, 4f) - 0.5f) * 0.12f;
             }
             for (int r = 0; r < K; r++) rhoK[r] = Mathf.Lerp(1f, inner, Mathf.Pow(r / (float)(K - 1), 0.92f));
             Vector2 P(int r, int c) => dirs[c] * rhoK[r];
@@ -144,21 +131,18 @@ namespace Atsuko.Gore
             {
                 float rho = rhoK[r], fat = fatA[c];
                 float u = rho > 1f - fat ? 0.89f : Mathf.Lerp(0.78f, 0.4f, 1f - rho);
-                if (r > 2 && spl[r, c] < 0.5f && spl[r, c] > 0.1f && N(seed + P(r, c).x * 3f + 3f, P(r, c).y * 3f + 60f) > 0.66f) u = 0.87f;   // a bit of fat between the bundles
+                if (r > 2 && spl[r, c] < 0.5f && spl[r, c] > 0.1f && N(seed + P(r, c).x * 3f + 3f, P(r, c).y * 3f + 60f) > 0.66f) u = 0.87f;
                 return new Vector2(u, lit[r, c]);
             }, (r, c) => z, true);
             hb = 0f; for (int c = 0; c < A; c++) hb += Vector3.Dot(V[V.Count - (A + 1) + c] - Bc, z); hb /= A;
-            // close the middle (under the bone)
             {
                 int ring = V.Count - (A + 1), m = V.Count; V.Add(Bc + z * (hb - 0.004f)); UV.Add(new Vector2(0.32f, 0.3f));
                 bool flip = Vector3.Dot(Vector3.Cross(V[ring + 1] - V[ring], V[m] - V[ring]), z) < 0f;
                 for (int c = 0; c < A; c++) { Tri.Add(ring + c); Tri.Add(flip ? m : ring + c + 1); Tri.Add(flip ? ring + c + 1 : m); }
             }
 
-            // flaps of skin with the fat under it
             int nf = rm > 0.11f ? 11 : Mathf.RoundToInt(Rnd(5f, 8.4f));
             for (int f = 0; f < nf; f++) Flap((f + Rnd(-0.35f, 0.35f)) / nf * Mathf.PI * 2f);
-            // torn strips of muscle
             int ns = rm > 0.11f ? 44 : rm > 0.05f ? 26 : 15;
             for (int i = 0; i < ns; i++) Strip();
         }
@@ -177,7 +161,7 @@ namespace Atsuko.Gore
                 Vector3 side = Side(az), p = O + side * (At(R, az) * 1.0f) + z * (At(Hi, az) + Ragged(az) - 0.004f);
                 float th = th0; const int M = 5;
                 for (int i = 0; i < M; i++) { float q = (i + 0.5f) / M * t; th = Mathf.Lerp(th0, th1, q); p += (z * Mathf.Cos(th) + side * Mathf.Sin(th)) * (own * t / M); }
-                Vector3 nrm = side * Mathf.Cos(th) - z * Mathf.Sin(th);       // the skin side
+                Vector3 nrm = side * Mathf.Cos(th) - z * Mathf.Sin(th);
                 float thick = (0.0011f + 0.0016f * (1f - x * x)) * (1f - 0.7f * t) + (N(no + c * 0.8f, no + l * 0.8f) - 0.5f) * 0.0012f;
                 return p + nrm * (lift * thick + (N(no + 9f + c * 0.5f, no + l * 0.6f) - 0.5f) * 0.008f * t);
             }

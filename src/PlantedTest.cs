@@ -11,9 +11,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // 1.2.56: test for GoreApi.WoundCorpse* in the test range. Makes a corpse the way another mod's GameWorld.SpawnLootCorpse does
-    // (Corpse.CreateStillCorpse: no Player, ragdoll off, frozen pose) from a copy of the dummy: its clothes, cloned gear, its pose
-    // tipped onto its back beside it. Then the designer's buttons give it a made-up death through the public API, as the other mod would.
     internal static class PlantedTest
     {
         static readonly List<Corpse> made = new List<Corpse>();
@@ -31,7 +28,6 @@ namespace Atsuko.BloodFlow
                 var pool = ((Component)p).GetComponent<PlayerPoolObject>();
                 if (pool == null || pool.RigidbodySpawners == null || pool.RigidbodySpawners.Length == 0) { Info = "the dummy has no ragdoll bones"; return; }
 
-                // the dummy's pose, tipped onto its back (feet stay, the face looks up), 1.3 m to its right, a little off the floor
                 Transform root = ((Component)p).transform;
                 Vector3 side = root.right * (1.3f + 0.9f * Count);
                 Quaternion q = Quaternion.AngleAxis(-90f, root.right);
@@ -63,7 +59,6 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { Info = "plant failed: " + e.Message; Plugin.Log.LogWarning("[Blood & Gore] planted test corpse: " + e); }
         }
 
-        // through the public API, as another mod would call it (a seed of 0: a new death each time)
         internal static void Death(string style)
         {
             made.RemoveAll(c => c == null);
