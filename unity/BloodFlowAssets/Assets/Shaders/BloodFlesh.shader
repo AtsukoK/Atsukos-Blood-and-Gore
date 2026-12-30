@@ -1,11 +1,3 @@
-// Blood Flow: a layered flesh wound on a body (Dead Island 2 style, 2026-12-04): nothing is cut, the damage is drawn ON the body in
-// layers that open wider and deeper with every hit in the same place: blood soaked into the cloth round it, torn pale skin, red
-// muscle, and deepest the ribs (chest), loops of gut (belly) or bone (arms, legs). A fake depth (parallax + shading) makes the
-// layers look sunk in. Never see-through. See BloodCommon.cginc for the box layout; the box follows its bone (Flesh.cs).
-//   axes: up = the surface normal, along = down the body (the spine / the limb), right x up = along
-//   tangent = x time of the first hit, y kind (0 limb, 1 chest, 2 belly), z seed, w time of the last hit
-//   uv3 = blob 0 xz, blob 1 xz; uv4 = blob 2 xz, blob 3 xz (local metres, round the box centre); uv5 = blob strengths 0..3 (0 = none)
-// A blob of strength s reaches s x 2.2 cm; every 2.2 cm in from its edge is one layer deeper.
 Shader "Atsuko/BloodFlow/Flesh"
 {
     Properties
@@ -64,17 +56,15 @@ Shader "Atsuko/BloodFlow/Flesh"
             #pragma target 4.0
             #include "BloodCommon.cginc"
             half4 _Skin, _Muscle, _Deep, _BoneCol, _Gut;
-            float _FleshHeadBrain;   // 1.2.41 global (Flesh.cs): 1 = heads show no skull layer, the brain right under the scalp
+            float _FleshHeadBrain;
             float _Unit, _GutScale, _GutBump; half4 _RunFresh, _RunDark; float _SoakDim;
-            float _BFMaxLevel;                                        // global, 1.0.31
+            float _BFMaxLevel;
             sampler2D _GutTex, _MuscleTex, _RibTex, _LungTex;
             float4 _GutTex_TexelSize, _MuscleTex_TexelSize, _RibTex_TexelSize, _LungTex_TexelSize;
-            float4 _MuscleBoost, _FleshTint;   // 1.2.91.16 flesh look
+            float4 _MuscleBoost, _FleshTint;
             float _MuscleOn, _RibsOn, _LungOn, _MuscleScale, _RibScale, _LungScale, _PicBump;
-            static float2 dpx, dpy;                                   // screen slopes of the pattern position (mips in branches)
+            static float2 dpx, dpy;
 
-            // a picture (rgb + height in a, tiling) at p (m, box axes), turned by an, size m a repeat, moved by off; g = its height's slope
-            // (per m) along the box axes
             float4 pic(sampler2D t, float4 ts, float2 p, float an, float size, float2 off, out float2 g)
             {
                 float2x2 R = float2x2(cos(an), -sin(an), sin(an), cos(an));
@@ -90,7 +80,6 @@ Shader "Atsuko/BloodFlow/Flesh"
 
             float smax(float a, float b, float k) { return -smin(-a, -b, k); }
 
-            // the damage level at p (local xz, m): < 0 untouched, 0 the skin's torn edge, 1 muscle, ~1.6+ the deepest layer
             float field(float2 p, v2f i, float seed)
             {
                 float2 w = p + (float2(vnoise2(p * 28 + seed), vnoise2(p * 28 + seed + 7.3)) - 0.5) * 0.03
@@ -103,27 +92,20 @@ Shader "Atsuko/BloodFlow/Flesh"
                     if (s[k] <= 0) continue;
                     F = smax(F, s[k] - length(w - c[k]) / _Unit, 0.5);
                 }
-                // 1.0.31 (Gore Paint then cut): the paint stops at torn muscle, the real cut shows what is deeper (0 = no cap); a soft cap
-                // 1.1.5 (user: the skull hid the brain): heads (kind 4) and necks (kind 3) are never cut open, so the cap would hide their
-                // deepest layers (brain, spine) for good; only arms, legs, chest and belly stop at torn muscle
                 if (_BFMaxLevel > 0 && i.data.y < 2.5) F = F - max(0, F - _BFMaxLevel) * 0.92;
                 return F;
             }
 
-            // how far below the surface the layer at level F looks (m, positive down)
             float sink(float F) { return 0.004 * saturate(F / 0.35) + 0.006 * saturate((F - 0.35) / 0.85) + 0.007 * saturate((F - 1.2) / 0.8) + 0.009 * saturate((F - 2.4) / 1.4); }
 
             fo frag(v2f i)
             {
                 Surf sf = surface(i);
-                bool live = bfLive(sf, i);   // 1.2.91.26
+                bool live = bfLive(sf, i);
                 float seed = i.data.z, kind = i.data.y, lastHit = i.data.w;
                 float2 p = sf.l.xz;
-                // parallax: the eye looks down into the sunk layers (one step)
                 float3 v = normalize(-i.ray);
                 float3 vl = float3(dot(v, i.r.xyz), dot(v, i.u.xyz), dot(v, i.f.xyz));
-                // 1.2.91.26: the most the field can be here without its noise (the noise moves the point 2.7 cm at most, the soft joins add
-                // under 0.4): below the cut-off nothing is drawn, so the noise and the hole tests are skipped. Same picture
                 float most = -9;
                 if (i.d5.x > 0) most = max(most, i.d5.x - max(0, length(p - i.d3.xy) - 0.028) / _Unit);
                 if (i.d5.y > 0) most = max(most, i.d5.y - max(0, length(p - i.d3.zw) - 0.028) / _Unit);
@@ -131,7 +113,7 @@ Shader "Atsuko/BloodFlow/Flesh"
                 if (i.d5.w > 0) most = max(most, i.d5.w - max(0, length(p - i.d4.zw) - 0.028) / _Unit);
                 float F0 = -9;
                 [branch] if (live && most + 0.4 >= -1.7) F0 = field(p, i, seed);
-                [branch] if (F0 >= -1.7) bfOpenings(sf.w, sf.n);   // 1.1.12
+                [branch] if (F0 >= -1.7) bfOpenings(sf.w, sf.n);
                 if (F0 < -1.7) { clip(-1); }
                 float2 pp = p - vl.xz / max(vl.y, 0.35) * sink(max(F0, 0));
                 float F = F0;
@@ -139,16 +121,15 @@ Shader "Atsuko/BloodFlow/Flesh"
 
                 float now = _BloodFlowTime;
                 float dry = saturate((now - lastHit) / BFDryTime(_DryTime));
-                bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;   // 1.2.57
-                float2 q = pp / 0.03;                                  // pattern space: 3 cm a unit
-                float2 tgrad = 0;                                      // extra bump from a picture (m per m along right / along)
+                bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;
+                float2 q = pp / 0.03;
+                float2 tgrad = 0;
                 dpx = ddx(pp); dpy = ddy(pp);
                 float3 col; float gloss; float hgt = -sink(max(F, 0)); float cov;
                 float ao = 1;
 
                 if (F < 0)
                 {
-                    // round the wound: blood soaked into the cloth, a fibrous edge, darker towards the tear
                     float2 fp = p * 300 + seed;
                     float fib = vnoise2(fp) * 0.6 + vnoise2(fp * 3.1) * 0.4;
                     cov = saturate((F + 1.6) / 0.6 + (fib - 0.5) * 0.9);
@@ -162,7 +143,6 @@ Shader "Atsuko/BloodFlow/Flesh"
                     cov = 1;
                     float3 muscle = 0;
                     float2 mg = 0;
-                    // 1.2.91.28: not read where something else covers it fully (torn skin; ribs, gut and torn limb muscle deeper down)
                     [branch] if (_MuscleOn < 0.5)
                     {
                         float fib = vnoise2(float2(q.x * 7, q.y * 1.6) + seed);
@@ -170,11 +150,9 @@ Shader "Atsuko/BloodFlow/Flesh"
                     }
                     else if (F >= 0.22 && (F < 1.71 || kind > 3.5)) muscle = pic(_MuscleTex, _MuscleTex_TexelSize, pp, seed * 1.7, _MuscleScale, float2(seed * 0.23, seed * 0.61), mg).rgb;
                     muscle *= _MuscleBoost.rgb;
-                    // clotted blood lying in the wound: dark wet patches over every layer
                     float clot = saturate((vnoise2(q * 2.5 + seed * 1.7) * 0.65 + vnoise2(q * 7 + seed) * 0.35 - 0.45) * 4);
                     if (F < 0.22)
                     {
-                        // the torn skin: pale, ragged, smeared with blood; a dark line where it drops into the muscle
                         float sm = saturate((vnoise2(q * 4 + seed * 3) - 0.35) * 2.5);
                         col = lerp(_Skin.rgb * (0.75 + 0.3 * vnoise2(q * 11)), _Fresh.rgb * 1.4, max(sm * 0.8, clot * 0.6));
                         col *= lerp(1, 0.45, saturate((F - 0.12) / 0.1));
@@ -187,13 +165,10 @@ Shader "Atsuko/BloodFlow/Flesh"
                         col = lerp(col, _Dark.rgb * 1.4, clot * 0.7);
                         gloss = 0.82;
                         tgrad = mg * _PicBump * (1 - saturate((F - 0.9) / 0.5) * 0.5);
-                        // past the ribs / gut / bone (2026-12-05): the inside of the body, dark and wet
                         float cav = saturate((F - 2.6) / 0.7);
                         if (kind > 3.5)
                         {
-                            // a head (kind 4, 2026-12-05: heads are no longer cut open): torn scalp, then the skull (pale dense bone,
-                            // red spongy pits, cracks), broken through to the brain (grey-pink folds, dark sulci), deepest dark and bloody
-                            float noSkull = step(0.5, _FleshHeadBrain);   // 1.2.41 (user: the bone layer is too overpowering on heads)
+                            float noSkull = step(0.5, _FleshHeadBrain);
                             float sk = saturate((F - 0.9) / 0.3) * (1 - noSkull);
                             float pd = vnoise2(q * 22 + seed) * 0.6 + vnoise2(q * 55) * 0.4;
                             float pit = saturate((0.42 - pd) * 5);
@@ -221,7 +196,6 @@ Shader "Atsuko/BloodFlow/Flesh"
                             {
                                 float2 lg = 0;
                                 float3 lung = 0;
-                                // 1.2.91.28: only where the body is open deep enough to show it
                                 [branch] if (cav <= 0) lung = 0;
                                 else if (_LungOn < 0.5)
                                 {
@@ -232,8 +206,6 @@ Shader "Atsuko/BloodFlow/Flesh"
                                 float broke = saturate((vnoise2(q * 1.7 + seed * 5) - 0.3) * 3);
                                 if (_RibsOn > 0.5)
                                 {
-                                    // the ribs picture (ribs run across it: across the body), its tissue between them; deeper, the lung shows
-                                    // through the gaps and where ribs are shot away
                                     float2 rg;
                                     float4 rt = pic(_RibTex, _RibTex_TexelSize, pp, 0, _RibScale, float2(seed * 0.37, seed * 0.11), rg);
                                     float gapm = saturate((0.55 - rt.a) * 4);
@@ -245,10 +217,8 @@ Shader "Atsuko/BloodFlow/Flesh"
                                 }
                                 else
                                 {
-                                // ribs: bars across the body, one every ~2.8 cm down it, sunk tissue between
                                 float ph = frac(pp.y / 0.028 + (vnoise2(float2(pp.x * 25, seed)) - 0.5) * 0.35);
                                 float bar = saturate((0.3 - abs(ph - 0.5)) / 0.08);
-                                // deeper still the ribs are shot through (broken ends) and the lung shows between them
                                 bar *= 1 - cav * broke;
                                 float3 bone = _BoneCol.rgb * (0.8 + 0.3 * vnoise2(q * 9 + 4));
                                 bone = lerp(bone, _Fresh.rgb * 1.5, saturate((vnoise2(q * 6 + 2) - 0.45) * 3) * 0.75);
@@ -261,8 +231,6 @@ Shader "Atsuko/BloodFlow/Flesh"
                             }
                             else if (kind > 1.5 && kind < 2.5)
                             {
-                                // the belly: the gut picture (Textures/FleshGut.png, from the user's photo, 2026-12-05), turned and moved
-                                // per wound so no two look alike; its height bends the normal
                                 float2 gg;
                                 float4 gt = pic(_GutTex, _GutTex_TexelSize, pp, seed * 2.39, _GutScale, seed * 0.371, gg);
                                 float show = saturate(deep * 1.5);
@@ -274,8 +242,6 @@ Shader "Atsuko/BloodFlow/Flesh"
                             }
                             else
                             {
-                                // an arm or leg (2026-12-05: was a wide flat bone colour that read grey): torn red muscle all over the
-                                // deep part, the bone only a narrow ragged strip down the limb, stained with blood; shot through, red marrow
                                 float b2 = saturate((F - 1.8) / 0.3);
                                 float2 tg2 = 0;
                                 float3 torn = muscle * 0.75;
@@ -283,7 +249,6 @@ Shader "Atsuko/BloodFlow/Flesh"
                                 torn = lerp(torn, _Fresh.rgb * 1.2, saturate((vnoise2(q * 3 + seed * 2) - 0.5) * 3) * 0.6);
                                 col = lerp(col, torn, deep);
                                 tgrad = lerp(tgrad, tg2 * _PicBump, deep);
-                                // the neck (kind 3, 2026-12-05): the spine, wider, a little sooner, in rings (vertebrae with dark discs between)
                                 float isNeck = step(2.5, kind);
                                 b2 = lerp(b2, saturate((F - 1.6) / 0.3), isNeck);
                                 float edge = lerp(0.009, 0.013, isNeck) + 0.004 * vnoise2(float2(pp.y * 60, seed));
@@ -302,7 +267,6 @@ Shader "Atsuko/BloodFlow/Flesh"
                                 hgt += band * (0.003 + 0.002 * saturate(knob) - 0.003 * disc);
                             }
                         }
-                        // shade the walls of each step: the deeper, the darker (it looks sunk in)
                         ao = lerp(1, 0.6, saturate((F - 0.35) / 1.2)) * lerp(1, 0.75, cav);
                         ao *= 1 - 0.35 * exp(-abs(F - 0.4) * 10) - 0.25 * exp(-abs(F - 1.25) * 10);
                     }
@@ -312,10 +276,9 @@ Shader "Atsuko/BloodFlow/Flesh"
                     gloss = lerp(gloss, 0.45, dry);
                 }
 
-                // the bump from the layer heights (screen-space slopes of hgt along the box's axes)
                 float e = 0.002;
                 float2 grad = 0;
-                [branch] if (F > 0)   // 1.2.91.26: was worked out for every pixel
+                [branch] if (F > 0)
                 {
                 float hx = -sink(max(field(pp + float2(e, 0), i, seed), 0)) + sink(max(field(pp - float2(e, 0), i, seed), 0));
                 float hz = -sink(max(field(pp + float2(0, e), i, seed), 0)) + sink(max(field(pp - float2(0, e), i, seed), 0));
@@ -328,9 +291,6 @@ Shader "Atsuko/BloodFlow/Flesh"
                 o.g0 = half4(saturate(col), cov);
                 o.g1 = half4((0.045).xxx, cov * sqrt(gloss));
                 o.g2 = half4(bn * 0.5 + 0.5, cov);
-                // the light buffer holds ambient x the cloth's colour: turn it towards ambient x the flesh's (cloth taken as ~0.4)
-                // 0.14.40: the light buffer is covered, not multiplied (multiplying kept the face's pattern under the wound):
-                // ambient light from the scene's light probes, sent by the mod in data.x, times the wound's own colour
                 float code = i.data.x;
                 float3 lightAmb;
                 if (code >= 1)
@@ -339,7 +299,7 @@ Shader "Atsuko/BloodFlow/Flesh"
                     float3 e = float3(fmod(x, 256), fmod(floor(x / 256 + 0.001), 256), floor(x / 65536 + 0.001)) / 255;
                     lightAmb = e * e * 4;
                 }
-                else lightAmb = 0.35.xxx;                       // preview / setting 0: a plain grey ambient
+                else lightAmb = 0.35.xxx;
                 o.g3 = half4(lightAmb * col * ao, cov);
                 return o;
             }

@@ -1,4 +1,3 @@
-# wraps the strips of a photo rim texture round ragged holes on khaki cloth, as the game does (v = 0 at the hole edge)
 import sys, numpy as np
 from PIL import Image
 at = np.asarray(Image.open(sys.argv[1]).convert('RGBA')).astype(np.float32) / 255

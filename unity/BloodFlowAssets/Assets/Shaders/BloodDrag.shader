@@ -1,15 +1,10 @@
-// Blood & Gore 1.2.91.6: a drag mark - one piece of the smear a dead body leaves when it is dragged over the floor (Bodies.Follow ->
-// Spray.DragMark -> World.PutDrag). Long faint streaks along the way it was dragged (cloth, limbs and gear pull the blood into lines),
-// dense and darker where it left its pool, thinning out to a few broken lines as the blood runs out. The streaks are worked out in
-// trail coordinates (z = metres along the whole trail), so they run on from one piece into the next.
-// See BloodCommon.cginc for the decal box layout.
-//   axes: up = floor normal, along = the way it was dragged (piece from a to b)
-//   tangent = x time laid, y seed (one per trail), z wetness at a (0-1), w wetness at b
-//   uv3     = x trail distance at the piece's middle (m), y strength (opacity x), z trail width (m, full), w overlap at each end (m)
 Shader "Atsuko/BloodFlow/Drag"
 {
     Properties
     {
+        _BFStencilRef ("Stencil ref", Float) = 0
+        _BFStencilMask ("Stencil read mask", Float) = 3
+        _BFStencilComp ("Stencil compare (3 equal, 8 always)", Float) = 3
         _Fresh ("Fresh colour (thin)", Color) = (0.3, 0.013, 0.009, 1)
         _Dark ("Fresh colour (thick)", Color) = (0.17, 0.007, 0.005, 1)
         _Dry ("Dried colour", Color) = (0.07, 0.013, 0.01, 1)
@@ -25,8 +20,7 @@ Shader "Atsuko/BloodFlow/Drag"
             Cull Back
             ZWrite Off
             ZTest GEqual
-            // only on the static world, like the game's own decals (see BloodStamp.shader)
-            Stencil { Ref 0 ReadMask 3 Comp Equal }
+            Stencil { Ref [_BFStencilRef] ReadMask [_BFStencilMask] Comp [_BFStencilComp] }
             Blend 0 SrcAlpha OneMinusSrcAlpha
             Blend 1 SrcAlpha OneMinusSrcAlpha
             Blend 2 SrcAlpha OneMinusSrcAlpha
@@ -42,14 +36,11 @@ Shader "Atsuko/BloodFlow/Drag"
             #pragma target 4.0
             #include "BloodCommon.cginc"
 
-            // the streak pattern at x across (m from the trail's middle line), zt along the trail (m)
-            // fade1 / fade2: 1 = the fine lines / scratches are drawn, 0 = too small for the pixel (far away): their average instead,
-            // so far trails do not flicker or go dotted
             float streaks(float x, float zt, float seed, float fade1, float fade2)
             {
-                float s1 = lerp(0.5, vnoise2(float2(x * 110 + seed * 13, zt * 2.2)), fade1);   // fine lines, about 1 cm apart, changing along the way
-                float s2 = lerp(0.5, vnoise2(float2(x * 300 + seed * 7, zt * 5.0)), fade2);    // very fine scratches
-                float s3 = vnoise2(float2(x * 24 + seed * 3, zt * 0.6));       // broad lanes (legs, arms, folds of cloth)
+                float s1 = lerp(0.5, vnoise2(float2(x * 110 + seed * 13, zt * 2.2)), fade1);
+                float s2 = lerp(0.5, vnoise2(float2(x * 300 + seed * 7, zt * 5.0)), fade2);
+                float s3 = vnoise2(float2(x * 24 + seed * 3, zt * 0.6));
                 return s1 * 0.55 + s2 * 0.3 + s3 * 0.3;
             }
 
@@ -64,19 +55,14 @@ Shader "Atsuko/BloodFlow/Drag"
                 float k = saturate((z + halfL) / (2 * halfL));
                 float wet = saturate(lerp(wa, wb, k));
 
-                // across: a ragged, wandering edge; the smear narrows as it runs dry
                 float wob = (vnoise2(float2(zt * 1.3, seed + 7)) - 0.5) * hw * 0.25;
                 float hwz = hw * lerp(0.75, 1.05, vnoise2(float2(zt * 3.0, seed))) * lerp(0.55, 1.0, saturate(wet * 1.5));
-                float edge = saturate((hwz - abs(x + wob)) / (hw * 0.1));   // a crisper outer edge
-                // the piece's ends fade out over the overlap, so the pieces join without a seam
+                float edge = saturate((hwz - abs(x + wob)) / (hw * 0.1));
                 float ends = saturate((i.size.z - abs(z)) / (ov * 2));
-                // 1.2.91.28: nothing is drawn past the smear's edge: the lines only where they can show
                 bool on = edge * ends > 0 && all(abs(sf.l) <= i.size);
-                // drier = only the strongest lines are left, with gaps between them
-                // the lines wander a little sideways (not ruler straight)
                 float xw = x;
-                [branch] if (on) xw = x + (vnoise2(float2(zt * 2.2, seed + 3)) - 0.5) * 0.02 + (vnoise2(float2(x * 30 + seed, zt * 6)) - 0.5) * 0.005;   // each line its own small kinks
-                float px = max(fwidth(x), fwidth(z));   // metres per pixel here
+                [branch] if (on) xw = x + (vnoise2(float2(zt * 2.2, seed + 3)) - 0.5) * 0.02 + (vnoise2(float2(x * 30 + seed, zt * 6)) - 0.5) * 0.005;
+                float px = max(fwidth(x), fwidth(z));
                 float fade1 = saturate(2.0 - px * 110 * 4), fade2 = saturate(2.0 - px * 300 * 4);
                 float str = 0;
                 [branch] if (on) str = streaks(xw, zt, seed, fade1, fade2);
@@ -84,15 +70,13 @@ Shader "Atsuko/BloodFlow/Drag"
                 float cov = 0;
                 [branch] if (on)
                 {
-                // drier: the lines break into dashes and gaps
-                float dash = smoothstep(0.3, 0.5, vnoise2(float2(xw * 55 + seed, zt * 3.5)) + wet * 0.35);   // lines start and stop, more so when dry
-                float each = lerp(0.4, 1.0, vnoise2(float2(xw * 70 + seed * 5, zt * 0.8)));                // every line its own strength
+                float dash = smoothstep(0.3, 0.5, vnoise2(float2(xw * 55 + seed, zt * 3.5)) + wet * 0.35);
+                float each = lerp(0.4, 1.0, vnoise2(float2(xw * 70 + seed * 5, zt * 0.8)));
                 float gaps = smoothstep(0.2, 0.55, vnoise2(float2(x * 8 + seed, zt * 1.7)) + wet * 0.6);
                 float th = lerp(0.95, 0.38, wet);
-                float lines = saturate((str - th) / aa) * dash * each;   // sharp edged (was a soft x4 ramp)
-                // a faint wash under the lines where it is still wet (a smear, not only scratches), blotchy
+                float lines = saturate((str - th) / aa) * dash * each;
                 float wash = saturate(wet * 1.3 - 0.25) * smoothstep(0.3, 0.75, vnoise2(float2(x * 6 + seed * 2, zt * 2.0)))
-                           * smoothstep(0.35, 0.65, vnoise2(float2(xw * 24 + seed * 3, zt * 0.6))) * 0.25;   // streaky too, under the lanes
+                           * smoothstep(0.35, 0.65, vnoise2(float2(xw * 24 + seed * 3, zt * 0.6))) * 0.25;
                 cov = saturate(max(lines, wash) + lines * wash) * edge * ends * gaps;
                 cov *= saturate(0.25 + 0.75 * wet) * strength;
                 cov = min(cov, 0.85);
@@ -106,7 +90,6 @@ Shader "Atsuko/BloodFlow/Drag"
                 float age = _BloodFlowTime - landed;
                 float dry = saturate(age / BFDryTime(_DryTime) * lerp(2.0, 0.8, thick));
                 bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;
-                // a faint ridge along the lines (cheap: across only)
                 float e = 0.002;
                 float gx = 0;
                 [branch] if (cov >= 0.01) gx = (streaks(x + e, zt, seed, fade1, fade2) - streaks(x - e, zt, seed, fade1, fade2)) / (2 * e) * 0.004;

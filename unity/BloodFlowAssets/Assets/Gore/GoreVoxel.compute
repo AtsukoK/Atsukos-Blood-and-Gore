@@ -1,0 +1,52 @@
+#pragma kernel Clear
+#pragma kernel Carve
+
+RWTexture3D<float4> _Vol;
+float4 _Dims;
+float4 _Min;
+float4 _Off;
+float4 _Cnt;
+Texture2D<float4> _Caps;
+
+[numthreads(4, 4, 4)]
+void Clear(uint3 id : SV_DispatchThreadID)
+{
+    if (any(id >= (uint3)_Dims.xyz)) return;
+    _Vol[id] = float4(1, 0.01 / 0.32, 0, 0);
+}
+
+float holeSD(float3 p, int i)
+{
+    float4 A = _Caps.Load(int3(i, 0, 0)), B = _Caps.Load(int3(i, 1, 0)), U = _Caps.Load(int3(i, 2, 0));
+    float3 a = A.xyz, ab = B.xyz - a;
+    float L2 = max(dot(ab, ab), 1e-10), L = sqrt(L2);
+    float t0 = dot(p - a, ab) / L2, t = saturate(t0);
+    float3 o = p - (a + ab * t);
+    float s = max(B.w, 1);
+    float r = A.w * rsqrt(s);
+    float3 w = ab / L, u = U.xyz; u = normalize(u - w * dot(u, w) + 1e-5);
+    float3 v = cross(w, u);
+    float d = length(float3(dot(o, u) / s, dot(o, v), dot(o, w))) - r;
+    if (t0 > 1) d = max(d, (t0 - 1) * L);
+    return d;
+}
+
+[numthreads(4, 4, 4)]
+void Carve(uint3 tid : SV_DispatchThreadID)
+{
+    uint3 id = tid + (uint3)_Off.xyz;
+    if (any(id >= (uint3)_Dims.xyz)) return;
+    float3 p = _Min.xyz + ((float3)id + 0.5) * _Min.w;
+    float best = _Off.w, rad = 0.01, dmg = 0;
+    int n = (int)_Cnt.x;
+    for (int i = 0; i < 512; i++)
+    {
+        if (i >= n) break;
+        float d = holeSD(p, i);
+        float4 A = _Caps.Load(int3(i, 0, 0));
+        if (d < best) { best = d; rad = A.w; }
+        float re = A.w * rsqrt(max(_Caps.Load(int3(i, 1, 0)).w, 1));
+        dmg += _Caps.Load(int3(i, 2, 0)).w * saturate(2.5 - (d + re) / max(re, 1e-4));
+    }
+    _Vol[id] = float4(saturate(clamp(best, -_Off.w, _Off.w) / (2 * _Off.w) + 0.5), saturate(rad / 0.32), saturate(dmg / 16), 0);
+}

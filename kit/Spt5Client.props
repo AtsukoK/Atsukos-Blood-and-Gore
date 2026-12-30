@@ -1,0 +1,25 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Spt5Dir Condition="'$(Spt5Dir)'==''">G:/Games/SPT-5 Server</Spt5Dir>
+    <NoWarn>$(NoWarn);CS0436;CS1701;CS1702;MSB3277</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Spt5Dir)/BepInEx/core/BepInEx.Core.dll" Private="false" />
+    <Reference Include="$(Spt5Dir)/BepInEx/core/BepInEx.Unity.IL2CPP.dll" Private="false" />
+    <Reference Include="$(Spt5Dir)/BepInEx/core/BepInEx.Unity.Common.dll" Private="false" />
+    <Reference Include="$(Spt5Dir)/BepInEx/core/Il2CppInterop.Runtime.dll" Private="false" />
+    <Reference Include="$(Spt5Dir)/BepInEx/core/Il2CppInterop.Common.dll" Private="false" />
+    <Reference Include="$(Spt5Dir)/BepInEx/core/0Harmony.dll" Private="false" />
+    <Reference Include="$(Spt5Dir)/BepInEx/interop/*.dll" Private="false" />
+    <Reference Include="$(Spt5Dir)/BepInEx/plugins/sptushonka/SPTushonka.*.dll" Private="false" Condition="'$(UseSpt)'=='true'" />
+    <Reference Include="$(Spt5Dir)/BepInEx/plugins/Fika/Fika.Core.dll" Private="false" Condition="'$(UseFika)'=='true'" />
+  </ItemGroup>
+</Project>

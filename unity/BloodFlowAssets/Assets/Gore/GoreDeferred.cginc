@@ -1,12 +1,12 @@
-// Atsuko's Gore: one own deferred G-buffer pass for the gore shaders (instead of a surface shader: Tarkov's light buffer encoding
-// did not match the surface shader's variant in game - the flesh came out flat grey / black).
-//   RT0 albedo, occlusion 1 | RT1 specular colour, smoothness | RT2 world normal | RT3 light buffer: ambient x albedo
-// _LightBuffer: 0 = as the keyword says (UNITY_HDR_ON), 1 = linear (HDR camera), 2 = exp2(-x) (LDR camera). Set from the plugin.
 #ifndef GORE_DEFERRED_INCLUDED
 #define GORE_DEFERRED_INCLUDED
 #include "UnityCG.cginc"
 
 float _LightBuffer, _AmbientFloor;
+float _BGSrcDbg;
+#ifndef GORE_SRC
+#define GORE_SRC float3(0, 0, 1)
+#endif
 
 struct gv2f
 {
@@ -38,7 +38,6 @@ struct gout
     half4 g3 : SV_Target3;
 };
 
-// the normal bent by a height field given in metres (surface gradient from screen derivatives)
 float3 bumpFromHeight(float3 wp, float3 n, float h)
 {
     float3 dpx = ddx(wp), dpy = ddy(wp);
@@ -49,13 +48,17 @@ float3 bumpFromHeight(float3 wp, float3 n, float h)
     return normalize(abs(det) * n - g);
 }
 
+static float gFill = 0;
 gout gpack(float3 albedo, float smooth, float3 n, float occl)
 {
     gout o;
     o.g0 = half4(saturate(albedo), occl);
     o.g1 = half4(0.045, 0.045, 0.045, saturate(smooth));
     o.g2 = half4(n * 0.5 + 0.5, 1);
-    float3 amb = max(ShadeSH9(float4(n, 1)), _AmbientFloor.xxx) * albedo * occl;
+    float3 amb = max(ShadeSH9(float4(n, 1)), _AmbientFloor.xxx);
+    if (gFill > 0) amb = max(amb, ShadeSH9(float4(-n, 1))) * gFill;
+    amb *= albedo * occl;
+    if (_BGSrcDbg > 0.5) { o.g0 = 0; o.g1 = 0; amb = GORE_SRC; }
     bool ldr = _LightBuffer > 1.5;
 #ifndef UNITY_HDR_ON
     if (_LightBuffer < 0.5) ldr = true;

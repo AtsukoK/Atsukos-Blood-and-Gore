@@ -1,10 +1,3 @@
-# Blood Flow 0.14.6: the impact atlas (Assets/Textures/ImpactAtlas.png) - what a falling drop leaves when it lands.
-# 8 x 8 cells of 512 px (4096 x 4096), rows counted from the BOTTOM (Unity's v):
-#   rows 0-3 (cells 0-31):  straight-down impacts (sheet7, round with spines + satellites), the 32 cleanest of 36
-#   rows 4-7 (cells 32-63): angled impacts (sheet8), heavy end (where the drop hit) at v = 0.22 in the cell, tail and thrown drops +v
-# Only drawn by this mod's own stamp shader (Shaders/BloodStamp.shader), so nothing is hardened: every channel = how much blood
-# there is (raw thickness 0..1, linear); the shader makes the edge and the colour. Thin patches inside the stains stay thin.
-# Usage: python make_impact_atlas.py <Generated sheets dir> <out png> <preview png>
 import sys, os, numpy as np
 from PIL import Image
 
@@ -31,7 +24,6 @@ def cells(d, rows, cols):
     for r in range(rows):
         for c in range(cols):
             cell = d[ys[r]:ys[r + 1], xs[c]:xs[c + 1]].copy()
-            # cut off ink that belongs to a neighbour: keep the 6 px border clean
             cell[:6] = 0; cell[-6:] = 0; cell[:, :6] = 0; cell[:, -6:] = 0
             yield cell
 
@@ -39,12 +31,10 @@ def place(c, fill):
     ys, xs = np.mgrid[0:c.shape[0], 0:c.shape[1]]
     core = c > 0.8
     if core.sum() < 30: core = c > 0.5
-    # the heavy end: for angled stains the biggest solid blob (the lower bulb), not the whole streak
     w = c * core * (ys > np.percentile(ys[core], 40) if fill == 'angled' else 1)
     cy, cx = (ys * w).sum() / w.sum(), (xs * w).sum() / w.sum()
     yy, xx = np.nonzero(c > 0.06)
     if fill == 'angled':
-        # the hit point (heavy end) sits low in the cell, at v = 0.22 (ANGLED_HIT in BloodStamp.shader / World.cs): the tail fills the rest
         up = max(cy - yy.min(), 8); down = max(yy.max() - cy, 8); side = max(np.abs(xx - cx).max(), 8)
         s = min(CELL * 0.74 / up, CELL * 0.2 / down, CELL * 0.46 / side)
         ty, tx = CELL * 0.78, CELL * 0.5
@@ -65,7 +55,6 @@ def place(c, fill):
     return np.clip(cellv, 0, 1)
 
 rnd = [place(c, 'round') for c in cells(load('sheet7_impact_round.jpg'), 6, 6)]
-# the 4 with the least blood out (the odd small ones) go
 rnd = sorted(rnd, key=lambda a: -a.sum())[:32]
 ang = [place(c, 'angled') for c in cells(load('sheet8_impact_angled.jpg'), 4, 8)][:32]
 

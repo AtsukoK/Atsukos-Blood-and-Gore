@@ -2,12 +2,8 @@ using UnityEngine;
 
 namespace Atsuko.Gore
 {
-    // The solid head's pieces carry their place in the head model's own (Blender) space in uv0.xy + uv1.x. ToCore maps a point in the
-    // imported model's root space to that space (fitted on one piece's corners, so it holds whatever axes the importer chose); the
-    // shader's keep balls are given in it. Shared by the plugin and the editor preview.
     public static class HeadMap
     {
-        // the root's space -> the model's own space, from the model's root object (the pieces are its children)
         public static bool Fit(GameObject model, out Matrix4x4 toCore)
         {
             toCore = Matrix4x4.identity;
@@ -20,7 +16,6 @@ namespace Atsuko.Gore
                 m.GetUVs(0, u0); m.GetUVs(1, u1);
                 if (u0.Count != v.Length || u1.Count != v.Length || v.Length < 8) continue;
                 var local = Matrix4x4.TRS(t.localPosition, t.localRotation, t.localScale);
-                // least squares: core = M * root (affine), normal equations per output axis
                 var ata = new double[4, 4]; var atb = new double[4, 3];
                 for (int i = 0; i < v.Length; i++)
                 {
@@ -43,7 +38,6 @@ namespace Atsuko.Gore
             return false;
         }
 
-        // Gauss-Jordan on the 4x4 system, 3 right-hand sides
         static double[,] Solve(double[,] a, double[,] b)
         {
             var m = new double[4, 7];

@@ -4,16 +4,10 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-// Batch mode:
-//   Unity.exe -batchmode -quit -projectPath <this> -executeMethod BloodFlowBuild.Bundle   -> Build/bloodandgore.bundle (blood + gore since 1.0.0)
-//   Unity.exe -batchmode -quit -projectPath <this> -executeMethod BloodFlowBuild.Preview  -> Build/preview_<view>_<time>.png
-//   env BF_VIEW = wall | floor | close | pool (default wall), BF_DEBUG = shader debug mode, BF_TIMES = "0.6,1.5,4,200"
 public static class BloodFlowBuild
 {
     const string Out = "Build";
     static readonly string[] Shaders = { "Assets/Shaders/BloodRun.shader", "Assets/Shaders/BloodPool.shader", "Assets/Shaders/BloodSplat.shader", "Assets/Shaders/BloodWound.shader", "Assets/Shaders/BloodFlesh.shader", "Assets/Shaders/BloodDrop.shader", "Assets/Shaders/BloodStream.shader", "Assets/Shaders/BloodSquib.shader", "Assets/Shaders/BloodMist.shader", "Assets/Shaders/BloodStamp.shader", "Assets/Shaders/BloodCrown.shader", "Assets/Shaders/BloodCutEdge.shader", "Assets/Gore/GoreBodyCopy.shader", "Assets/Shaders/BloodDrag.shader" };
-    // the flesh shader's pictures (colour sRGB + height in alpha, tiling): those whose file is there go into the bundle, made the shader's
-    // default textures; the plugin switches each on (_MuscleOn ...) when it finds it in the bundle
     static readonly (string path, string prop, string on)[] Pics = {
         ("Assets/Textures/FleshGut.png", "_GutTex", null), ("Assets/Textures/FleshMuscle.png", "_MuscleTex", "_MuscleOn"),
         ("Assets/Textures/FleshRibs.png", "_RibTex", "_RibsOn"), ("Assets/Textures/FleshLung.png", "_LungTex", "_LungOn") };
@@ -37,8 +31,6 @@ public static class BloodFlowBuild
             pics.Add((prop, on, tex)); props.Add(prop); texs.Add(tex);
             Debug.Log($"[BloodFlowBuild] picture {path} {tex.width}x{tex.height} {tex.format}");
         }
-        // 1.2.91.16: the dark flesh look's muscle picture (colour sRGB + height, like the others) and the torn rim (data, not sRGB:
-        // r shade, g blood, b wet shine, a cover; unwrapped round its hole, so it repeats across and clamps up)
         foreach (var (path, srgb) in Extra)
         {
             if (!File.Exists(path)) { Debug.Log("[BloodFlowBuild] missing " + path); continue; }
@@ -71,7 +63,6 @@ public static class BloodFlowBuild
         return m;
     }
 
-    // 0.14.6: every shader's compile messages (batch mode does not stop on a broken shader)
     public static void CheckShaders()
     {
         foreach (var path in Shaders)
@@ -96,7 +87,6 @@ public static class BloodFlowBuild
         if (File.Exists(Drips)) names.Add(Drips);
         foreach (var (path, _, _) in Pics) if (File.Exists(path)) names.Add(path);
         foreach (var (path, _) in Extra) if (File.Exists(path)) names.Add(path);
-        // 1.0.0 (Blood & Gore): the gore shaders + models in the same bundle (was gore.bundle, GoreBuild.Bundle)
         GoreBuild.PrepareModels();
         foreach (var a in GoreBuild.Assets) if (File.Exists(a) && !names.Contains(a)) names.Add(a); else if (!File.Exists(a)) Debug.Log("[BloodFlowBuild] gore asset missing: " + a);
         var build = new AssetBundleBuild { assetBundleName = "bloodandgore.bundle", assetNames = names.ToArray() };
@@ -105,7 +95,6 @@ public static class BloodFlowBuild
         if (m == null) EditorApplication.Exit(1);
     }
 
-    // decals in the same layout as the game's DeferredDecalRenderer static meshes (World.cs)
     sealed class Batch
     {
         public readonly List<Vector3> V = new List<Vector3>(), N = new List<Vector3>();
@@ -136,11 +125,9 @@ public static class BloodFlowBuild
 
     static float Rnd(int k, int salt) => Mathf.Repeat(Mathf.Sin(k * 12.9898f + salt * 78.233f) * 43758.5453f, 1f);
 
-    // same as World.SplatBox in the plugin (both use BloodShared/SplatPick.cs)
     static void SplatBox(Vector3 p, Vector3 along, float r, float st, float a, float b, float m, out Vector3 c, out float hx, out float hz, out Vector4 d3)
         => Atsuko.BloodFlow.SplatPick.Box(p, along, r, st, a, b, m, 0, out c, out hx, out hz, out d3);
 
-    // the splat shader's atlas: a linear single-channel distance field, no mips, made the shader's default texture (goes into the bundle)
     const string Atlas = "Assets/Textures/SplatAtlas.png";
     static Texture2D PrepareAtlas()
     {
@@ -162,8 +149,6 @@ public static class BloodFlowBuild
         return tex;
     }
 
-    // 0.14.0: the stamp atlas (tools/make_stamp_atlas.py): blood colour + thickness in alpha, 8 x 8 cells; world spatter (the game's
-    // decal shader, as an own picture) and the squib shader's shapes. sRGB like Tex.cs's pictures, mipmapped (the squib reads a blurred mip)
     const string Stamps = "Assets/Textures/StampAtlas.png";
     static void PrepareStamps()
     {
@@ -183,7 +168,6 @@ public static class BloodFlowBuild
         PrepareDrips();
     }
 
-    // 0.14.23: the wall drip atlas (tools/make_drip_atlas.py): r thickness, g reveal order, linear, two channels (BC5)
     const string Drips = "Assets/Textures/DripAtlas.png";
     static void PrepareDrips()
     {
@@ -191,14 +175,13 @@ public static class BloodFlowBuild
         var ti = (TextureImporter)AssetImporter.GetAtPath(Drips);
         ti.textureType = TextureImporterType.Default; ti.alphaSource = TextureImporterAlphaSource.None; ti.alphaIsTransparency = false;
         ti.sRGBTexture = false; ti.mipmapEnabled = true; ti.wrapMode = TextureWrapMode.Clamp; ti.filterMode = FilterMode.Trilinear; ti.anisoLevel = 4;
-        ti.maxTextureSize = 4096; ti.isReadable = false; ti.npotScale = TextureImporterNPOTScale.None;   // 0.14.24: 4096 x 2048
+        ti.maxTextureSize = 4096; ti.isReadable = false; ti.npotScale = TextureImporterNPOTScale.None;
         var ps = ti.GetDefaultPlatformTextureSettings(); ps.maxTextureSize = 4096; ps.format = TextureImporterFormat.BC5; ps.textureCompression = TextureImporterCompression.CompressedHQ; ti.SetPlatformTextureSettings(ps);
         ti.SaveAndReimport();
         var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(Drips);
         Debug.Log($"[BloodFlowBuild] drips {tex.width}x{tex.height} {tex.format}");
     }
 
-    // 0.14.6: the impact atlas (tools/make_impact_atlas.py): raw blood thickness in every channel, linear, one channel kept (BC4)
     const string Impacts = "Assets/Textures/ImpactAtlas.png";
     static void PrepareImpacts()
     {
@@ -213,7 +196,6 @@ public static class BloodFlowBuild
         Debug.Log($"[BloodFlowBuild] impacts {tex.width}x{tex.height} {tex.format}");
     }
 
-    // 0.14.0: the wound burst (squib) at 6 ages, 3 kinds of cell (medium, large, spray), in front of a grey wall -> Build/preview_squib.png
     public static void PreviewSquib()
     {
         PrepareStamps();
@@ -258,9 +240,6 @@ public static class BloodFlowBuild
         Debug.Log("[BloodFlowBuild] squib preview written");
     }
 
-    // 0.14.2: the blood mist cloud at 6 ages (2 rows, different seeds) in front of a grey wall -> Build/preview_mist.png
-    // 1.2.42: the mist before (top: old shader copy, 3 s life, rounding out) and after (bottom: 0.9 s, stays stretched, ragged), the
-    // same moments in seconds left to right; the plume goes up the picture
     public static void PreviewMistCompare()
     {
         Directory.CreateDirectory(Out);
@@ -405,21 +384,19 @@ public static class BloodFlowBuild
             case "splat": cam.transform.position = new Vector3(0.05f, 0.42f, -0.3f); cam.transform.LookAt(new Vector3(0.05f, 0f, 0.03f)); break;
             case "wallsplat": cam.transform.position = new Vector3(-0.45f, 1.3f, -0.15f); cam.transform.LookAt(new Vector3(-0.4f, 1.25f, 0.4f)); break;
             case "runs": cam.transform.position = new Vector3(0, 1.76f, -0.75f); cam.transform.LookAt(new Vector3(0, 1.76f, 0.4f)); break;
-            case "dragclose": cam.transform.position = new Vector3(-0.55f, 0.55f, -1.25f); cam.transform.LookAt(new Vector3(-0.5f, 0f, -0.7f)); break;   // 1.2.91.6
-            case "drag": cam.transform.position = new Vector3(-0.1f, 1.2f, -2.1f); cam.transform.LookAt(new Vector3(-0.35f, 0f, -0.75f)); break;   // 1.2.91.6
+            case "dragclose": cam.transform.position = new Vector3(-0.55f, 0.55f, -1.25f); cam.transform.LookAt(new Vector3(-0.5f, 0f, -0.7f)); break;
+            case "drag": cam.transform.position = new Vector3(-0.1f, 1.2f, -2.1f); cam.transform.LookAt(new Vector3(-0.35f, 0f, -0.75f)); break;
             case "pool": cam.transform.position = new Vector3(0.2f, 0.7f, -0.9f); cam.transform.LookAt(new Vector3(0, 0, -0.35f)); break;
             default: cam.transform.position = new Vector3(0, 1.2f, -1.4f); cam.transform.LookAt(new Vector3(0, 1.0f, 0.4f)); break;
         }
         var rt = new RenderTexture(1000, 750, 24, RenderTextureFormat.ARGBHalf);
         cam.targetTexture = rt;
 
-        // runs on the wall face (z = 0.4, facing -z), from 0 s
         Vector3 wn = Vector3.back, down = Vector3.down, wr = Vector3.Cross(wn, down).normalized;
         var runs = new Batch();
         var rr = new[] { new Vector4(-0.9f, 1.75f, 0.012f, 0.9f), new Vector4(-0.45f, 1.7f, 0.018f, 0.6f), new Vector4(-0.1f, 1.8f, 0.008f, 0.75f), new Vector4(0.25f, 1.65f, 0.014f, 0.45f), new Vector4(0.6f, 1.75f, 0.011f, 1.0f), new Vector4(0.95f, 1.6f, 0.02f, 0.3f) };
         if (view == "runs")
         {
-            // 0.14.34: 8 straight runs, different seeds (styles: line / split / dotted), box as World.PutStreak (4 w wide, 1.6 w margins)
             float so = float.TryParse(System.Environment.GetEnvironmentVariable("BF_SEED"), out var sv) ? sv : 0f;
             for (int k = 0; k < 8; k++)
             {
@@ -433,15 +410,12 @@ public static class BloodFlowBuild
         {
             var p = new Vector3(rr[k].x, rr[k].y, 0.4f);
             float w = rr[k].z, len = rr[k].w;
-            // runs 1, 3, 4 bent by the drop's speed (as World.PutStreak): tan0, k
             float tan0 = k == 1 ? 2.5f : k == 3 ? -1.5f : k == 4 ? 3.7f : 0f, kb = k == 4 ? 0.07f : 0.045f;
             float X = tan0 * kb * (1f - Mathf.Exp(-len / kb));
             runs.Add(p + down * (len * 0.5f) + wr * (X * 0.5f), new Vector3(w * 4f + Mathf.Abs(X), 0.2f, len * 0.5f + w * 1.6f), wr, wn, down, new Vector4(0f, len / 0.3f, (k % 2 == 0 ? 1 : -1) * (1.3f + k * 2.7f), w), new Vector4(tan0, kb, X * 0.5f, 0f));
         }
-        // a run that reaches the floor (ends 1 cm above it) at x = -0.2
         runs.Add(new Vector3(-0.2f, 0.55f, 0.4f) + down * 0.27f, new Vector3(0.035f, 0.2f, 0.27f + 0.014f), wr, wn, down, new Vector4(0f, 1.8f, 7.7f, 0.014f));
 
-        // splats: on the wall a row of hits from square on to glancing, on the floor drops and a few glancing ones
         var splats = new Batch();
         for (int k = 0; k < 7; k++)
         {
@@ -463,13 +437,11 @@ public static class BloodFlowBuild
             splats.Add(c, new Vector3(hx, 0.1f, hz), right, Vector3.up, along, new Vector4(0f, st, 1.1f + k * 2.3f, R), d3);
         }
 
-        // pools on the floor: a big one (body pool, 4 arms), a small one at the foot of the run, one with 2 long arms down a slope
         var pools = new Batch();
         AddPool(pools, new Vector3(0.1f, 0, -0.35f), 0.28f, 4f, 5.5f, new[] { 0.3f, 1.9f, 3.4f, 4.9f }, new[] { 0.45f, 0.3f, 0.5f, 0.25f }, 0.85f);
         AddPool(pools, new Vector3(-0.2f, 0, 0.385f), 0.035f, 1.5f, 2.2f, new[] { 3.3f, 0f, 0f, 0f }, new[] { 0.05f, 0, 0, 0 }, 1f, 1.8f);
         AddPool(pools, new Vector3(-0.75f, 0, -0.25f), 0.14f, 3f, 8.3f, new[] { 4.5f, 5.1f, 0f, 0f }, new[] { 0.5f, 0.35f, 0, 0 }, 0.9f);
 
-        // wounds on a torso-like capsule standing in front of the wall (cloth colour), entry and exit, small and big
         var torso = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         torso.transform.position = new Vector3(0, 1.0f, -0.25f);
         torso.transform.localScale = new Vector3(0.34f, 0.45f, 0.34f);
@@ -490,14 +462,13 @@ public static class BloodFlowBuild
             wounds.Add(c, new Vector3(R * 3f, 0.05f, halfZ), wrt, n, dn, new Vector4(0f, R, (1.7f + k * 3.1f) * wp[k].w, 40f), new Vector4(trail, 0.25f, 0, 0));
         }
 
-        // layered flesh wounds (Flesh.cs / BloodFlesh.shader): a deep chest one (4 blobs), a fresh small one, a belly one, a side one
         var flesh = new Batch();
         var fp = new[] {
             (new Vector2(-0.06f, 1.16f), 1, new[] { 2.4f, 1.6f, 1.1f, 0.9f }, new[] { new Vector2(0, 0), new Vector2(0.03f, 0.025f), new Vector2(-0.035f, -0.02f), new Vector2(0.01f, -0.045f) }),
             (new Vector2(0.1f, 1.28f), 1, new[] { 0.8f, 0, 0, 0 }, new[] { Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero }),
             (new Vector2(0.06f, 0.86f), 2, new[] { 3.4f, 2.0f, 0, 0 }, new[] { Vector2.zero, new Vector2(-0.03f, 0.02f), Vector2.zero, Vector2.zero }),
             (new Vector2(0.13f, 1.05f), 0, new[] { 1.3f, 0.9f, 0, 0 }, new[] { Vector2.zero, new Vector2(0.0f, 0.03f), Vector2.zero, Vector2.zero }) };
-        int kindAll = int.TryParse(System.Environment.GetEnvironmentVariable("BF_FLESHKIND"), out var ka) ? ka : -1;   // every patch this kind (4 = head)
+        int kindAll = int.TryParse(System.Environment.GetEnvironmentVariable("BF_FLESHKIND"), out var ka) ? ka : -1;
         foreach (var (xy, kind0, st, cs) in fp)
         {
             int kind = kindAll >= 0 ? kindAll : kind0;
@@ -509,7 +480,6 @@ public static class BloodFlowBuild
                 new Vector4(cs[0].x, cs[0].y, cs[1].x, cs[1].y), new Vector4(cs[2].x, cs[2].y, cs[3].x, cs[3].y), new Vector4(st[0], st[1], st[2], st[3]));
         }
 
-        // 1.2.91.6 drag marks (as World.PutDrag): a curving trail out of a pool, 0.3 m pieces, wetness running out over the way
         var drags = new Batch();
         if (view == "drag" || view == "dragclose")
         {
@@ -548,7 +518,7 @@ public static class BloodFlowBuild
         cam.AddCommandBuffer(CameraEvent.BeforeLighting, buf);
 
         Shader.SetGlobalFloat("_BloodFlowDebug", dbgMode);
-        Shader.SetGlobalFloat("_FleshHeadBrain", System.Environment.GetEnvironmentVariable("BF_HEADBRAIN") == "1" ? 1f : 0f);   // 1.2.41
+        Shader.SetGlobalFloat("_FleshHeadBrain", System.Environment.GetEnvironmentVariable("BF_HEADBRAIN") == "1" ? 1f : 0f);
         foreach (float time in times)
         {
             Shader.SetGlobalFloat("_BloodFlowTime", time);
@@ -567,7 +537,6 @@ public static class BloodFlowBuild
         Debug.Log("[BloodFlowBuild] previews written");
     }
 
-    // a pool like World.PutPool writes it
     static void AddPool(Batch b, Vector3 c, float maxR, float tau, float seed, float[] ang, float[] len, float aspect, float startAt = 0f)
     {
         float reach = maxR * 1.6f;
@@ -579,7 +548,6 @@ public static class BloodFlowBuild
 
     static float Tone(float v) => Mathf.Pow(Mathf.Clamp01(v / (1f + v)) * 1.6f, 1f / 2.2f);
 
-    // the same box layout as the game's DeferredDecalMeshHelper.GenerateVerts / GenerateTrigs
     static void Box(Vector3[] a, Vector3 p, Vector3 s, Vector3 r, Vector3 u, Vector3 f)
     {
         Vector3 v1 = p - r * s.x - u * s.y + f * s.z, v2 = p + r * s.x - u * s.y + f * s.z, v3 = p + r * s.x - u * s.y - f * s.z, v4 = p - r * s.x - u * s.y - f * s.z;

@@ -1,10 +1,3 @@
-// Shared by Blood Flow's decal shaders. They are drawn by the game's DeferredDecalRenderer (built-in deferred, BeforeLighting,
-// targets GBuffer0-2 + emission/HDR, _NormalsCopy = copy of GBuffer2), one box per decal, mesh in world space (identity matrix).
-// The game's decal boxes face INWARDS (DeferredDecalMeshHelper), so a pass uses Cull Back + ZTest GEqual: the far sides.
-//   vertex      = box corner
-//   normal      = half size of the box: x across, y depth (along the surface normal), z along
-//   uv0/uv1/uv2 = xyz the box's right / up (surface normal) / along axes, w = box centre x / y / z
-//   tangent     = per kind (see each shader); uv3..uv5 = more per-kind data
 #ifndef BLOODFLOW_COMMON
 #define BLOODFLOW_COMMON
 #include "UnityCG.cginc"
@@ -12,17 +5,14 @@
 UNITY_DECLARE_DEPTH_TEXTURE(_CameraDepthTexture);
 sampler2D _NormalsCopy;
 float _BloodFlowTime, _BloodFlowDebug;
-// 1.0.65: 1 = blood never dries or darkens (setting "Blood dries and darkens" off); set as a global by the plugin
 float _BloodFlowNoDry;
-// 1.2.57: "Blood drying time" (x the seconds each kind takes to dry; 0 = unset = 1) and "Old blood turns lighter" (0-1), globals set by
-// the plugin. bfAge01 = how far along drying is (0-1) BEFORE the darkening switch: lightening follows the same clock even with darkening off.
 float _BloodFlowDryMul, _BloodFlowLighten;
 static float bfAge01 = 0;
 float BFDryTime(float t) { return max(t * (_BloodFlowDryMul > 0 ? _BloodFlowDryMul : 1), 1); }
 half3 BFLighten(half3 c)
 {
     half3 l = c * 1.9 + 0.035;
-    l = lerp(l, dot(l, half3(0.3, 0.59, 0.11)).xxx, 0.3);   // paler and a little washed out, like old thin blood
+    l = lerp(l, dot(l, half3(0.3, 0.59, 0.11)).xxx, 0.3);
     return lerp(c, l, saturate(bfAge01 * _BloodFlowLighten));
 }
 float _Brightness, _DryTime;
@@ -83,7 +73,6 @@ float vnoise2(float2 p)
     t = t * t * (3 - 2 * t);
     return lerp(lerp(hash2(i), hash2(i + float2(1, 0)), t.x), lerp(hash2(i + float2(0, 1)), hash2(i + float2(1, 1)), t.x), t.y);
 }
-// a point of the box frame (x across, y along) in a frame turned by a (1.2.91.18 streaks apart from their wound)
 float2 bfTurn(float2 p, float a) { float s, c; sincos(a, s, c); return float2(p.x * c - p.y * s, p.x * s + p.y * c); }
 float smin(float a, float b, float k)
 {
@@ -91,25 +80,18 @@ float smin(float a, float b, float k)
     return lerp(b, a, h) - k * h * (1 - h);
 }
 
-// the surface point behind this pixel, in the decal's own frame (x across, y off the surface, z along), metres
 struct Surf
 {
-    float3 l;      // local position
-    float3 n;      // the surface's own normal (from the G-buffer)
+    float3 l;
+    float3 n;
     float2 uv;
-    float facing;  // 1 = the surface faces the way the decal does
-    float3 w;      // world position (1.1.12)
+    float facing;
+    float3 w;
 };
 
-// 1.1.12: Gore's openings into the body (tubes, world space; Bodies.PushOpenings): flesh / wound paint is left out inside them so
-// the ribs and organs seen through an opening stay clean, while the paint round the opening stays
 float4 _BFOpenA[32];
 float4 _BFOpenB[32];
 float _BFOpenCount;
-// 1.2.91.18: the shader holes as the clothes draw them (Gore/GoreBodyCopy.shader bodyHoles: the same ovals, the same edge noise; keep the
-// two alike). bfHoleField = how far this point is from the nearest hole's torn edge (m): < 0 = the cloth is gone here (or this is
-// something deeper, seen through the hole); 1 = no hole near. far = how far round a hole the edge is worked out; n = the surface's
-// normal: a surface facing the way the hole goes in is the other side of the body, not something inside
 float4 _BFHoleA[40];
 float4 _BFHoleB[40];
 float4 _BFHoleC[40];
@@ -143,10 +125,9 @@ float bfHoleField(float3 wp, float3 n, float around)
         float3 v = cross(w, u);
         float x = dot(o, u), y = dot(o, v);
         float d = max(length(float3(x / s, y, dot(o, w))), 1e-5);
-        float m = length(float2(x, y)) / d;                 // oval measure -> metres along the line from the middle
+        float m = length(float2(x, y)) / d;
         if (d < r * 0.69) { best = min(best, (d - r * 0.7) * m); continue; }
-        if ((d - r * 1.31) * m >= best) continue;           // 1.2.91.26: a nearer edge is known already: no noise needed (same result)
-        // the edge noise read at this point near the edge (exactly what the cloth does), past it at the edge on the same line
+        if ((d - r * 1.31) * m >= best) continue;
         float3 q = float3(float2(x, y) * min(1, r * 1.31 / d), dot(wp - a, w));
         float seed = _BFHoleC[i].w;
         float e = r * (0.7 + 0.4 * bfNoise3(q / max(r * 0.9, 1e-4) + seed) + 0.2 * bfNoise3(q / max(r * 0.25, 1e-4) + seed * 1.7 + 11));
@@ -154,7 +135,6 @@ float bfHoleField(float3 wp, float3 n, float around)
     }
     return best;
 }
-// 1.2.91.28: the same answer as bfHoleField(wp, n, 0) < 0, but it stops at the first hole this point is in and works out no distances
 bool bfInHole(float3 wp, float3 n)
 {
     bool hit = false;
@@ -186,8 +166,6 @@ bool bfInHole(float3 wp, float3 n)
     }
     return hit;
 }
-// 1.2.91.26 (user, VR: one shredded body up close costs 20-30 fps): the hole field was worked out again for EVERY opening this point lies
-// in (up to 32 x 40 holes with noise, for each decal on the pixel). It does not depend on the opening: once is enough, same result
 void bfOpenings(float3 wp, float3 n)
 {
     bool paint = _BFHolePaint > 0.5, inExact = false, gone = false;
@@ -198,7 +176,6 @@ void bfOpenings(float3 wp, float3 n)
         float t = saturate(dot(wp - a, ab) / max(dot(ab, ab), 1e-8));
         float3 q = wp - (a + ab * t);
         if (dot(q, q) >= _BFOpenA[i].w * _BFOpenA[i].w) continue;
-        // 1.2.91.18: shader holes (w 1): only where the cloth is gone, so cloth left in the opening keeps its blood
         if (_BFOpenB[i].w < 0.5) { gone = true; break; }
         inExact = true;
     }
@@ -206,8 +183,6 @@ void bfOpenings(float3 wp, float3 n)
     if (gone) clip(-1);
 }
 
-// 1.2.83: surfacePos = the depth read and the box test only; bfNormal reads the G-buffer normal and the facing. A shader that calls them
-// apart does its own (cheap) picture test in between, so empty parts of the box never read the normal. surface() = both, as before.
 Surf surfacePos(v2f i)
 {
     Surf s;
@@ -235,8 +210,6 @@ Surf surface(v2f i)
     return s;
 }
 
-// 1.2.91.26: clip() only drops the result, the rest of the shader still runs. Up close most pixels of a box are outside it or face away:
-// the shaders ask this before their costly parts
 bool bfLive(Surf s, v2f i) { return all(abs(s.l) <= i.size) && s.facing > 0.01; }
 
 struct fo
@@ -247,13 +220,11 @@ struct fo
     half4 g3 : SV_Target3;
 };
 
-// cov = how much blood covers the pixel (0-1), thick = how deep it is (0-1), grad = d(thickness-ish)/d(x,z) for the bump,
-// bump = how strongly that tips the normal, dry = 0 fresh .. 1 dried
 fo bloodOut(v2f i, Surf s, float cov, float thick, float2 grad, float bump, float dry)
 {
     half3 col = lerp(_Fresh.rgb, _Dark.rgb, saturate(thick * 1.2));
     col = lerp(col, _Dry.rgb * lerp(1.2, 0.8, thick), dry);
-    col = BFLighten(col) * _Brightness;   // 1.2.57
+    col = BFLighten(col) * _Brightness;
     float3 bn = normalize(s.n + (i.r.xyz * grad.x + i.f.xyz * grad.y) * bump);
     float gloss = lerp(lerp(0.78, 0.95, saturate(thick * 2)), 0.4, dry);
     fo o;

@@ -1,6 +1,3 @@
-// Batch mode:
-//   Unity.exe -batchmode -quit -projectPath <this> -executeMethod GoreBuild.Bundle   -> Build/gore.bundle
-//   Unity.exe -batchmode -quit -projectPath <this> -executeMethod GoreBuild.Preview  -> Build/gore_<view>.png (GORE_VIEW = hole | cut | far)
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -22,16 +19,17 @@ public static class GoreBuild
     const string HeadD = "Assets/Gore/Models/Head/";
     const string HeadShader = "Assets/Gore/GoreHead.shader";
     internal static readonly string[] Assets = {
-        FleshShader, "Assets/Gore/GoreMeat.shader", BoneShader, HeadShader, "Assets/Gore/GoreSkinWet.shader", "Assets/Gore/GoreBodyCopy.shader", HeadD + "head_core.fbx", HeadD + "head_field.asset",
+        FleshShader, "Assets/Gore/GoreMeat.shader", "Assets/Gore/GoreSolid.shader", "Assets/Gore/GoreSolidIn.shader", "Assets/Gore/GoreSolidHead.shader", BoneShader, HeadShader, "Assets/Gore/GoreSkinWet.shader", "Assets/Gore/GoreBodyCopy.shader", "Assets/Gore/GoreVoxel.compute", HeadD + "head_core.fbx", HeadD + "head_field.asset",
         Skull + "skull_pieces.fbx", Skull + "skull.fbx", Skull + "skull_basecolor.png", Skull + "skull_normal.png", Skull + "skull_roughness.png",
         Meat + "meat.fbx", Meat + "meat_basecolor.png", Meat + "meat_normal.png", Meat + "meat_roughness.png",
         BoneM + "bone.fbx", BoneM + "bone_basecolor.png", BoneM + "bone_normal.png", BoneM + "bone_roughness.png",
         Brain + "brain.fbx", Brain + "brain_pieces.fbx", Brain + "brain_basecolor.png", Brain + "brain_normal.png", Brain + "brain_roughness.png",
         TorsoD + "torso_pieces.fbx", TorsoD + "torso_basecolor.png", TorsoD + "torso_normal.png", TorsoD + "torso_roughness.png",
         GutsD + "guts_pieces.fbx", GutsD + "guts_basecolor.png", GutsD + "guts_normal.png", GutsD + "guts_roughness.png",
-        StripD + "strips.fbx", StripD + "strips_basecolor.png", StripD + "strips_normal.png", StripD + "strips_roughness.png" };
+        StripD + "strips.fbx", StripD + "strips_basecolor.png", StripD + "strips_normal.png", StripD + "strips_roughness.png",
+        TexD + "BGWoundCol.png", TexD + "BGWoundMask.png", TexD + "BGFlesh.png", TexD + "BGFleshN.png", TexD + "BGBloodMaps.png" };
+    const string TexD = "Assets/Gore/Textures/";
 
-    // models: no materials of their own (the plugin makes them), meshes kept as they are; normal maps as normal maps, roughness linear
     internal static void PrepareModels()
     {
         MakeHeadField();
@@ -41,7 +39,6 @@ public static class GoreBuild
                 string a = f.Replace('\\', '/');
                 if (a.EndsWith(".fbx") && a.Contains("/Head/"))
                 {
-                    // the solid head: its uv0 / uv1 are places in the head, never to be touched
                     var mi = (ModelImporter)AssetImporter.GetAtPath(a);
                     mi.materialImportMode = ModelImporterMaterialImportMode.None; mi.importAnimation = false; mi.isReadable = true;
                     mi.globalScale = 1; mi.useFileScale = true; mi.meshCompression = ModelImporterMeshCompression.Off;
@@ -65,10 +62,21 @@ public static class GoreBuild
                     ti.SaveAndReimport();
                 }
             }
+        if (Directory.Exists(TexD))
+            foreach (var f in Directory.GetFiles(TexD, "*.png"))
+            {
+                string a = f.Replace('\\', '/');
+                var ti = (TextureImporter)AssetImporter.GetAtPath(a);
+                if (ti == null) continue;
+                ti.textureType = TextureImporterType.Default; ti.sRGBTexture = false; ti.mipmapEnabled = true; ti.maxTextureSize = 2048;
+                ti.alphaSource = TextureImporterAlphaSource.FromInput; ti.alphaIsTransparency = false;
+                ti.wrapMode = a.Contains("Wound") ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
+                ti.textureCompression = TextureImporterCompression.CompressedHQ;
+                ti.SaveAndReimport();
+            }
         AssetDatabase.Refresh();
     }
 
-    // the solid head's layer field: head_field.bytes (RGBA8, x fastest) -> a Texture3D asset; head_field.txt -> HeadField.cginc
     static void MakeHeadField()
     {
         var info = File.ReadAllText(HeadD + "head_field.txt").Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries);
@@ -120,10 +128,8 @@ public static class GoreBuild
         var lamp = new GameObject("lamp").AddComponent<Light>(); lamp.type = LightType.Point; lamp.range = 4; lamp.intensity = 1.2f; lamp.transform.position = new Vector3(0.4f, 1.6f, -0.8f);
         RenderSettings.ambientMode = AmbientMode.Flat; RenderSettings.ambientLight = new Color(0.3f, 0.3f, 0.33f);
 
-        // a torso: capsule, a copy of its mesh with holes cut by GoreMesh.CutHole, a bowl in each
         var torso = new GameObject("torso");
         var tmf = torso.AddComponent<MeshFilter>(); var tmr = torso.AddComponent<MeshRenderer>(); tmr.sharedMaterial = cloth;
-        // an elliptic tube with ~2 cm triangles, like the game's bodies
         var mesh = Tube(0.18f, 0.13f, 0.75f, 40, 72);
         tmf.sharedMesh = mesh;
         torso.transform.position = new Vector3(0, 0.65f, 0);
@@ -131,7 +137,6 @@ public static class GoreBuild
         float[] radii = { 0.045f, 0.06f };
         for (int k = 0; k < holes.Length; k++)
         {
-            // where the front of the torso is at that height
             var from = new Vector3(holes[k].x, holes[k].y, -1f);
             var mc = torso.AddComponent<MeshCollider>(); mc.sharedMesh = mesh; Physics.SyncTransforms();
             if (!Physics.Raycast(from, Vector3.forward, out var h, 2f)) { Debug.Log("[GoreBuild] no hit " + k); continue; }
@@ -149,7 +154,6 @@ public static class GoreBuild
             GoreMesh.FitLip(bm, bowl.transform.localToWorldMatrix, wv, h.point, radii[k]);
         }
 
-        // an arm: cylinder cut through, a cap on the stump and one on the piece that fell
         var arm = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
         Object.DestroyImmediate(arm.GetComponent<Collider>());
         arm.GetComponent<Renderer>().sharedMaterial = skin;
@@ -199,9 +203,6 @@ public static class GoreBuild
         return m;
     }
 
-    // the fractured skull, pieces pushed a little apart, and a few meat chunks lying on the floor
-    // 1.2.48: the guts at rest (rest0 = wobble off, rest1 = kick long faded: must be the same picture) and at 5 moments after a kick
-    // (the mod's default 1.8 cm, and one at the x3 setting) -> Build/gore_wob_*.png; + the shader's compile messages
     public static void WobblePreview()
     {
         PrepareModels();
@@ -235,7 +236,7 @@ public static class GoreBuild
         Shot("x3", 0.1f, 0.035f, 1f);
         if (System.Environment.GetEnvironmentVariable("WOB_ANIM") == "1")
         {
-            string[] nm = { "s1", "s2" }; float[] am = { 0.012f, 0.024f };   // a rifle hit (0.011-0.013) at strength 1 and 2
+            string[] nm = { "s1", "s2" }; float[] am = { 0.012f, 0.024f };
             for (int k = 0; k < 2; k++) for (int f = 0; f < 36; f++) Shot("anim_" + nm[k] + "_" + f.ToString("00"), f / 24f - 0.08f, am[k], 1f);
             var ribs = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(TorsoD + "torso_pieces.fbx")); ribs.transform.position = g.transform.position - Vector3.up * 0.01f;
             var tm = new[] { Bone(TorsoD, "torso", 0, 0.8f, 3), Bone(TorsoD, "torso", 1, 0.8f, 3), Bone(TorsoD, "torso", 2, 0.8f, 3) };
@@ -278,7 +279,6 @@ public static class GoreBuild
             g.transform.localScale = Vector3.one * (0.7f + 0.25f * k);
             foreach (var r in g.GetComponentsInChildren<MeshRenderer>()) { var sm = new Material[r.GetComponent<MeshFilter>().sharedMesh.subMeshCount]; for (int s = 0; s < sm.Length; s++) sm[s] = meatM; r.sharedMaterials = sm; }
         }
-        // the brain inside the skull (whole, so it shows through the gaps), brain chunks and a broken bone on the floor
         var brainM = new[] { Bone(Brain, "brain", 0, 0.35f, 7), Bone(Brain, "brain", 1, 0.35f, 7), Bone(Brain, "brain", 3, 0.3f, 8) };
         brainM[0].SetColor("_Tint", new Color(0.7f, 0.55f, 0.55f));
         var brain = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(Brain + "brain.fbx"));
@@ -301,8 +301,6 @@ public static class GoreBuild
         Render(cam, view);
     }
 
-    // the ribcage + organs with a tunnel clipped through them front to back (GoreCut.cginc), a bright wall behind: see-through check.
-    // GORE_VIEW = tunnel (half deep) | tunnelthrough (all the way)
     static void TunnelPreview(string view)
     {
         PrepareModels();
@@ -323,7 +321,6 @@ public static class GoreBuild
         all.AddRange(ribs.GetComponentsInChildren<Renderer>()); all.AddRange(guts.GetComponentsInChildren<Renderer>());
         var b = new Bounds(all[0].bounds.center, Vector3.zero); foreach (var r in all) b.Encapsulate(r.bounds);
         Debug.Log($"[GoreBuild] torso bounds {b.center} size {b.size}");
-        // the model's front: -z or +z? shoot along +z from the front (camera at -z)
         Vector3 inw = Vector3.forward, start = new Vector3(b.center.x + 0.02f, b.center.y + 0.06f, b.min.z - 0.01f);
         float depth = through ? b.size.z + 0.04f : b.size.z * 0.5f, rad = 0.055f;
         var mpb = new MaterialPropertyBlock();
@@ -341,8 +338,6 @@ public static class GoreBuild
         Render(cam, view);
     }
 
-    // the solid head. GORE_VIEW = headcut: the pieces on one side taken away (the layers in section) | headhole: pieces shot out
-    // round a point on the side with a keep ball (as on a head in game), two of them flying
     static void HeadPreview(string view)
     {
         PrepareModels();
@@ -368,7 +363,6 @@ public static class GoreBuild
         }
         else
         {
-            // a wound on the +x side: the pieces within 4.5 cm of it gone, a keep ball of 8 cm round it, two pieces thrown aside
             Vector3 hit = new Vector3(b.max.x, b.center.y + 0.02f, b.center.z - 0.01f);
             int gone = 0;
             foreach (var r in rs)

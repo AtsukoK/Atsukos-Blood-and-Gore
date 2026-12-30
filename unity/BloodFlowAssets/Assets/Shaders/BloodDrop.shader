@@ -1,5 +1,3 @@
-// Blood Flow: a drop of blood in the air (Airborne.cs draws them instanced: thousands in a few calls). A small stretched ball, dark red and
-// wet, lit by the scene (the same own deferred G-buffer pass as Atsuko's Gore's shaders: Tarkov's light buffer encoding, _LightBuffer).
 Shader "Atsuko/BloodFlow/Drop"
 {
     Properties
@@ -38,7 +36,6 @@ Shader "Atsuko/BloodFlow/Drop"
             gout df(dvo i)
             {
                 float3 n = normalize(i.wn);
-                // a little darker at the tail (thicker blood trails behind)
                 float3 c = _Color.rgb * lerp(0.7, 1.15, saturate(i.lp.z + 0.5));
                 return gpack(c, _Smooth, n, 1);
             }

@@ -1,4 +1,3 @@
-# Cuts the Gemini black-on-white splat sheet into shapes: blobs per row band (big ones), small droplets joined to the nearest big one.
 import sys, numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as nd

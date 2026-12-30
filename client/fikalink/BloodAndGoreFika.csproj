@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><AssemblyName>Atsuko.BloodAndGore.Fika</AssemblyName><Version>2.0.0</Version><UseFika>true</UseFika><UseSpt>true</UseSpt></PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)../../kit/Spt5Client.props" />
+</Project>

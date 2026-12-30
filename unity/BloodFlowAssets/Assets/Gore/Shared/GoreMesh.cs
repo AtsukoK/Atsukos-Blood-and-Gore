@@ -1,5 +1,3 @@
-// Atsuko's Gore: mesh work shared by the plugin (src/, compiled in) and the Unity preview (this project).
-// Plain UnityEngine only.
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -13,7 +11,6 @@ namespace Atsuko.Gore
             return h - Mathf.Floor(h);
         }
 
-        // smooth noise 0..1 over space (cell size 1)
         public static float Noise(Vector3 p, float seed)
         {
             Vector3 i = new Vector3(Mathf.Floor(p.x), Mathf.Floor(p.y), Mathf.Floor(p.z));
@@ -25,26 +22,16 @@ namespace Atsuko.Gore
             return Mathf.Lerp(Mathf.Lerp(x00, x10, f.y), Mathf.Lerp(x01, x11, f.y), f.z);
         }
 
-        // 1.0.31 (user: cuts were very jagged): a CLEAN hole. The old CutHole dropped every triangle that touched the ragged ball, so
-        // the edge was a saw of whole triangles. Here every triangle across the edge is split where the edge crosses it (new vertices
-        // on its sides, all of their data blended: uvs, normals, tangents, colours, bone weights, blend shapes), so the edge is a
-        // smooth line through the mesh. The ball: radius r with a gentle wobble ('rough' = +- share of r, low frequency).
         public static int CutHoleClean(Mesh mesh, Vector3[] worldVerts, Vector3 p, float r, float seed, float rough)
         {
             float sc = Mathf.Max(r * 1.1f, 1e-3f);
-            // 1.0.85: big triangles round the edge are split first, so the hole is round where the mesh is coarse
-            // 1.0.88 (user: stutter while cutting): refine + cut in memory, ONE mesh write (was two), none when nothing is cut
             return RefineAndCut(mesh, worldVerts, w => Mathf.Abs((w - p).magnitude - r) - r * rough, RefineEdge(r),
                 w => (w - p).magnitude - r * (1f + rough * 2f * (Noise(w / sc, seed) - 0.5f)), r * (1.5f + rough), p);
         }
 
-        // a clean tube through something thick (gear): within 'inward' behind p to 2 cm in front, round the line along n
         public static int CutTubeClean(Mesh mesh, Vector3[] worldVerts, Vector3 p, Vector3 n, float r, float inward, float seed, float rough)
         {
             float sc = Mathf.Max(r * 1.1f, 1e-3f);
-            // 1.0.85 (user: gear showed the wound's outline but the hole came out ragged / partly or not at all): gear is coarse (a
-            // vest panel can be one 15 cm triangle), and a cut only reaches triangles with a corner inside the circle. Big
-            // triangles round the tube's edge are split first (shared edges, so no cracks), so the hole is cut round every time.
             return RefineAndCut(mesh, worldVerts, w =>
             {
                 Vector3 d = w - p; float along = Vector3.Dot(d, n);
@@ -58,14 +45,10 @@ namespace Atsuko.Gore
             }, -1f, p);
         }
 
-        // 1.0.89: set round cuts of far LOD levels (seen only from afar): the edge is not refined first
         public static bool NoRefine;
-        // 1.0.91: where a cut's time goes (added up; the caller reads and resets them)
         public static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
         public static double TRefine, TClip, TWrite;
         public static int CacheHits;
-        // 1.0.91: every vertex channel of a cut mesh, kept after its write, so the next cut on it appends to these instead of reading
-        // the whole mesh back out of Unity. Dropped when the vertex count no longer matches (something else changed the mesh) or by Forget.
         public static bool KeepData = true;
         internal sealed class Chan
         {
@@ -85,7 +68,6 @@ namespace Atsuko.Gore
         {
             if (!chans.ContainsKey(m)) chanOrder.Add(m); else { chanOrder.Remove(m); chanOrder.Add(m); }
             chans[m] = c;
-            // drop meshes that are gone, then the oldest past the cap
             for (int i = chanOrder.Count - 1; i >= 0; i--) if (chanOrder[i] == null) { chans.Remove(chanOrder[i]); chanOrder.RemoveAt(i); }
             while (chanOrder.Count > ChanMax) { chans.Remove(chanOrder[0]); chanOrder.RemoveAt(0); }
         }
@@ -147,17 +129,13 @@ namespace Atsuko.Gore
             double t1 = Clock.Elapsed.TotalMilliseconds; TRefine += t1 - t0;
             int changed = ClipCore(P, tris, newFrom, sd, reach, near);
             double t2 = Clock.Elapsed.TotalMilliseconds; TClip += t2 - t1;
-            if (changed == 0) return 0;       // the refining is thrown away: the mesh is not touched
+            if (changed == 0) return 0;
             if (newFrom.Count == 0) { for (int s = 0; s < subs; s++) mesh.SetTriangles(tris[s], s, false); TWrite += Clock.Elapsed.TotalMilliseconds - t2; return changed; }
             Write(mesh, n0, newFrom, tris);
             TWrite += Clock.Elapsed.TotalMilliseconds - t2;
             return changed;
         }
 
-        // 1.0.92 (log: refine 61% + clip 16% of all cutting time, gear holes up to 37 ms in one frame): a cut in three parts.
-        // Begin (main thread): copies the triangle lists and the baked points. Run (ANY thread): refine + clip on those copies only
-        // (plain math, no Unity objects). End (main thread): checks the mesh is still the one the copies came from, then writes it.
-        // Same result as CutTubeClean / CutHoleClean (RefineTest checks it).
         public sealed class CutJob
         {
             public Mesh Mesh; public int N0; public int[] IndexCounts;
@@ -165,7 +143,6 @@ namespace Atsuko.Gore
             public System.Func<Vector3, float> Band, Sd; public float MaxEdge, Reach; public Vector3 Near; public bool NoRefine;
             public int Changed, Frame; public double MsBegin, MsRefine, MsClip, MsWrite;
             public System.Exception Error;
-            // perf branch: the mesh's kept channels taken at Begin (null = none kept); the new vertices are blended on the thread (Pr)
             internal Chan C; internal Prep Pr; public double MsPrep; public bool Kept => C != null;
             volatile bool done; public bool Done => done; internal void MarkDone() { done = true; }
         }
@@ -202,14 +179,11 @@ namespace Atsuko.Gore
             var j = new CutJob { Mesh = mesh, N0 = n0, Tris = new List<int>[subs], IndexCounts = new int[subs], P = new List<Vector3>(wv),
                 NewFrom = new List<(int a, int b, float t)>(), Band = band, MaxEdge = maxEdge, Sd = sd, Reach = reach, Near = near, NoRefine = NoRefine };
             for (int s = 0; s < subs; s++) { j.Tris[s] = new List<int>(mesh.GetTriangles(s)); j.IndexCounts[s] = j.Tris[s].Count; }
-            // perf branch: the kept channels go with the job (out of the cache while it runs: a cut on the main thread meanwhile reads
-            // the mesh afresh, and this job then sees the mesh changed and is dropped)
             if (KeepData && chans.TryGetValue(mesh, out var kc) && kc.N == n0) { j.C = kc; chans.Remove(mesh); chanOrder.Remove(mesh); }
             j.MsBegin = Clock.Elapsed.TotalMilliseconds - t0;
             return j;
         }
 
-        // any thread; never throws (the error is kept on the job)
         public static void Run(CutJob j)
         {
             try
@@ -219,7 +193,6 @@ namespace Atsuko.Gore
                 j.MsRefine = w.Elapsed.TotalMilliseconds;
                 j.Changed = ClipCore(j.P, j.Tris, j.NewFrom, j.Sd, j.Reach, j.Near);
                 j.MsClip = w.Elapsed.TotalMilliseconds - j.MsRefine;
-                // perf branch: new vertices blended here too (plain lists), so End only hands the result to Unity
                 if (j.C != null && j.Changed > 0 && j.NewFrom.Count > 0)
                 {
                     j.Pr = Blend(j.C, j.N0, j.NewFrom);
@@ -230,11 +203,9 @@ namespace Atsuko.Gore
             finally { j.MarkDone(); }
         }
 
-        // main thread. Returns the triangles cut, 0 = nothing cut, -1 = the mesh changed meanwhile (nothing written: cut it again)
         public static int End(CutJob j)
         {
             var mesh = j.Mesh;
-            // perf branch: kept channels not blended into (nothing cut, or no new vertices) go back to the cache when the mesh is unchanged
             bool same = mesh != null && mesh.vertexCount == j.N0 && mesh.subMeshCount == j.IndexCounts.Length;
             if (same) for (int s = 0; s < j.IndexCounts.Length; s++) if (mesh.GetIndexCount(s) != (uint)j.IndexCounts[s]) { same = false; break; }
             void GiveBack() { if (j.C != null && j.Pr == null && j.Error == null && same && j.C.N == j.N0 && !chans.ContainsKey(mesh)) Keep(mesh, j.C); j.C = null; }
@@ -249,13 +220,9 @@ namespace Atsuko.Gore
             return j.Changed;
         }
 
-        // cuts away where sd(world) < 0. reach > 0: only vertices within reach of 'near' are looked at (others count as outside).
-        // Returns the triangles that went or were split.
         public static int ClipCut(Mesh mesh, Vector3[] wv, System.Func<Vector3, float> sd, float reach, Vector3 near)
             => RefineAndCut(mesh, wv, null, 0f, sd, reach, near);
 
-        // the cut on lists in memory: P = world points (new ones appended), tris = per-submesh index lists (replaced), newFrom =
-        // how each vertex past the mesh's own came about (appended)
         internal static int ClipCore(List<Vector3> P, List<int>[] tris, List<(int a, int b, float t)> newFrom, System.Func<Vector3, float> sd, float reach, Vector3 near)
         {
             int nv = P.Count;
@@ -275,7 +242,7 @@ namespace Atsuko.Gore
             {
                 long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
                 if (edgeIdx.TryGetValue(key, out int idx)) return idx;
-                float t = d[a] / (d[a] - d[b]);     // a outside (>= 0), b inside (< 0): where the edge crosses 0
+                float t = d[a] / (d[a] - d[b]);
                 t = Mathf.Clamp(t, 0.02f, 0.98f);
                 newFrom.Add((a, b, t));
                 int ni = P.Count; P.Add(Vector3.LerpUnclamped(P[a], P[b], t));
@@ -294,20 +261,17 @@ namespace Atsuko.Gore
                     if (cin == 0) { o.Add(i0); o.Add(i1); o.Add(i2); continue; }
                     changed++;
                     if (cin == 3) continue;
-                    // turn the triangle so the odd one out is first (winding kept)
                     int x, y, z;
                     if (cin == 1) { if (a) { x = i0; y = i1; z = i2; } else if (b) { x = i1; y = i2; z = i0; } else { x = i2; y = i0; z = i1; } }
                     else { if (!a) { x = i0; y = i1; z = i2; } else if (!b) { x = i1; y = i2; z = i0; } else { x = i2; y = i0; z = i1; } }
                     if (cin == 1)
                     {
-                        // x inside, y and z outside: the quad xy-y-z-xz stays
                         int xy = Mid(y, x), xz = Mid(z, x);
                         o.Add(xy); o.Add(y); o.Add(z);
                         o.Add(xy); o.Add(z); o.Add(xz);
                     }
                     else
                     {
-                        // x outside, y and z inside: the corner x-xy-xz stays
                         int xy = Mid(x, y), xz = Mid(x, z);
                         o.Add(x); o.Add(xy); o.Add(xz);
                     }
@@ -319,24 +283,17 @@ namespace Atsuko.Gore
             return changed;
         }
 
-        // the mesh with new vertices (each between two others, in order: a later one may lie between earlier new ones) and new
-        // triangle lists; every vertex channel is blended (positions, normals, tangents, colours, uvs, bone weights, blend shapes)
         static void Write(Mesh mesh, int n0, List<(int a, int b, float t)> newFrom, List<int>[] outTris)
         {
             int subs = outTris.Length;
             int nn = n0 + newFrom.Count;
-            // new vertices: every channel blended between the two ends of its edge
-            // 1.0.54 (a user: "SkinnedMeshRenderer: Rendering stopped ... vertex stride" on modded clothes): each vertex keeps its own
-            // bone count, and the vertex layout (formats, streams) is put back exactly as it was at the end.
-            // 1.0.91: the channels come from the kept copy when this mesh was written by us last (same vertex count)
             Chan c = null;
             if (KeepData && chans.TryGetValue(mesh, out var kept) && kept.N == n0) { c = kept; CacheHits++; }
-            chans.Remove(mesh); chanOrder.Remove(mesh);   // taken out while being changed: a throw below leaves nothing half-done kept
+            chans.Remove(mesh); chanOrder.Remove(mesh);
             if (c == null) c = Read(mesh, n0, nn);
             Upload(mesh, c, Blend(c, n0, newFrom), outTris);
         }
 
-        // perf branch: what Write hands to Unity, made from plain lists only (any thread). The kept lists grow by the new vertices.
         internal sealed class Prep
         {
             public int Nn;
@@ -374,7 +331,7 @@ namespace Atsuko.Gore
                     for (int j = 0; j < newFrom.Count; j++)
                     {
                         var e = newFrom[j];
-                        dv[n0 + j] = Vector3.Lerp(dv[e.a], dv[e.b], e.t);   // 1.0.85: from the new arrays (a new vertex may sit between new ones)
+                        dv[n0 + j] = Vector3.Lerp(dv[e.a], dv[e.b], e.t);
                         dn[n0 + j] = Vector3.Lerp(dn[e.a], dn[e.b], e.t);
                         dt[n0 + j] = Vector3.Lerp(dt[e.a], dt[e.b], e.t);
                     }
@@ -392,7 +349,6 @@ namespace Atsuko.Gore
             return pr;
         }
 
-        // main thread: the blended channels into the mesh, then kept for its next cut
         static void Upload(Mesh mesh, Chan c, Prep pr, List<int>[] outTris)
         {
             int subs = outTris.Length, nn = pr.Nn;
@@ -428,8 +384,6 @@ namespace Atsuko.Gore
             if (KeepData) Keep(mesh, c);
         }
 
-        // perf branch: a copied mesh's channels read ahead (copy-ahead step, before any hit), so its first cut appends to them
-        // instead of reading the whole mesh back in the hit frames. Leaves room in the cache for meshes being cut.
         public static bool Preload(Mesh m)
         {
             if (!KeepData || m == null || !m.isReadable || chans.ContainsKey(m) || chans.Count >= ChanMax - 8) return false;
@@ -438,9 +392,7 @@ namespace Atsuko.Gore
             return true;
         }
 
-        // the bone weights of a new vertex between a and b: both ends' weights mixed, the heaviest 'max' kept (the mesh's own most
-        // bones per vertex), heaviest first, summing to 1
-        [System.ThreadStatic] static List<BoneWeight1> mixT;   // perf branch: one per thread (blends run on worker threads now)
+        [System.ThreadStatic] static List<BoneWeight1> mixT;
         static void BlendInto(List<BoneWeight1> all, List<int> start, List<byte> count, int a, int b, float t, int max)
         {
             var mix = mixT ?? (mixT = new List<BoneWeight1>(16));
@@ -457,7 +409,6 @@ namespace Atsuko.Gore
             int s0 = all.Count;
             if (mix.Count == 0)
             {
-                // neither end weighted: copy a as it is
                 start.Add(s0); count.Add(count[a]);
                 for (int i = 0; i < count[a]; i++) all.Add(all[start[a] + i]);
                 return;
@@ -469,8 +420,6 @@ namespace Atsuko.Gore
             for (int i = 0; i < n; i++) all.Add(new BoneWeight1 { boneIndex = mix[i].boneIndex, weight = mix[i].weight / sum });
         }
 
-        // 1.0.54: puts the mesh's vertex layout (formats, dimensions, streams) back as it was; Unity's simple setters (SetVertices,
-        // SetNormals, SetUVs, ...) always write 32-bit floats, and a skinned renderer stops drawing a mesh whose vertex size changed
         static readonly HashSet<string> layoutWarned = new HashSet<string>();
         public static void KeepLayout(Mesh mesh, UnityEngine.Rendering.VertexAttributeDescriptor[] layout)
         {
@@ -492,11 +441,9 @@ namespace Atsuko.Gore
             return true;
         }
 
-        // 1.0.54: writes changed 4-slot bone weights (BoneWeight[]) back without changing the skin's layout: each vertex keeps no more
-        // bones than it had (mesh.boneWeights = ... always made it 4)
         public static void SetWeights(Mesh mesh, BoneWeight[] bw)
         {
-            Forget(mesh);   // 1.0.91: its kept channels are stale now
+            Forget(mesh);
             var layout = mesh.GetVertexAttributes();
             var had = mesh.GetBonesPerVertex().ToArray();
             int n = bw.Length;
@@ -521,8 +468,6 @@ namespace Atsuko.Gore
             KeepLayout(mesh, layout);
         }
 
-        // Takes out the triangles that touch the ragged ball (centre p, radius r, world) from 'mesh' (a copy owned by the caller).
-        // worldVerts: the mesh's vertices where they are drawn now (skinned: baked). Returns how many triangles went.
         public static int CutHole(Mesh mesh, Vector3[] worldVerts, Vector3 p, float r, float seed)
         {
             int n = worldVerts.Length;
@@ -534,7 +479,6 @@ namespace Atsuko.Gore
                 Vector3 d = worldVerts[i] - p;
                 float d2 = d.sqrMagnitude;
                 if (d2 > reach2) continue;
-                // a torn edge, not a circle
                 float ragged = r * (0.75f + 0.35f * Noise(worldVerts[i] / Mathf.Max(r * 0.45f, 1e-3f), seed));
                 if (d2 < ragged * ragged) { gone[i] = true; any = true; }
             }
@@ -542,8 +486,6 @@ namespace Atsuko.Gore
             return Drop(mesh, gone, false);
         }
 
-        // A hole through something thick (a vest, a rig, a plate carrier): every vertex within the ragged radius of the line through p
-        // along n (out of the body), from 'inward' behind p to a little in front, goes. Returns triangles dropped.
         public static int CutTube(Mesh mesh, Vector3[] worldVerts, Vector3 p, Vector3 n, float r, float inward, float seed)
         {
             int cnt = worldVerts.Length;
@@ -564,10 +506,6 @@ namespace Atsuko.Gore
 
         static float RefineEdge(float r) => Mathf.Max(r * 0.45f, 0.004f);
 
-        // 1.0.85: splits the triangles near the cut's edge ('band' = about the distance to the edge, < 0 on it) until no edge there is
-        // longer than maxEdge. An edge is split for both triangles that share it (no cracks). Works on the lists only (no mesh write).
-        // 1.0.88: band is worked out once per vertex (was 3 times per triangle per pass), and a submesh's list is only rebuilt when
-        // one of its edges was split.
         internal static void RefineCore(List<Vector3> P, List<int>[] tris, List<(int a, int b, float t)> newFrom, System.Func<Vector3, float> band, float maxEdge, int passes = 5, int maxNew = 20000)
         {
             if (band == null || maxEdge <= 1e-4f) return;
@@ -592,7 +530,6 @@ namespace Atsuko.Gore
                         float l0 = (A - B).sqrMagnitude, l1 = (B - C).sqrMagnitude, l2 = (C - A).sqrMagnitude;
                         float lm = Mathf.Max(l0, Mathf.Max(l1, l2));
                         if (lm <= me2) continue;
-                        // every point of the triangle is within its longest edge of a corner: farther than that = cannot reach the edge
                         if (bm > 0f && bm * bm > lm) continue;
                         if (l0 > me2) { long k = Key(a, b); if (!mark.ContainsKey(k)) { mark[k] = -1; order.Add(k); } }
                         if (l1 > me2) { long k = Key(b, c); if (!mark.ContainsKey(k)) { mark[k] = -1; order.Add(k); } }
@@ -610,8 +547,6 @@ namespace Atsuko.Gore
                 }
                 for (int s = 0; s < subs; s++)
                 {
-                    // a split edge can be shared with another submesh's triangle: every submesh is checked, but a list is only
-                    // copied once it holds a split edge
                     var T = tris[s]; List<int> o = null;
                     for (int t = 0; t < T.Count; t += 3)
                     {
@@ -630,7 +565,6 @@ namespace Atsuko.Gore
                             o.Add(m0); o.Add(m1); o.Add(m2);
                             continue;
                         }
-                        // turn the triangle (winding kept): cnt 1 -> split edge is x-y; cnt 2 -> the edge NOT split is z-x
                         int x, y, z, mxy, myz;
                         if (cnt == 1)
                         {
@@ -653,8 +587,6 @@ namespace Atsuko.Gore
             }
         }
 
-        // 1.0.85: where the line through p along n (out of the body) crosses the mesh's triangles, the outermost crossing within
-        // 'depth' of p. For coarse meshes (gear) whose corners all lie off the line (SurfaceAlong looks at corners only).
         public static bool SurfaceAlongTris(Mesh mesh, Vector3[] wv, Vector3 p, Vector3 n, float depth, out Vector3 surf)
         {
             surf = p;
@@ -683,9 +615,6 @@ namespace Atsuko.Gore
             return true;
         }
 
-        // Where a mesh's surface is on the line through p along n (n = out of the body): of the vertices within 'rad' of the line and
-        // 'depth' of p along it, the outermost. Colliders are not where the drawn skin / clothes / gear are (often cm off), so each
-        // mesh is cut where its own surface crosses the shot. False if the line misses the mesh.
         public static bool SurfaceAlong(Vector3[] worldVerts, Vector3 p, Vector3 n, float rad, float depth, out Vector3 surf)
         {
             surf = p;
@@ -704,7 +633,6 @@ namespace Atsuko.Gore
             return false;
         }
 
-        // Takes out every triangle with a vertex marked (keep = false) or keeps only those (keep = true). Returns triangles dropped.
         public static int Drop(Mesh mesh, bool[] marked, bool keep)
         {
             int dropped = 0;
@@ -724,12 +652,7 @@ namespace Atsuko.Gore
             return dropped;
         }
 
-        // A torn bowl of flesh, seen from the opening: local +z = out of the body. Rings 0-2 lie on the skin over the jagged cut:
-        // 0 = torn edge (1.6 r; the soak round it is Blood Flow's wet wound), 1 = the lip outside (1.45 r), 2 = the lip inside (0.66 r); then the bowl goes in, then down to the bottom 'depth' in.
-        // uv.x = 0 at the outer edge .. 1 at the bottom, uv.y = round (0..1). Rings 0-1 are meant to be fitted onto the body (FitLip).
         public const int LipRings = 3;
-        // open: no bottom - after the lip a short wall goes 'depth' in, nearly straight (a torn scalp over an opened skull)
-        // lip: 1 = the full torn lip out over the skin / clothes (to 1.5 r), 0 = only just over the cut edge (1.0.15, user: the rings looked wrong)
         public static Mesh Bowl(float r, float depth, float seed, int segs = 32, int rings = 9, bool open = false, float lip = 1f)
         {
             var v = new List<Vector3>(); var nm = new List<Vector3>(); var uv = new List<Vector2>(); var tri = new List<int>();
@@ -753,7 +676,7 @@ namespace Atsuko.Gore
                     }
                     else
                     {
-                        float q = (float)(k - 2) / (rings - 2);                           // 0 just inside .. 1 the bottom
+                        float q = (float)(k - 2) / (rings - 2);
                         rad = rim * 0.72f * Mathf.Cos(q * Mathf.PI * 0.5f);
                         z = -r * 0.04f - depth * Mathf.Sin(q * Mathf.PI * 0.5f);
                         float lump = (Noise(dir * 4f + new Vector3(0, 0, q * 3f), seed + 5f) - 0.5f) * r * 0.22f;
@@ -780,8 +703,6 @@ namespace Atsuko.Gore
             return m;
         }
 
-        // The wall of a shot-through tunnel: an open ragged tube from z = 0 to z = -depth (local -z = into the body), radius about
-        // r (matching an open bowl's inner wall), seen from inside. uv.x = how deep (0.2 at either skin .. 1 in the middle: darker, bloodier deeper in).
         public static Mesh Tunnel(float r, float depth, float seed, int segs = 28)
         {
             int rings = Mathf.Clamp(Mathf.CeilToInt(depth / Mathf.Max(r * 0.5f, 0.01f)), 2, 40);
@@ -814,8 +735,6 @@ namespace Atsuko.Gore
             return m;
         }
 
-        // Lays the bowl's outer rings (edge + lip) onto the body: each is moved along the bowl's axis to the height of the nearest body
-        // vertex (+ a hair), so the lip hugs a curved body and covers the jagged cut. bowlToWorld: the bowl's transform now.
         public static void FitLip(Mesh bowl, Matrix4x4 bowlToWorld, Vector3[] worldVerts, Vector3 centre, float r, int segs = 32)
         {
             var near = new List<Vector3>();
@@ -828,10 +747,7 @@ namespace Atsuko.Gore
             for (int i = 0; i < count && i < v.Length; i++)
             {
                 Vector3 pw = bowlToWorld.MultiplyPoint3x4(v[i]);
-                // the nearest few body vertices, sideways (across the axis), averaged by closeness
                 Vector3 axis = bowlToWorld.MultiplyVector(Vector3.forward).normalized;
-                // only body vertices near the lip's own height count (a far side of the body, or an arm lying across it, behind or
-                // in front of the hole, pulled lip points out into long stretched flaps); the closeness scores the height too
                 float best = float.MaxValue, best2 = float.MaxValue; Vector3 a = pw, b = pw;
                 float maxH = r * 1.2f;
                 foreach (var w in near)
@@ -842,7 +758,7 @@ namespace Atsuko.Gore
                     if (dd < best) { best2 = best; b = a; best = dd; a = w; }
                     else if (dd < best2) { best2 = dd; b = w; }
                 }
-                if (best == float.MaxValue) continue;                 // nothing near: the lip stays flat
+                if (best == float.MaxValue) continue;
                 if (best2 == float.MaxValue) { b = a; best2 = best; }
                 float ha = Vector3.Dot(a - pw, axis), hb = Vector3.Dot(b - pw, axis);
                 float wa = 1f / (Mathf.Sqrt(best) + 1e-4f), wb = 1f / (Mathf.Sqrt(best2) + 1e-4f);
@@ -854,7 +770,6 @@ namespace Atsuko.Gore
             bowl.RecalculateBounds();
         }
 
-        // The cut face of a limb: a ragged, slightly domed disc facing local +z, radius r. uv.x = 0 in the middle .. 1 at the edge.
         public static Mesh Cap(float r, float seed, int segs = 28, int rings = 6)
         {
             var v = new List<Vector3>(); var nm = new List<Vector3>(); var uv = new List<Vector2>(); var tri = new List<int>();
@@ -869,7 +784,7 @@ namespace Atsuko.Gore
                     float edge = r * (1.0f + 0.18f * (Noise(dir * 3f, seed) - 0.5f) * 2f);
                     float rad = edge * t * (k == rings ? 1.08f : 1f);
                     float z = r * 0.1f * (1f - t * t) + (Noise(dir * 5f + Vector3.one * t * 4f, seed + 2f) - 0.5f) * r * 0.08f * (k < rings ? 1 : 0);
-                    if (k == rings) z = -r * 0.05f;                                     // the skin edge turns back in
+                    if (k == rings) z = -r * 0.05f;
                     v.Add(dir * rad + new Vector3(0, 0, z));
                     nm.Add((Vector3.forward + dir * t * 0.35f).normalized);
                     uv.Add(new Vector2(t, (float)s / segs));

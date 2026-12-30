@@ -1,0 +1,10 @@
+global using Vector3 = Atsuko.FastMath.Vector3;
+global using Vector2 = Atsuko.FastMath.Vector2;
+global using Vector4 = Atsuko.FastMath.Vector4;
+global using Quaternion = Atsuko.FastMath.Quaternion;
+global using Matrix4x4 = Atsuko.FastMath.Matrix4x4;
+global using Mathf = Atsuko.FastMath.Mathf;
+global using Color = Atsuko.FastMath.Color;
+global using BoneWeight = Atsuko.FastMath.BoneWeight;
+global using Atsuko.FastMath;
+global using Atsuko.BloodFlow;

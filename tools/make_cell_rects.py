@@ -1,6 +1,3 @@
-# 1.2.83: writes src/CellRects.cs = for every 8 x 8 cell of the stamp atlases, the part that holds blood (plus a margin), so the
-# decal box covers only that (World.Stamp). Rerun after changing StampAtlas / ImpactAtlas / DripAtlas.png.
-# Rect per cell = margins (left, bottom, right, top) in cell uv (v up, rows from the bottom), 0 = the whole cell.
 import sys, os
 from PIL import Image
 import numpy as np

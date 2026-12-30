@@ -2,10 +2,6 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    // Which atlas cell a splat uses and how big its box is (the plugin's World and the Unity preview both use this; the cells come
-    // from tools/make_splat_atlas2.py, SplatCells.cs).
-    //   kind: 0 = by stretch (round / blob square on, slash glancing), 1 = radial burst, 2 = mist (r = its reach)
-    // r: round / blob / burst = the main blob's radius; slash = the head's half width; mist = how far the spray reaches (m)
     public static class SplatPick
     {
         static int Pick(int[] list, float a) => list[Mathf.Min(list.Length - 1, (int)(a * list.Length))];
@@ -30,7 +26,6 @@ namespace Atsuko.BloodFlow
             }
             else if (st < 2.2f)
             {
-                // square on: a round drop; a big one sometimes an irregular blob
                 cell = r > 0.02f && a2 < 0.3f ? Pick(SplatCells.Blob, a) : Pick(SplatCells.Round, a);
                 cellM = r / Mathf.Max(0.05f, SplatCells.Size[cell]);
                 hx = cellM * 0.5f; hz = hx * (1f + (st - 1f) * 0.6f); c = p;
