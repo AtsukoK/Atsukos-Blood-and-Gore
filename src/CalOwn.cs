@@ -76,6 +76,14 @@ namespace Atsuko.BloodFlow
         }
         static void Write() { Off(); loadedFrom = Serialize(byCal); Rebuild(); Designer.SetCalOwn(loadedFrom); }
 
+        internal static bool Knows(ConfigEntryBase e) => e != null && Entries().TryGetValue(e.Definition.Key, out var x) && x == e;
+        internal static void Lend(string cal, ConfigEntryBase e, object v)
+        {
+            Sync(); Off(); if (cal == null || e == null || v == null) return;
+            var l = live.TryGetValue(cal, out var was) || Shell(cal) is string sh && live.TryGetValue(sh, out was) ? new List<(ConfigEntryBase e, object v)>(was) : new List<(ConfigEntryBase e, object v)>();
+            l.RemoveAll(x => x.e == e); l.Add((e, v)); live[cal] = l;
+        }
+        internal static void LendBack() { Sync(); Off(); Rebuild(); }
         internal static bool Has(string cal, ConfigEntryBase e) { Sync(); return cal != null && e != null && byCal.TryGetValue(cal, out var d) && d.ContainsKey(e.Definition.Key); }
         internal static object Value(string cal, ConfigEntryBase e)
         {

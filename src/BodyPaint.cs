@@ -173,11 +173,21 @@ namespace Atsuko.BloodFlow
                     if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
                     if (r.bounds.SqrDistance(s.P) > reach * reach) continue;
                     if (!IsDecal(r.sharedMaterial)) continue;
-                    if (Draw(r, s)) d++;
+                    if (Draw(r, Atsuko.Gore.BodyCopy.SkinMesh(r) ? OnSkin(s) : s)) d++;
                 }
                 Painted++; Draws += d;
             }
             if (used > 0) Graphics.ExecuteCommandBuffer(buf);
+        }
+
+        internal static bool SkinAsCloth;
+        static Stamp OnSkin(Stamp s)
+        {
+            if (SkinAsCloth || !ReferenceEquals(s.Tex, Tex.Soak) || s.Tex is null) return s;
+            if (s.Size < 0.035f) { s.Tex = Tex.Dot; s.Size *= 0.4f; return s; }
+            int k = Mathf.Abs(Mathf.FloorToInt((s.P.x + s.P.y * 3f + s.P.z * 7f) * 997f)); s.Tex = Tex.SkinDrops[k % Tex.SkinDrops.Length];
+            var n = s.N.normalized; var side = Vector3.Cross(n, Mathf.Abs(n.y) > 0.9f ? Vector3.right : Vector3.up); s.Up = Quaternion.AngleAxis(k * 0.37f % 360f, n) * side;
+            return s;
         }
 
         static Material Copy(List<Material> pool, Material src, int i, string name)

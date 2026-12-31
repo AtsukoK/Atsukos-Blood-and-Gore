@@ -11,7 +11,9 @@ namespace Atsuko.BloodFlow
         static GameObject root;
         internal static GameObject Root => root;
         internal static Camera Cam;
-        internal static RenderTexture Rt;
+        internal static RenderTexture Rt, Rt2;
+        static bool second;
+        internal static bool ForceLow; internal static void TestEvent(CameraEvent e) { Cam.RemoveAllCommandBuffers(); Cam.AddCommandBuffer(e, cb); }
         static CommandBuffer cb;
         static Transform standIn;
         internal static Bounds Box;
@@ -114,6 +116,7 @@ namespace Atsuko.BloodFlow
             root = null; Cam = null; cb = null; standIn = null; movVis = movWalk = null; wallKey = "";
             for (int i = 0; i < sideVis.Length; i++) { sideVis[i] = null; sideWalk[i] = null; } sideKey = "";
             if (Rt != null) { Rt.Release(); UnityEngine.Object.Destroy(Rt); Rt = null; }
+            if (Rt2 != null) { Rt2.Release(); UnityEngine.Object.Destroy(Rt2); Rt2 = null; }
             Clear();
         }
 
@@ -123,6 +126,7 @@ namespace Atsuko.BloodFlow
             root = new GameObject("Blood & Gore test room");
             root.transform.position = O;
             int ballistic = PickLayer(), walk = LayerMask.NameToLayer("LowPolyCollider");
+            propHit = ballistic; propWalk = walk;
             RoomMask = (1 << ballistic) | (walk >= 0 ? 1 << walk : 0);
             extraLayer = -1;
             int dead = LayerMask.NameToLayer("Deadbody");
@@ -260,6 +264,58 @@ namespace Atsuko.BloodFlow
             return go;
         }
 
+        static readonly List<Vector3> s2 = new List<Vector3>();
+        static void M(string name, List<Vector3> v, List<int> tr, Vector3 at, Material m)
+        {
+            var mesh = new Mesh { name = name }; mesh.vertices = v.ToArray(); mesh.triangles = tr.ToArray(); mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var g = new GameObject(name); g.transform.SetParent(root.transform, false); g.transform.localPosition = at; g.layer = propHit;
+            g.AddComponent<MeshFilter>().sharedMesh = mesh; var r = g.AddComponent<MeshRenderer>(); r.sharedMaterial = m; g.AddComponent<MeshCollider>().sharedMesh = mesh; props.Add(g);
+        }
+        static int propHit, propWalk; static string propSet = ""; static readonly List<GameObject> props = new List<GameObject>();
+        internal static void Props(string set)
+        {
+            if (set == propSet && (set == "" || props.Count > 0 && props[0] != null)) return;
+            foreach (var g in props) if (g != null) { g.SetActive(false); UnityEngine.Object.Destroy(g); }
+            props.Clear(); propSet = set;
+            if (set == "" || root == null) return;
+            var stone = MakeMat(new Color(0.60f, 0.59f, 0.56f)); var wood = MakeMat(new Color(0.52f, 0.44f, 0.34f));
+            void B(Vector3 at, Vector3 size, Material m) { var v = Box3("prop", at, size, m, propHit, propWalk, out var w); props.Add(v); if (w != null) props.Add(w); }
+            switch (set)
+            {
+                case "flow_stairs":
+                    B(new Vector3(0f, 0.425f, -0.35f), new Vector3(1.5f, 0.85f, 1.1f), stone);
+                    for (int i = 0; i < 4; i++) { float h = 0.68f - 0.17f * i; B(new Vector3(0f, h * 0.5f, -1.05f - 0.30f * i), new Vector3(1.5f, h, 0.30f), stone); }
+                    break;
+                case "flow_bench":
+                    B(new Vector3(0f, 0.43f, -0.9f), new Vector3(1.5f, 0.05f, 0.42f), wood);
+                    B(new Vector3(-0.55f, 0.2025f, -0.9f), new Vector3(0.07f, 0.405f, 0.36f), wood); B(new Vector3(0.55f, 0.2025f, -0.9f), new Vector3(0.07f, 0.405f, 0.36f), wood);
+                    break;
+                case "flow_rail":
+                    {
+                        const int G = 25; var v = new List<Vector3>(); var tr = new List<int>(); const float W = 2.6f;
+                        for (int z = 0; z < G; z++) for (int x = 0; x < G; x++)
+                            { float fx = (x / (G - 1f) - 0.5f) * W, fz = (z / (G - 1f) - 0.5f) * W; v.Add(new Vector3(fx, 0.22f - 0.16f * (fx / W + 0.5f) - 0.05f * (fz / W + 0.5f) + (Mathf.PerlinNoise(fx * 2.3f + 5f, fz * 2.3f + 9f) - 0.5f) * 0.14f, fz)); }
+                        for (int z = 0; z < G - 1; z++) for (int x = 0; x < G - 1; x++) { int a = z * G + x; tr.AddRange(new[] { a, a + G, a + 1, a + 1, a + G, a + G + 1 }); }
+                        M("gravel", v, tr, new Vector3(0f, 0f, -0.9f), stone);
+                        var s = new List<Vector3>(); var st = new List<int>();
+                        void Ring(float hx, float hz, float y) { s.Add(new Vector3(-hx, y, -hz)); s.Add(new Vector3(hx, y, -hz)); s.Add(new Vector3(hx, y, hz)); s.Add(new Vector3(-hx, y, hz)); }
+                        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 e) { int k = s2.Count; s2.Add(a); s2.Add(b); s2.Add(c); s2.Add(e); st.AddRange(new[] { k, k + 2, k + 1, k, k + 3, k + 2 }); }
+                        Ring(0.65f, 0.22f, -0.05f); Ring(0.52f, 0.145f, 0.13f); Ring(0.50f, 0.125f, 0.15f);
+                        s2.Clear(); for (int r = 0; r < 2; r++) for (int i = 0; i < 4; i++) { int j = (i + 1) % 4; Quad(s[r * 4 + i], s[r * 4 + j], s[r * 4 + 4 + j], s[r * 4 + 4 + i]); }
+                        Quad(s[8], s[9], s[10], s[11]);
+                        M("sleeper", s2, st, new Vector3(0f, 0.17f, -0.9f), MakeMat(new Color(0.72f, 0.71f, 0.68f)));
+                        break;
+                    }
+                case "flow_crate":
+                    B(new Vector3(-3.15f, 0.55f, 0.7f), new Vector3(0.7f, 1.1f, 1.1f), wood);
+                    B(new Vector3(-2.785f, 0.62f, 0.7f), new Vector3(0.03f, 0.09f, 1.1f), wood); B(new Vector3(-2.785f, 0.05f, 0.7f), new Vector3(0.03f, 0.10f, 1.1f), wood);
+                    break;
+            }
+            var lamp = new GameObject("prop lamp"); lamp.transform.SetParent(root.transform, false); lamp.transform.localPosition = set == "flow_crate" ? new Vector3(-1.2f, 1.5f, -0.2f) : new Vector3(-1.0f, 1.5f, -3.0f);
+            var li = lamp.AddComponent<Light>(); li.type = LightType.Point; li.range = 7f; li.intensity = 1.5f; li.color = new Color(1f, 0.97f, 0.92f); li.shadows = LightShadows.None; props.Add(lamp);
+            Physics.SyncTransforms();
+        }
+
         static GameObject movVis, movWalk;
         static int extraLayer = -1;
         static string wallKey = "";
@@ -379,16 +435,25 @@ namespace Atsuko.BloodFlow
             if (Live && Cam != null)
             {
                 float fps = Plugin.RangePictureFps.Value;
+                if (Designer.Simple) fps = Mathf.Max(fps, Designer.Two ? 40f : 24f);
                 bool draw = fps > 0.5f && Time.unscaledTime >= nextPicture;
                 Cam.enabled = draw;
                 if (draw) nextPicture = Time.unscaledTime + 1f / Mathf.Max(1f, fps);
+                if (draw)
+                {
+                    second = Designer.Two && !second;
+                    if (second && Rt2 == null) { Rt2 = new RenderTexture(1280, 800, 24, RenderTextureFormat.ARGB32) { name = "B&G test room 2", antiAliasing = 1 }; Rt2.Create(); }
+                    var to = second ? Rt2 : Rt; if (Cam.targetTexture != to) Cam.targetTexture = to;
+                    Designer.Pose(second ? 1 : 0);
+                }
             }
-            if (Cam != null && Cam.allowHDR != RealColours) Cam.allowHDR = RealColours;
+            if (Cam != null && Cam.allowHDR != (RealColours && !ForceLow)) Cam.allowHDR = RealColours && !ForceLow;
             if (Live && Cam != null && Cam.enabled)
             {
                 cb.Clear();
                 cb.GetTemporaryRT(normalsId, -1, -1);
                 cb.Blit(BuiltinRenderTextureType.GBuffer2, normalsId);
+                gbufs[3] = Cam.allowHDR ? BuiltinRenderTextureType.CameraTarget : BuiltinRenderTextureType.GBuffer3;
                 cb.SetRenderTarget(gbufs, BuiltinRenderTextureType.CameraTarget);
                 foreach (var kv in World.AllMeshes())
                     if (kv.Key != null && kv.Value != null && kv.Value.Mesh != null) cb.DrawMesh(kv.Value.Mesh, Matrix4x4.identity, kv.Key);
@@ -526,6 +591,7 @@ namespace Atsuko.BloodFlow
             if (HasShot) h = h * 31 + ShotA.GetHashCode() * 7 + ShotB.GetHashCode();
             if (h != ringsHash) { BuildRings(); ringsHash = h; }
             var big = new Bounds(O, Vector3.one * 100f);
+            if (Designer.HideLines) return;
             if (ShowMarks && Marks.Count > 0 && (Live || worldAll)) { dotMesh.bounds = big; Graphics.DrawMesh(dotMesh, Matrix4x4.identity, lineMat, 0, worldAll ? null : Cam); }
             if (Live && ShowPaths && pathN > 0) { pathMesh.bounds = big; Graphics.DrawMesh(pathMesh, Matrix4x4.identity, lineMat, 0, Cam); }
             if (Range.Active && worldN > 0) { worldMesh.bounds = big; Graphics.DrawMesh(worldMesh, Matrix4x4.identity, lineMat, 0, null); }

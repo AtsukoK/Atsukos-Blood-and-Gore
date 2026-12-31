@@ -15,15 +15,16 @@ namespace Atsuko.Gore
         protected override void QueueTask(Task t)
         {
             bool start = false;
-            lock (q) { q.Enqueue(t); if (idle > 0) Monitor.Pulse(q); if (idle < q.Count && started < Threads) { started++; start = true; } }
-            if (start) new Thread(Loop) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal, Name = "Blood & Gore work" }.Start();
+            lock (q) { q.Enqueue(t); if (idle > 0) Monitor.Pulse(q); if (idle < q.Count && started < Threads && !Atsuko.BloodFlow.Quit.Ending) { started++; start = true; } }
+            if (start) Atsuko.BloodFlow.Quit.Own(new Thread(Loop) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal, Name = "Blood & Gore work" }).Start();
         }
+        internal void Wake() { lock (q) Monitor.PulseAll(q); }
         void Loop()
         {
             while (true)
             {
                 Task t;
-                lock (q) { while (q.Count == 0) { idle++; Monitor.Wait(q); idle--; } t = q.Dequeue(); }
+                lock (q) { while (q.Count == 0 && !Atsuko.BloodFlow.Quit.Ending) { idle++; Monitor.Wait(q); idle--; } if (Atsuko.BloodFlow.Quit.Ending) return; t = q.Dequeue(); }
                 TryExecuteTask(t);
             }
         }

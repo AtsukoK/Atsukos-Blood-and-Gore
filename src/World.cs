@@ -38,6 +38,7 @@ namespace Atsuko.BloodFlow
     internal static class World
     {
         internal static Kind Stains, Drops, Pools, Runs, Spatter, Smears, Flows, Needles, Streaks, Puddles, Splats, Wounds, Flesh, Leftovers;
+        internal static Kind Rills;
         internal static Kind CutEdges, Drags;
         internal static void PaintCap()
         {
@@ -130,7 +131,7 @@ namespace Atsuko.BloodFlow
             Shader.SetGlobalFloat("_BGEdge", w);
         }
         internal static Kind Stamped;
-        internal static Shader RunShader, PoolShader, SplatShader, WoundShader, FleshShader, StampShader, CutEdgeShader, DragShader;
+        internal static Shader RunShader, PoolShader, SplatShader, WoundShader, FleshShader, StampShader, CutEdgeShader, DragShader, RillShader;
         internal static Texture2D GutTex, MuscleTex, RibTex, LungTex, MuscleDarkTex, RimTex, RimPhotoTex, BootTex;
         internal static Texture2D StampAtlas;
         internal static Texture2D DripAtlas;
@@ -257,6 +258,7 @@ namespace Atsuko.BloodFlow
             Needles = MakeKind("needles", bleed, Tex.Needle, Tex.NeedleRows, 2, 1024, 0.03f);
             if (streaks) Streaks = MakeOwn("streaks", RunShader, 2048, 0.05f);
             if (own && DragShader != null && Plugin.DragStreaks.Value) Drags = MakeOwn("drags", DragShader, 1024, 0.1f);
+            if (streaks && RillShader != null) Rills = MakeOwn("flowing", RillShader, 1024, 0.05f);
             if (own && PoolShader != null) Puddles = MakeOwn("puddles", PoolShader, 256, 0.1f);
             if (own && SplatShader != null && SplatAtlas != null) { Splats = MakeOwn("splats", SplatShader, 10240, 0.03f); foreach (var m in Splats.Mats) m.SetTexture("_SplatAtlas", SplatAtlas); }
             if (WoundShader != null && Plugin.WetWounds.Value) Wounds = MakeOwn("wounds", WoundShader, 192, 0f, 32);
@@ -304,7 +306,7 @@ namespace Atsuko.BloodFlow
                 }
             all.Clear(); crowd.Clear(); ChunksUsed = 0;
             try { Rain.Clear(); Footprints.Clear(); } catch { }
-            Stains = Drops = Pools = Runs = Spatter = Smears = Flows = Needles = Streaks = Puddles = Splats = Wounds = Flesh = Stamped = CutEdges = Drags = null;
+            Stains = Drops = Pools = Runs = Spatter = Smears = Flows = Needles = Streaks = Puddles = Splats = Wounds = Flesh = Stamped = CutEdges = Drags = Rills = null;
             R = null; meshes = null; cams = null;
         }
 
@@ -448,7 +450,7 @@ namespace Atsuko.BloodFlow
 
         internal static void SetBrightness()
         {
-            foreach (var k in new[] { Streaks, Puddles, Splats, Wounds, Flesh, Stamped, CutEdges })
+            foreach (var k in new[] { Streaks, Puddles, Splats, Wounds, Flesh, Stamped, CutEdges, Rills })
                 if (k != null) foreach (var m in k.Mats) if (m != null) m.SetFloat("_Brightness", Plugin.Brightness.Value);
         }
 
@@ -456,7 +458,7 @@ namespace Atsuko.BloodFlow
         static readonly Dictionary<long, List<Layer>> crowd = new Dictionary<long, List<Layer>>();
         const long NoCell = long.MinValue;
         internal static int CrowdSkipped, CrowdCombined;
-        static bool Limited(Kind k) => k != null && k != Wounds && k != Flesh && k != CutEdges && k != Pools && k != Puddles;
+        static bool Limited(Kind k) => k != null && k != Wounds && k != Flesh && k != CutEdges && k != Pools && k != Puddles && k != Rills;
         static void Uncount(Kind k, int slot)
         {
             if (k.Cells == null || slot < 0 || slot >= k.Cells.Length) return;
@@ -588,7 +590,7 @@ namespace Atsuko.BloodFlow
             k.ChunkDirty[ci] = true;
         }
 
-        internal static void PutPool(int slot, Vector3 c, Vector3 n, float angle, float maxR, float tau, float seed, float aspect, float armSpeed, Vector4 arms01, Vector4 arms23, float start, float stopAt)
+        internal static void PutPool(int slot, Vector3 c, Vector3 n, float angle, float maxR, float tau, float seed, float aspect, float armSpeed, Vector4 arms01, Vector4 arms23, float start, float stopAt, float refR = 0f, bool shallow = false, float off = 0f, float drop = 0f)
         {
             float all = Plugin.AllSize.Value;
             maxR *= all; arms01.y *= all; arms01.w *= all; arms23.y *= all; arms23.w *= all;
@@ -596,8 +598,9 @@ namespace Atsuko.BloodFlow
             fwd = -fwd;
             float reach = maxR * 1.6f;
             reach = Mathf.Max(reach, Mathf.Max(Mathf.Max(arms01.y, arms01.w), Mathf.Max(arms23.y, arms23.w)) + maxR * 0.6f + 0.02f);
-            float depth = Mathf.Clamp(Plugin.BoxDepth.Value * 0.6f, 0.06f, 0.2f);
-            PutOwn(Puddles, slot, c, new Vector3(reach, depth, reach), right, n, fwd, new Vector4(start, tau, seed, maxR), arms01, arms23, new Vector4(stopAt, aspect, armSpeed, 0f));
+            if (refR > 0f) reach = Mathf.Max(reach, maxR * 1.45f * Mathf.Max(1f, aspect));
+            float depth = shallow ? Mathf.Clamp(off + 0.03f, 0.05f, Mathf.Clamp(drop * 0.7f, 0.05f, 0.25f)) : Mathf.Clamp(Mathf.Max(Plugin.BoxDepth.Value * 0.6f, off * 1.2f + 0.04f), 0.06f, 0.28f);
+            PutOwn(Puddles, slot, c, new Vector3(reach, depth, reach), right, n, fwd, new Vector4(start, tau, seed, maxR), arms01, arms23, new Vector4(stopAt, aspect, armSpeed, refR * all));
         }
 
         internal static void PutDrag(Vector3 a, Vector3 b, Vector3 n, float width, float wetA, float wetB, float mid, float seed, float strength)
@@ -668,14 +671,33 @@ namespace Atsuko.BloodFlow
         internal static void SplatBox(Vector3 p, Vector3 along, float r, float st, float a, float b, float m, out Vector3 c, out float hx, out float hz, out Vector4 d3, int kind = 0)
             => SplatPick.Box(p, along, r, st, a, b, m, kind, out c, out hx, out hz, out d3);
 
-        internal static void PutStreak(int slot, Vector3 p, Vector3 n, Vector3 down, float w, float len, float start, float dur, bool falls, float tan0 = 0f, float k = 0.03f)
+        internal static void PutStreak(int slot, Vector3 p, Vector3 n, Vector3 down, float w, float len, float start, float dur, bool falls, float tan0 = 0f, float k = 0.03f, bool goesOn = false)
         {
             w *= Plugin.AllSize.Value;
             Vector3 right = Vector3.Cross(n, down).normalized;
             float X = tan0 * k * (1f - Mathf.Exp(-len / Mathf.Max(k, 1e-3f)));
             var size = new Vector3(w * 4f + Mathf.Abs(X), Slim(w * 4f + Mathf.Abs(X), Mathf.Max(0.05f, Plugin.BoxDepth.Value)), len * 0.5f + w * 1.6f);
             float seed = UnityEngine.Random.Range(1f, 90f) * (falls ? -1f : 1f);
-            PutOwn(Streaks, slot, p + down * (len * 0.5f) + right * (X * 0.5f), size, right, n, down, new Vector4(start, dur, seed, w), new Vector4(tan0, k, X * 0.5f, 0f), Vector4.zero, Vector4.zero);
+            PutOwn(Streaks, slot, p + down * (len * 0.5f) + right * (X * 0.5f), size, right, n, down, new Vector4(start, dur, seed, w), new Vector4(tan0, k, X * 0.5f, 0f), new Vector4(goesOn ? 1f : 0f, 0f, 0f, 0f), Vector4.zero);
+        }
+
+        const float RillM = 0.012f;
+        internal static void PutRill(Vector3 p, Vector3 n, Vector3 dir, float len, float wa, float wb, float start, float dur, bool stops)
+        {
+            if (Rills == null) return;
+            wa *= Plugin.AllSize.Value; wb *= Plugin.AllSize.Value;
+            float hx = Mathf.Max(wa, wb) * 1.6f + 0.002f;
+            PutOwn(Rills, Alloc(Rills, NewId()), p + dir * (len * 0.5f), new Vector3(hx, 0.03f, len * 0.5f + RillM), Vector3.Cross(n, dir).normalized, n, dir,
+                new Vector4(start, dur, UnityEngine.Random.Range(1f, 90f), len), new Vector4(wa, wb, stops ? 1f : 0f, 0f), Vector4.zero, Vector4.zero);
+        }
+        internal static int PutSpill(int slot, int id, Vector3 lip, Vector3 outN, Vector3 down, float x0, float x1, float high, float poolStart, float tau, float seed, Vector3 q, float d, float speed, float far, float strand, bool air, float stopAt)
+        {
+            if (Rills == null) return -1;
+            if (slot < 0 || !Owns(Rills, slot, id)) slot = Alloc(Rills, id);
+            Vector3 t = Vector3.Cross(outN, down).normalized; float xc = (x0 + x1) * 0.5f;
+            PutOwn(Rills, slot, lip + t * xc + down * (high * 0.5f), new Vector3((x1 - x0) * 0.5f, 0.03f, high * 0.5f + RillM), t, outN, down,
+                new Vector4(poolStart, tau, seed, high), new Vector4(q.x, q.y, q.z, 1f), new Vector4(d, speed, far, strand), new Vector4(xc, air ? 1f : 0f, stopAt, 0f));
+            return slot;
         }
 
         static int hfx = -1;

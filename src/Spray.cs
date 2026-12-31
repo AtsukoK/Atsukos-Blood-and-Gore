@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    internal static class Spray
+    internal static partial class Spray
     {
         internal const int KStain = 0, KDrop = 1, KSpatter = 2, KStream = 3;
 
@@ -50,6 +50,7 @@ namespace Atsuko.BloodFlow
             public bool FloorEnd;
             public Vector3 FloorP, FloorN;
             public Vector3 Side;
+            public Stream_ Flow; public int EndKind; public RaycastHit EndHit; public Vector3 EndTo; public Stream_ EndOther;
             public int DripCount;
         }
 
@@ -74,7 +75,9 @@ namespace Atsuko.BloodFlow
             public bool Frozen;
             public readonly List<Finger> Fingers = new List<Finger>();
             public bool Shader;
-            public float Tau, Seed, ArmSpeed;
+            public float Tau, Seed, ArmSpeed, Ref;
+            public bool Shallow;
+            public float Off, MinDrop;
             public Vector4 Arms01, Arms23;
         }
 
@@ -90,7 +93,7 @@ namespace Atsuko.BloodFlow
 
         internal static void Reset()
         {
-            landings.Clear(); flights.Clear(); Gush.Reset(); runs.Clear(); pools.Clear(); bursts.Clear(); drippers.Clear(); edgeChecks.Clear(); curtainsDue.Clear();
+            landings.Clear(); flights.Clear(); Gush.Reset(); runs.Clear(); pools.Clear(); bursts.Clear(); drippers.Clear(); edgeChecks.Clear(); curtainsDue.Clear(); FlowReset();
             Airborne.Clear();
             killWait.Clear(); System.Array.Clear(bBody, 0, BurstRing); System.Array.Clear(bId, 0, BurstRing); HitBody = null;
             Squib.Clear();
@@ -217,6 +220,15 @@ namespace Atsuko.BloodFlow
 
 
         static int nextBodyPool, nextSmallPool;
+        internal static float PreviewBack;
+        internal static float RunRush = 1f;
+        internal static int SameSeed;
+        static void Same(int salt, Vector3 v)
+        {
+            if (SameSeed == 0 || !Designer.Simple) return;
+            unchecked { Random.InitState(((SameSeed * 397 + salt) * 397 + Mathf.RoundToInt(v.x * 2000f)) * 397 + Mathf.RoundToInt(v.y * 2000f) * 7919 + Mathf.RoundToInt(v.z * 2000f) * 104729); }
+        }
+        internal static void ForgetRuns() => recentRuns.Clear();
 
         internal static PoolItem Pool(Vector3 c, Vector3 n, float maxR, bool flow, Transform ignore)
         {
@@ -224,11 +236,12 @@ namespace Atsuko.BloodFlow
             if (flow && Plugin.PoolVary.Value > 0f) maxR *= Rand(1f - Plugin.PoolVary.Value, 1f + Plugin.PoolVary.Value);
             int id = World.NewId();
             Vector3 flowN = SlopeAround(c, n, maxR, ignore);
+            float off = 0f; if (maxR > 0.1f) FitGround(ref c, ref n, maxR * Plugin.AllSize.Value, ignore, out off);
             {
                 Vector3 dh0 = Downhill(flowN, out float sl0);
                 if (sl0 > 0.03f) c += dh0 * maxR * 0.35f * Mathf.Min(sl0 * 5f, 0.8f) / 0.8f;
             }
-            var p = new PoolItem { C = c, N = n, FlowN = flowN, MaxR = maxR, Start = Time.time, Angle = Rand(0f, 360f), Aspect = Rand(0.75f, 1f), Id = id, Tile = World.RandomTile(World.Pools) };
+            var p = new PoolItem { C = c, N = n, FlowN = flowN, MaxR = maxR, Off = off, Start = Time.time - PreviewBack, Angle = Rand(0f, 360f), Aspect = Rand(0.75f, 1f), Id = id, Tile = World.RandomTile(World.Pools) };
             {
                 Vector3 dh = Downhill(flowN, out float sl);
                 if (sl > 0.03f)
@@ -260,7 +273,7 @@ namespace Atsuko.BloodFlow
                 p.Arms01 = new Vector4(arms[0], arms[1], arms[2], arms[3]);
                 p.Arms23 = new Vector4(arms[4], arms[5], arms[6], arms[7]);
                 WritePool(p, 1e9f);
-                if (flow) PoolEdges(p);
+                if (flow) { if (SpillOn) spillScans.Enqueue((p, 0)); else PoolEdges(p); }
                 pools.Add(p);
                 UpdatePool(p, Time.time);
                 return p;
@@ -273,7 +286,40 @@ namespace Atsuko.BloodFlow
         }
 
         static void WritePool(PoolItem p, float stopAt) =>
-            World.PutPool(p.Slot, p.C, p.N, p.Angle, p.MaxR, p.Tau, p.Seed, p.Aspect, p.ArmSpeed, p.Arms01, p.Arms23, p.Start, stopAt);
+            World.PutPool(p.Slot, p.C, p.N, p.Angle, p.MaxR, p.Tau, p.Seed, p.Aspect, p.ArmSpeed, p.Arms01, p.Arms23, p.Start, stopAt, p.Ref, p.Shallow, p.Off, p.MinDrop);
+
+        internal static int PoolsFitted;
+        static void FitGround(ref Vector3 c, ref Vector3 n, float R, Transform ign, out float off)
+        {
+            off = 0f;
+            try
+            {
+                double sx = 0, sz = 0, sy = 0, xx = 0, zz = 0, xz = 0, xy = 0, zy = 0; int m = 0; var pts = fitPts; pts.Clear();
+                void Add(Vector3 q) { double x = q.x, y = q.y, z = q.z; sx += x; sy += y; sz += z; xx += x * x; zz += z * z; xz += x * z; xy += x * y; zy += z * y; m++; pts.Add(q); }
+                Add(Vector3.zero); float step = R * 1.15f / 3f;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 d = Quaternion.AngleAxis(i * 45f + 11f, Vector3.up) * Vector3.forward; float py = 0f; Vector3 pn = n;
+                    for (int k = 1; k <= 3; k++)
+                    {
+                        if (!Ground(c + d * (step * k) + Vector3.up * (py + 0.3f), 0.7f, ign, out var h) || h.normal.y < 0.6f) break;
+                        float y = h.point.y - c.y; float G(Vector3 v) => -Vector3.Dot(v, d) / Mathf.Max(v.y, 0.3f);
+                        if (Mathf.Abs(y - (py + (G(pn) + G(h.normal)) * 0.5f * step)) > 0.025f + 0.15f * step) break;
+                        Add(new Vector3(h.point.x - c.x, y, h.point.z - c.z)); py = y; pn = h.normal;
+                    }
+                }
+                if (m < 7) return;
+                double mx = sx / m, mz = sz / m, my = sy / m, A = xx - m * mx * mx, B = xz - m * mx * mz, C2 = zz - m * mz * mz, U = xy - m * mx * my, V = zy - m * mz * my, det = A * C2 - B * B;
+                if (det < 1e-7) return;
+                float a = (float)((U * C2 - V * B) / det), b = (float)((V * A - U * B) / det), e = (float)(my - a * mx - b * mz);
+                var fn = new Vector3(-a, 1f, -b).normalized; if (fn.y < 0.6f) return;
+                foreach (var q in pts) off = Mathf.Max(off, Mathf.Abs(q.y - (a * q.x + b * q.z + e)) * fn.y);
+                if (off < 0.004f && Vector3.Dot(fn, n) > 0.9998f) { off = 0f; return; }
+                c.y += e; n = fn; PoolsFitted++;
+            }
+            catch { off = 0f; }
+        }
+        static readonly List<Vector3> fitPts = new List<Vector3>(25);
 
         internal static void Freeze(PoolItem p)
         {
@@ -307,7 +353,7 @@ namespace Atsuko.BloodFlow
                     else if (okp) gr = (hp - c.y) / s;
                     else if (okm) gr = (c.y - hm) / s;
                     else return float.NaN;
-                    return Mathf.Abs(gr) > 0.7f ? float.NaN : gr;
+                    return Mathf.Abs(gr) > (SpillOn ? 0.36f : 0.7f) ? float.NaN : gr;
                 }
                 float gx = Grad(xp, a, xm, b), gz = Grad(zp, e, zm, g);
                 if (float.IsNaN(gx) && float.IsNaN(gz)) return n;
@@ -391,7 +437,7 @@ namespace Atsuko.BloodFlow
                 for (int i = 0; i < p.Fingers.Count && i < 4; i++)
                 {
                     var f = p.Fingers[i];
-                    if (f.Edge && !f.EdgeDone && !p.Frozen && armG > 0.8f) { f.EdgeDone = true; EdgeDrip(f); }
+                    if (f.Edge && !f.EdgeDone && !p.Frozen && armG > 0.8f) { f.EdgeDone = true; if (!SpillOn) EdgeDrip(f); }
                 }
                 return !p.Frozen && (ts < p.Tau * 3.6f || ts < 8f);
             }
@@ -1614,7 +1660,7 @@ namespace Atsuko.BloodFlow
                 var l = killWait[i];
                 if (Plugin.KillDirOnly.Value && KillState(l.Burst) == 1 && now - bAt[l.Burst & (BurstRing - 1)] <= wait) continue;
                 killWait.RemoveAt(i);
-                try { CalMods.Enter(CalNameOf(l.Burst)); Land(l); } catch (System.Exception e) { Plugin.Log.LogWarning("[BloodFlow] kill wait landing: " + e.Message); } finally { CalMods.Done(); }
+                try { CalMods.Enter(CalNameOf(l.Burst)); Same(3, l.Dir * l.Speed); Land(l); } catch (System.Exception e) { Plugin.Log.LogWarning("[BloodFlow] kill wait landing: " + e.Message); } finally { CalMods.Done(); }
             }
         }
         static bool KillOk(int burst, bool head) => !Plugin.KillDirOnly.Value || head || KillState(burst) == 2;
@@ -1790,7 +1836,7 @@ namespace Atsuko.BloodFlow
 
         static bool Crowded(Vector3 p, Vector3 n, Vector3 down)
         {
-            float now = Time.time;
+            float now = Time.time, gap = FlowOn && Plugin.FlowJoin.Value > 0f ? 0.014f : 0.03f;
             for (int i = recentRuns.Count - 1; i >= 0; i--)
             {
                 var r = recentRuns[i];
@@ -1799,7 +1845,7 @@ namespace Atsuko.BloodFlow
                 Vector3 d = p - r.p;
                 float v = Vector3.Dot(d, down);
                 Vector3 sideways = d - down * v - n * Vector3.Dot(d, n);
-                if (sideways.sqrMagnitude < 0.03f * 0.03f && Mathf.Abs(v) < 0.3f) return true;
+                if (sideways.sqrMagnitude < gap * gap && Mathf.Abs(v) < 0.3f) return true;
             }
             return false;
         }
@@ -1985,8 +2031,15 @@ namespace Atsuko.BloodFlow
             bool wallEnded = false;
             bool floor = false;
             RaycastHit fh = default;
+            Stream_ st = null; int endKind = EDry; RaycastHit endHit = default; Vector3 endTo = default; Stream_ endOther = null;
+            if (wantLen <= 0f && !forceDirOn && !forking && FlowOn && World.Streaks != null)
+            {
+                want *= Plugin.FlowFar.Value; st = new Stream_ { Left = want };
+                ok = March(p, n, down, want, want < 0.09f ? 0.01f : 0.03f, tan0, kb, st, out endKind, out endHit, out endTo, out endOther);
+                minLen = Mathf.Min(minLen, 0.012f);
+            }
             float step = want < 0.09f ? 0.01f : 0.03f;
-            for (float s = step; s <= want + 1e-4f; s += step)
+            for (float s = step; st == null && s <= want + 1e-4f; s += step)
             {
                 Raycasts++;
                 bool on = Physics.Raycast(p + down * s + rightB * BendAt(s, tan0, kb) + n * 0.05f, -n, out var wh, 0.1f, mask, QueryTriggerInteraction.Ignore);
@@ -2009,9 +2062,15 @@ namespace Atsuko.BloodFlow
             {
                 P = p, N = n, Down = down, Len = ok,
                 W = (width > 0f ? width : Rand(0.0035f, 0.008f) * Mathf.Clamp(size / 0.05f, 0.7f, 1.5f)) * Plugin.RunWidth.Value,
-                Start = Time.time + startDelay, Dur = forceDirOn ? Mathf.Max(0.02f, forceDur) : ok / (Rand(0.18f, 0.45f) * Plugin.FlowSpeed.Value * (Mathf.Abs(n.y) < 0.7f ? Plugin.WallRunSpeed.Value : 1f)),
+                Start = Time.time + startDelay, Dur = forceDirOn ? Mathf.Max(0.02f, forceDur) : ok / (Rand(0.18f, 0.45f) * RunRush * Plugin.FlowSpeed.Value * (Mathf.Abs(n.y) < 0.7f ? Plugin.WallRunSpeed.Value : 1f)),
                 DripAtEnd = wallEnded, Id = id, Tile = World.RandomTile(World.Runs),
             };
+            if (st != null)
+            {
+                st.Left = Mathf.Max(0f, want - ok); st.W = Mathf.Max(0.003f, r.W * 0.55f); st.Pieces = 1;
+                if (endKind != EDry) { r.Flow = st; r.EndKind = endKind; r.EndHit = endHit; r.EndTo = endTo; r.EndOther = endOther; }
+                AddLine(p, n, down, ok, r.Start, r.Start + r.Dur, st);
+            }
             if (floor) { r.FloorEnd = true; r.FloorP = fh.point; r.FloorN = fh.normal; }
             if (World.Streaks != null)
             {
@@ -2019,7 +2078,7 @@ namespace Atsuko.BloodFlow
                 r.Slots[0] = World.Alloc(World.Streaks, id);
                 r.Segs = 1;
                 r.Side = rightB * BendAt(r.Len, tan0, kb);
-                World.PutStreak(r.Slots[0], p, n, down, r.W, r.Len, r.Start, r.Dur, wallEnded, tan0, kb);
+                World.PutStreak(r.Slots[0], p, n, down, r.W, r.Len, r.Start, r.Dur, wallEnded, tan0, kb, r.Flow != null);
             }
             runs.Add(r);
             RunsMade++;
@@ -2061,6 +2120,7 @@ namespace Atsuko.BloodFlow
             {
                 if (!World.Owns(World.Streaks, r.Slots[0], r.Id)) return false;
                 if (now < r.Start + r.Dur) return true;
+                if (r.Flow != null) { Next(new Piece { P = r.P + r.Side, N = r.N, Down = r.Down, Len = r.Len, Kind = r.EndKind, Hit = r.EndHit, To = r.EndTo, S = r.Flow, Other = r.EndOther }); return false; }
                 if (r.DripAtEnd) StartDrip(r.P + r.Down * r.Len + r.Side + r.N * 0.006f, Rand(0.008f, 0.014f), r.DripCount > 0 ? r.DripCount : Random.Range(2, 5), 0.2f);
                 if (r.FloorEnd) Pool(r.FloorP + r.N * Mathf.Max(0.012f, r.W), r.FloorN, Mathf.Clamp(r.W * Rand(2f, 3.5f), 0.02f, 0.07f), false, null);
                 return false;
@@ -2126,7 +2186,7 @@ namespace Atsuko.BloodFlow
             for (int i = 0, nb = FrameShare.Busy ? 1 : 2; i < nb && bursts.Count > 0; i++)
             {
                 var b = bursts.Dequeue();
-                if (ScopeReach.Allowed(b.o, cam, max2)) { burstHead = b.head; var hb0 = HitBody; int hn0 = HitNo; HitBody = b.hb; HitNo = b.hn; try { CalMods.Enter(b.cal); DoBurst(b.o, b.d, b.e, b.c, b.ign); } finally { burstHead = false; HitBody = hb0; HitNo = hn0; CalMods.Done(); } }
+                if (ScopeReach.Allowed(b.o, cam, max2)) { burstHead = b.head; var hb0 = HitBody; int hn0 = HitNo; HitBody = b.hb; HitNo = b.hn; try { CalMods.Enter(b.cal); Same(1, b.d); DoBurst(b.o, b.d, b.e, b.c, b.ign); } finally { burstHead = false; HitBody = hb0; HitNo = hn0; CalMods.Done(); } }
             }
             TickKillWait();
             G(0);
@@ -2138,12 +2198,13 @@ namespace Atsuko.BloodFlow
             {
                 if (timed && i >= least && sprayWatch.Elapsed.TotalMilliseconds > half) { Spread++; break; }
                 var fl = flights.Dequeue();
-                try { CalMods.Enter(CalNameOf(fl.Burst)); Fly(fl); } catch { CalMods.Done(); throw; }
+                try { CalMods.Enter(CalNameOf(fl.Burst)); Same(2, fl.V); Fly(fl); } catch { CalMods.Done(); throw; }
                 flown++;
             }
             CalMods.Done();
             G(1);
             if (curtainsDue.Count > 0) TickCurtains(now);
+            FlowTick(now);
             if (flights.Count > 3000) flights.Clear();
             G(2);
             int done = 0;
@@ -2155,7 +2216,7 @@ namespace Atsuko.BloodFlow
                 if (timed && done >= least && sprayWatch.Elapsed.TotalMilliseconds > half) { Spread++; break; }
                 landings.RemoveAt(i);
                 done++;
-                if (ScopeReach.Allowed(l.P, cam, max2)) try { CalMods.Enter(CalNameOf(l.Burst)); Land(l); } catch { CalMods.Done(); throw; }
+                if (ScopeReach.Allowed(l.P, cam, max2)) try { CalMods.Enter(CalNameOf(l.Burst)); Same(3, l.Dir * l.Speed); Land(l); } catch { CalMods.Done(); throw; }
                 G(3 + Mathf.Clamp(l.Kind, 0, 3));
             }
             CalMods.Done();

@@ -8,8 +8,8 @@ Client mod for SPT Tarkov, made with VR (SPT-VR) in mind, works flat too. Blood 
 
 | Your SPT version | Download | Source code |
 |---|---|---|
-| **SPT 4.1.x** | [Blood & Gore 1.4.0](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases/tag/v1.4.0) | branch [`spt-4.1`](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/tree/spt-4.1) |
-| **SPT 5.0.x** | [Blood & Gore 5.7.0](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases/tag/v5.7.0) | branch [`spt-5`](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/tree/spt-5) |
+| **SPT 4.1.x** | [Blood & Gore 1.4.7](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases/tag/v1.4.7) | branch [`spt-4.1`](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/tree/spt-4.1) |
+| **SPT 5.0.x** | [Blood & Gore 5.11.4](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases/tag/v5.11.4) | branch [`spt-5`](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/tree/spt-5) |
 
 The two are **not interchangeable**: the wrong one will not load. Versions that start with **1** are for SPT 4.1, versions that start with **5** are for SPT 5.
 
@@ -19,7 +19,7 @@ The two are **not interchangeable**: the wrong one will not load. Versions that 
 2. Unzip into your SPT client folder (the one with `EscapeFromTarkov.exe`) and overwrite.
 3. In Fika, everyone in the raid **and the host** (a headless host too) needs the same version.
 
-Settings are in the F12 menu.
+Settings are in the F12 menu, and in the test range menu with a live picture: **[menu guide with short clips](https://atsukok.github.io/Atsukos-Blood-and-Gore/)**.
 
 ## This branch: SPT 4.1.x
 

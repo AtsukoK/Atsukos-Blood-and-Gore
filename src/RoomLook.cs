@@ -209,8 +209,9 @@ namespace Atsuko.BloodFlow
                     string col = "_Color" + l.Tex; if (src.HasProperty(col)) m.SetColor("_Color", src.GetColor(col));
                 }
                 foreach (var n in new[] { "_MainTex", "_BumpMap", "_SpecMap" }) if (m.HasProperty(n)) { m.SetTextureScale(n, Vector2.one); m.SetTextureOffset(n, Vector2.zero); }
+                float mark = m.HasProperty("_StencilType") ? m.GetFloat("_StencilType") : -1f; if (mark > 0f) m.SetFloat("_StencilType", 0f);
                 m.name = "Blood & Gore room " + l.Name; made[l] = m;
-                Plugin.Log.LogInfo($"[Blood & Gore] test room look: {l.Name} ({l.Mat}, shader {m.shader.name})");
+                Plugin.Log.LogInfo($"[Blood & Gore] test room look: {l.Name} ({l.Mat}, shader {m.shader.name}, surface mark {mark})");
                 return m;
             }
             catch (Exception e)

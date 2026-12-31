@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.4.0")]
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.4.7")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -30,6 +30,9 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<bool> HeadNoSkull;
         static float headBrainSet = -1f;
         internal static ConfigEntry<bool> RainWash, RainTest, Footprints, DragStreaks;
+        internal static ConfigEntry<bool> NewFlow, NewSpill;
+        internal static ConfigEntry<string> BotShotMode; internal static ConfigEntry<float> BotShotNear, BotShotWait;
+        internal static ConfigEntry<float> FlowFar, FlowJoin, SpillAmount, SpillSpeed, SpillWidth, SpillLines;
         internal static ConfigEntry<bool> DarkFlesh, SmoothStreams, WoundsByEnergy, Gushes, Ooze, HeadWounds, BlastWounds, VisibleDrops, Mist, EdgeDrips, FleshWounds, HitPools, Enabled, Wounds, Trickles, Pools, Spray, Runs, Drips, DripsSelf, FloorImpacts, OwnShapes, Report, ExitAlways, Behind, PoolsFollow, Arterial, TestNow, TestShapes, GameWall, StreakTurn, HfxPictures, HfxDecalsOff, Squibs, OwnStamps, MediumSplats, FlipStamps, MistClouds, SpreadingSplats, Splashes, EdgeRuns, DarkenGameBlood, ReplaceGameBlood, LightMode, SizeByPower, HeadPourNeck, BloodDries, OpenPlumeMist, OpenBigSplat, FeetRose, HeadWallSplat, HeadKeepSize, CollarSoak, HeadSideSplats;
         internal static ConfigEntry<float> DryTime, OldLighter, ExitSpread, DripRate, DripSize, DripSpread;
         internal static ConfigEntry<bool> BatchFlights;
@@ -37,6 +40,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<bool> KillDirOnly;
         internal static ConfigEntry<KeyboardShortcut> HitDesignerKey;
         internal static ConfigEntry<KeyboardShortcut> RangeWeaponKey, RangeCleanKey, RangeDummyKey, RangeKillKey, RangeScavKey;
+        internal static ConfigEntry<string> RangeClickWhat;
         internal static ConfigEntry<bool> RangeMenuButton, RangeWeaponOnArrive, RangeStripDummy, RangeWorldMarks, RangePictureBody, RangeClickFire, RangeEvenLight, RangeRightClick;
         internal static ConfigEntry<float> RangeAutoClean;
         internal static ConfigEntry<bool> RangeAutoCleanOn;
@@ -48,6 +52,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<KeyboardShortcut> RangeWallCloserKey, RangeWallFurtherKey;
         internal static ConfigEntry<float> RangeDummyTurn, ShotSide, ShotAbove, ShotDist;
         internal static ConfigEntry<float> RangeFarDist;
+        internal static ConfigEntry<bool> NewMenu;
         internal static ConfigEntry<bool> RangeHint;
         internal static ConfigEntry<KeyboardShortcut> RangeTurnLeftKey, RangeTurnRightKey;
         internal static ConfigEntry<string> FlightPathsCfg;
@@ -76,7 +81,7 @@ namespace Atsuko.BloodFlow
         internal static ConfigEntry<float> RangePictureFps;
         internal static ConfigEntry<bool> RangeModderTools;
 
-        private void Start() { HfxDecals(); ModFind.Warm(false); if (!Atsuko.Gore.GoreSync.Headless) QuickF12.Make(Config); ConfigOrder.Sort(Config); Invoke(nameof(SortLater), 10f); }
+        private void Start() { HfxDecals(); HfxPush.Install(); ModFind.Warm(false); if (!Atsuko.Gore.GoreSync.Headless) QuickF12.Make(Config); ConfigOrder.Sort(Config); Invoke(nameof(SortLater), 10f); }
         private void SortLater() { ModFind.Warm(true); if (!Atsuko.Gore.GoreSync.Headless) QuickF12.Make(Config); ConfigOrder.Sort(Config); }
         internal static void HfxDecals()
         {
@@ -196,6 +201,17 @@ namespace Atsuko.BloodFlow
             Footprints = Config.Bind(Layout.S(W, "Bloody footprints"), "Bloody footprints", true, "Someone who walks through a wet blood pool (you, bots, other players near you) leaves a short trail of bloody prints, each one fainter. Live.");
             FootSteps = Config.Bind(Layout.S(W, "Footprints: steps after a pool"), "Footprints: steps after a pool", 6f, new ConfigDescription("How many prints after stepping out of a pool. Live.", new AcceptableValueRange<float>(1f, 20f)));
             FootRange = Config.Bind(Layout.S(W, "Footprints: range (m)"), "Footprints: range (m)", 30f, new ConfigDescription("Only people within this distance of you leave prints (less work). Live.", new AcceptableValueRange<float>(5f, 150f)));
+            BotShotMode = Config.Bind(Layout.S(P, "Blood and gore from bot shots"), "Blood and gore from bot shots", BotShots.Names[0], new ConfigDescription("What the shots of bots do, for smoother bot fights. Your own shots and those of other players always get everything; explosions are not changed. Full = everything. Spread out = the same, but it waits for calm frames, one hit at a time, after the hits of players. Simple = a wound, a splat behind the body and one below it, and the normal pool: no cutting, no flying drops. Off = no blood or gore from this mod. Live.", new AcceptableValueList<string>(BotShots.Names)));
+            BotShotNear = Config.Bind(Layout.S(P, "Bot shots: at once within (m)"), "Bot shots: at once within (m)", 12f, new ConfigDescription("Only with Spread out: hits this close to you, and in view, do not wait. 0 = all of them wait. Live.", new AcceptableValueRange<float>(0f, 50f)));
+            BotShotWait = Config.Bind(Layout.S(P, "Bot shots: longest wait (s)"), "Bot shots: longest wait (s)", 1f, new ConfigDescription("Only with Spread out: a hit waits this long for a calm frame at most, then it takes the next free turn. Live.", new AcceptableValueRange<float>(0.1f, 2f)));
+            NewFlow = Config.Bind(Layout.S(W, "Blood flows on over objects"), "Blood flows on over objects", true, "Blood running down something goes on where it used to stop: over ledges and round corners, into runs next to it, and down to the floor, where it feeds one puddle.");
+            FlowFar = Config.Bind(Layout.S(W, "Flowing blood: how far it runs"), "Flowing blood: how far it runs", 4f, new ConfigDescription("How much further one run can go than an ordinary run (x). Live for new blood.", new AcceptableValueRange<float>(1f, 8f)));
+            FlowJoin = Config.Bind(Layout.S(W, "Flowing blood: runs join within (cm)"), "Flowing blood: runs join within (cm)", 2.2f, new ConfigDescription("Runs this close together flow into one. 0 = they never join. Live for new blood.", new AcceptableValueRange<float>(0f, 5f)));
+            NewSpill = Config.Bind(Layout.S(W, "Pools spill over edges"), "Pools spill over edges", true, "A pool that reaches the edge of a step, bench or table goes over it along the whole width it reaches, and makes the next pool below: down a staircase, step by step. Off = a few runs and drips over the edge.");
+            SpillAmount = Config.Bind(Layout.S(W, "Spilling pools: how much goes over"), "Spilling pools: how much goes over", 1f, new ConfigDescription("How much blood goes over an edge (x): how far down it runs and how big the pools below get. Live for new pools.", new AcceptableValueRange<float>(0.2f, 3f)));
+            SpillSpeed = Config.Bind(Layout.S(W, "Spilling pools: speed"), "Spilling pools: speed", 1f, new ConfigDescription("How fast it runs down the side (x). Live for new pools.", new AcceptableValueRange<float>(0.2f, 4f)));
+            SpillLines = Config.Bind(Layout.S(W, "Spilling pools: falling lines"), "Spilling pools: falling lines", 1f, new ConfigDescription("Where blood falls off a table or bench: how thick the lines of blood are that hang from the edge down to the floor (x). 0 = only drops. Live for new pools.", new AcceptableValueRange<float>(0f, 2.5f)));
+            SpillWidth = Config.Bind(Layout.S(W, "Spilling pools: strand width"), "Spilling pools: strand width", 1f, new ConfigDescription("How wide the strands are that make up the sheet (x). Live for new pools.", new AcceptableValueRange<float>(0.5f, 2.5f)));
             FootSize = Config.Bind(Layout.S(W, "Footprints: size (x)"), "Footprints: size (x)", 1f, new ConfigDescription("Size of the prints (1 = about a boot, 25 cm). Live.", new AcceptableValueRange<float>(0.4f, 2f)));
             RunVary = Config.Bind(Layout.S(W, "Wall runs: length variation"), "Wall runs: length variation", 1f, new ConfigDescription("How different the run lengths are. 1 = as before (mostly short, a few long); 0 = all about the same length (about 10 cm x Run length); 2 = more very short and more very long. Live.", new AcceptableValueRange<float>(0f, 2f)));
             CeilDrips = Config.Bind(Layout.S(W, "Ceiling drips: how many"), "Ceiling drips: how many", 1f, new ConfigDescription("Blood on a ceiling drips onto the floor below: 1-3 drops per stain (x). 0 = none. Live.", new AcceptableValueRange<float>(0f, 4f)));
@@ -268,6 +284,7 @@ RangeSpacing = Config.Bind(Layout.S(W, "Test range dummies apart (m)"), "Test ra
             RangeTurnRightKey = Config.Bind(Layout.S(W, "Test range turn dummy right key"), "Test range turn dummy right key", new KeyboardShortcut(KeyCode.End), "In the test range, turns the dummies 15 degrees the other way. None = off.");
             ShotSide = Config.Bind(Layout.S(W, "Test shot from the side (degrees)"), "Test shot from the side (degrees)", 0f, new ConfigDescription("Where the hit designer's test rounds come from, round the dummy: 0 = from the front (your side of the range), 90 / -90 = from its sides, 180 = from behind. Your own shots come from wherever you stand.", new AcceptableValueRange<float>(-180f, 180f)));
             ShotAbove = Config.Bind(Layout.S(W, "Test shot from above (degrees)"), "Test shot from above (degrees)", 0f, new ConfigDescription("The test rounds come down at this angle (0 = level, 45 = from high up, negative = from below).", new AcceptableValueRange<float>(-40f, 75f)));
+            NewMenu = Config.Bind(Layout.S(W, "Test range: new menu"), "Test range: new menu", true, "The test range menu with pages, plain words and live previews. Off = the classic hit designer window with every setting in lists. Both change the same settings. Each menu also has a button to go to the other.");
             RangeHint = Config.Bind(Layout.S(W, "Test range: big hit designer hint"), "Test range: big hit designer hint", true, "In the test range, a big line at the bottom of the screen says how to open the hit designer (right click with no weapon, or its key). Off = only the small key list at the top left.");
             RangeFarDist = Config.Bind(Layout.S(W, "Test range: simulated distance (m)"), "Test range: simulated distance (m)", 0f, new ConfigDescription("In the test range, every round (yours and the test shots) reaches the dummy as if it had flown this many metres further: slowed by the game's own drag for that round, so its energy, wounds, head blowout odds and the 'big rounds still blow heads' check follow. Penetration stays. Only blood and gore; the game's damage is not changed. 0 = off (the real few metres). Also on the hit designer's test page.", new AcceptableValueRange<float>(0f, 1000f)));
             ShotDist = Config.Bind(Layout.S(W, "Test shot distance (m)"), "Test shot distance (m)", 2.6f, new ConfigDescription("How far from the dummy the test rounds start (they start closer when a wall is in the way).", new AcceptableValueRange<float>(0.5f, 8f)));
@@ -325,6 +342,7 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             RangePictureBody = Config.Bind(Layout.S(W, "Test range picture shows your whole body"), "Test range picture shows your whole body", true, "The hit designer's picture draws you as the full third-person model (head, body, gear) instead of the first-person arms and legs. Your own view is unchanged. Live.");
             PictureBody.Hook();
             RangeRightClick = Config.Bind(Layout.S(W, "Test range right click opens the hit designer"), "Test range right click opens the hit designer", true, "In the test range with no weapon in hand, a right click opens the hit designer, and a right click closes it again (same as its key). Live.");
+            RangeClickWhat = Config.Bind(Layout.S(W, "Test range left click does"), "Test range left click does", "Aim with the laser", new ConfigDescription("In the test range with no weapon in hand and the menu closed. Aim with the laser = a laser shows where you point, a left click fires the chosen bullet there. Run a test = no laser, a left click runs one of the ready made tests on the dummy; the mouse wheel picks which. The B key switches between the two. Only for the new menu, not in VR. Needs 'Test range left click fires a test'. Live.", new AcceptableValueList<string>("Aim with the laser", "Run a test")));
             RangeClickFire = Config.Bind(Layout.S(W, "Test range left click fires a test"), "Test range left click fires a test", true, "In the test range with no weapon in hand, a left click does the hit designer's Fire test (cleans up first), so the window need not be opened. Live.");
             RangeWorldMarks = Config.Bind(Layout.S(W, "Test range marks in the world"), "Test range marks in the world", false, "The coloured landing marks and flight paths of the hit designer are also drawn in the room itself (you see them while walking), not only in the window picture. Live.");
             KillDirOnly = Config.Bind(Layout.S(W, "Directional floor splats only from the killing blow"), "Directional floor splats only from the killing blow", false, "On = only blood from the shot that kills (and head blowouts) lands directional on the floor; every other hit leaves round splats and round drops there. Walls keep theirs. In Fika as a client the kill can be known up to a second late, so the floor blood of a hit may appear a little later. Works together with 'Directional splats on the floor'. Live.");
@@ -458,6 +476,7 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             }
             catch (Exception e) { Log.LogWarning("[Blood & Gore] input block patch: " + e.Message); }
             Log.LogInfo("[BloodFlow] ready");
+            Quit.Init();
             Warmup.Start();
             try { gameObject.AddComponent<Atsuko.Gore.Plugin>(); }
             catch (Exception e) { Log.LogError("[Blood & Gore] Gore part did not start: " + e); }
@@ -492,6 +511,7 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
                 World.ImpactAtlas = bundle.LoadAsset<Texture2D>("Assets/Textures/ImpactAtlas.png");
                 World.DripAtlas = bundle.LoadAsset<Texture2D>("Assets/Textures/DripAtlas.png");
                 World.StampShader = Load(bundle, "BloodStamp");
+                World.RillShader = Load(bundle, "BloodRill");
                 World.DragShader = Load(bundle, "BloodDrag");
                 Crown.Shader = Load(bundle, "BloodCrown");
                 World.GutTex = bundle.LoadAsset<Texture2D>("Assets/Textures/FleshGut.png");
@@ -599,7 +619,7 @@ RangeLeftMortal = Config.Bind(Layout.S(W, "Test range left dummy dies from hits"
             catch (Exception e) { Blood.Fault("hit", e); }
             try { Atsuko.Gore.GoreOps.MaybeSendBlood(info); }
             catch (Exception e) { Blood.Fault("hit sync", e); }
-            try { if (info != null && info.HittedBallisticCollider is BodyPartCollider) ImpactBuilder.OnBodyHit(info.HitPoint, info.Direction); }
+            try { if (info != null && BotShots.Of(info) < BotShots.Mode.Simple && info.HittedBallisticCollider is BodyPartCollider) ImpactBuilder.OnBodyHit(info.HitPoint, info.Direction); }
             catch (Exception e) { Blood.Fault("hit", e); }
             finally { Spray.HitBody = null; Spray.ShotDir = UnityEngine.Vector3.zero; CalMods.Done(); AllocMeter.End(AllocMeter.PHits, am); }
         }

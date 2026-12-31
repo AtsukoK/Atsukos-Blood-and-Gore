@@ -89,6 +89,7 @@ namespace Atsuko.BloodFlow
             CorpseLod.Reset();
             Spray.Reset();
             Artery.Reset();
+            BotShots.Reset();
             fx = null; worldOk = bodyOk = false;
         }
 
@@ -129,6 +130,7 @@ namespace Atsuko.BloodFlow
             sw.Restart();
             cam = CamPos();
             AllocMark(13);
+            try { BotShots.Tick(); } catch (Exception ex) { Fault("bot shots", ex); }
             Part(0); try { Bodies.Tick(cam); } catch (Exception ex) { Fault("bodies", ex); } finally { CalMods.Done(); }
             AllocMark(0);
             try { NeckSoak.Tick(); } catch (Exception ex) { Fault("neck soak", ex); }
@@ -188,7 +190,7 @@ namespace Atsuko.BloodFlow
                 fSum = 0; fMax = 0; fN = 0; f25 = 0; f50 = 0;
                 if (Plugin.Report.Value && hits > 0 && frames > 0)
                     Plugin.Log.LogInfo($"[BloodFlow] last 30 s: {hits} hits; wounds {Bodies.WoundsMade} (exits {Bodies.ExitsMade}), trickle steps {Bodies.TrickleSteps}, drips {Bodies.DripsMade}, pools {Bodies.PoolsMade}, bodies {Bodies.Count} ({Bodies.StillCount} still, {Bodies.StillSkipped} still updates skipped, off screen most at once {Bodies.OffScreenMost}); " +
-                        $"{BodyPaint.Summary()}; {Rain.Summary()}; footprints {(Plugin.Footprints.Value ? Atsuko.BloodFlow.Footprints.Prints.ToString() : "off")}; {Spray.Summary()}; {World.Summary()}; own exit sprays {Spray.OwnSprays}; distant hits kept {Bodies.FarHitsKept} made real {Bodies.FarHitsMade}; scoped far {ScopeReach.Used}; game wall blood {World.GameWall} (replaced by own splats {Hooks.GameReplaced}); {Artery.Summary()}; {Gush.Summary()}; {Airborne.Summary()}; {Squib.Summary()}; {Atsuko.BloodFlow.Mist.Summary()}; {Crown.Summary()}; time {msSum / frames:F3} ms avg, {msMax:F2} ms most{(Plugin.LightMode.Value ? " (light mode)" : "")}; {PartsLine(frames)}");
+                        $"{BodyPaint.Summary()}; {Rain.Summary()}{BotShots.Summary()}; footprints {(Plugin.Footprints.Value ? Atsuko.BloodFlow.Footprints.Prints.ToString() : "off")}; {Spray.Summary()}; {World.Summary()}; own exit sprays {Spray.OwnSprays}; distant hits kept {Bodies.FarHitsKept} made real {Bodies.FarHitsMade}; scoped far {ScopeReach.Used}; game wall blood {World.GameWall} (replaced by own splats {Hooks.GameReplaced}); {Artery.Summary()}; {Gush.Summary()}; {Airborne.Summary()}; {Squib.Summary()}; {Atsuko.BloodFlow.Mist.Summary()}; {Crown.Summary()}; time {msSum / frames:F3} ms avg, {msMax:F2} ms most{(Plugin.LightMode.Value ? " (light mode)" : "")}; {PartsLine(frames)}");
                 nextReport = Time.time + 30f;
                 if (!(Plugin.Report.Value && hits > 0 && frames > 0)) for (int i = 0; i < partSum.Length; i++) { partSum[i] = 0; partMax[i] = 0; }
                 msSum = 0; msMax = 0; frames = 0; hits = 0; Bodies.OffScreenMost = 0;
@@ -328,26 +330,50 @@ namespace Atsuko.BloodFlow
             var p = bpc.Player;
             if (p == null || p.IsYourPlayer) return;
             Vector3 hp = s.HitPoint, hn = s.HitNormal, dir = s.Direction.normalized;
+            var mode = BotShots.Of(s);
+            if (mode == BotShots.Mode.Off) { BotShots.Skipped++; return; }
             if (!Near(hp)) { if (Plugin.SimDistant.Value) try { KeepFar(s, hi, bpc, p, hp, hn, dir); } catch (Exception ex) { Fault("distant blood", ex); } return; }
             var body = Bodies.Get(p);
             if (body == null) return;
+            var col0 = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();
+            var bone0 = col0 != null ? col0.transform : bpc.transform;
+            var h0 = new HitIn
+            {
+                P = p, Col = col0, Bone = bone0, LP = bone0.InverseTransformPoint(hp), LN = bone0.InverseTransformDirection(hn), Dir = dir, Part = bpc.BodyPartType, PartCol = bpc.BodyPartColliderType,
+                Dia = s.BulletDiameterMilimeters, V2 = FarShot.V2(s), Mass = Plugin.WoundsByEnergy.Value ? BulletMass(s) : 0f, Pen = s.PenetrationPower,
+                Bare = hi == null || hi.Material == MaterialType.Body, Cal = CalMods.CurrentCal, At = hp, N = hn, Frame = Time.frameCount
+            };
+            if (mode == BotShots.Mode.Spread && !BotShots.Close(hp)) { BotShots.Later(h0); return; }
+            MakeHit(h0, mode == BotShots.Mode.Simple);
+        }
+
+        internal struct HitIn
+        {
+            public IPlayer P; public Collider Col; public Transform Bone; public Vector3 LP, LN, Dir, At, N; public int Frame;
+            public EBodyPart Part; public EBodyPartColliderType PartCol; public float Dia, V2, Mass, Pen; public bool Bare; public string Cal;
+        }
+        internal static void MakeHit(HitIn q, bool simple)
+        {
+            var p = q.P; var bone = q.Bone; var col = q.Col;
+            if (fx == null || p == null || bone == null) return;
+            var body = Bodies.Get(p);
+            if (body == null) return;
+            bool same = q.Frame == Time.frameCount;
+            Vector3 hp = same ? q.At : bone.TransformPoint(q.LP), hn = same ? q.N : bone.TransformDirection(q.LN), dir = q.Dir;
             hits++;
             body.HitSeq++; Spray.HitBody = body; Spray.HitNo = body.HitSeq;
             Spray.ShotDir = dir;
             if (TestRoom.In(hp)) { Spray.LastRoomHit = hp; Spray.LastRoomDir = dir; }
-            CalMods.ForShot(s);
             body.CalPool = CalMods.Now(CalMods.K("pool"));
             body.Cal = CalMods.CurrentCal;
-            if (bpc.BodyPartType == EBodyPart.Head) CalMods.HeadHit();
+            if (q.Part == EBodyPart.Head) CalMods.HeadHit();
             float kIn = CalMods.Now(CalMods.K("entrysize")), kOut = CalMods.Now(CalMods.K("exitsize"));
-            var col = bpc.Collider != null ? bpc.Collider : bpc.GetComponent<Collider>();
-            var bone = col != null ? col.transform : bpc.transform;
-            bool neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack;
-            float cal = s.BulletDiameterMilimeters > 0.5f ? Mathf.Clamp(s.BulletDiameterMilimeters / 7.62f, 0.6f, 1.6f) : 1f;
-            float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(FarShot.V2(s)));
+            bool neck = q.PartCol == EBodyPartColliderType.NeckFront || q.PartCol == EBodyPartColliderType.NeckBack;
+            float cal = q.Dia > 0.5f ? Mathf.Clamp(q.Dia / 7.62f, 0.6f, 1.6f) : 1f;
+            float energy = Mathf.InverseLerp(150f, 900f, Mathf.Sqrt(q.V2));
             float strength = cal * (0.7f + 0.6f * energy);
-            float mass = Plugin.WoundsByEnergy.Value ? BulletMass(s) : 0f;
-            float joules = mass > 0f ? 0.5f * mass * 0.001f * FarShot.V2(s) : 0f;
+            float mass = q.Mass;
+            float joules = mass > 0f ? 0.5f * mass * 0.001f * q.V2 : 0f;
             float punch = joules > 1f ? Mathf.Clamp(Mathf.Pow(joules / 1300f, 1f / 3f), 0.4f, 2.2f) : Mathf.Clamp(strength / 0.92f, 0.5f, 2f);
             if (joules > 1f) strength = 0.92f * punch;
             if (punch < Plugin.MinPunch.Value)
@@ -359,25 +385,50 @@ namespace Atsuko.BloodFlow
             { float pw = Atsuko.Gore.Shots.Power; if (pw != 1f) { punch *= pw; strength *= pw; } }
 
             float sz = Plugin.SizeByPower.Value ? 0.715f * punch : cal;
+            if (simple)
+            {
+                BotShots.Simples++;
+                float odds = ExitOdds(Mathf.Max(Mathf.InverseLerp(15f, 50f, q.Pen) * Mathf.Lerp(0.5f, 1f, energy), Mathf.InverseLerp(0.75f, 1.2f, punch)), q.Part == EBodyPart.Head) * CalMods.Now(CalMods.K("exitodds"));
+                bool through = UnityEngine.Random.value < odds;
+                Bodies.NoHole = true;
+                try
+                {
+                if (Plugin.Wounds.Value)
+                {
+                    float wet = Bodies.Wet ? 0.55f : 1f;
+                    Bodies.AddWound(body, bone, hp, hn, false, strength * kIn);
+                    BodyPaint.Add(new BodyPaint.Stamp { B = body, P = hp, N = hn, Size = 0.045f * Mathf.Lerp(cal, punch * 0.8f, 0.5f) * Plugin.WoundSize.Value * kIn * wet, H = 0.15f, Tex = BodyPaint.Pick(Tex.Entry) }, true);
+                    if (through && col != null && col.Raycast(new Ray(hp + dir * 0.7f, -dir), out var o, 0.7f) && (o.point - hp).sqrMagnitude > 0.03f * 0.03f)
+                    {
+                        Bodies.AddWound(body, bone, o.point, o.normal, true, strength * Mathf.Lerp(1.15f, 1.8f, Mathf.InverseLerp(0.8f, 1.7f, punch)) * kOut);
+                        BodyPaint.Add(new BodyPaint.Stamp { B = body, P = o.point, N = o.normal, Size = 0.07f * Mathf.Clamp(0.5f + 0.5f * punch, 0.6f, 1.6f) * Plugin.WoundSize.Value * kOut * wet, H = 0.15f, Tex = BodyPaint.Pick(Tex.Exit) }, true);
+                    }
+                }
+                }
+                finally { Bodies.NoHole = false; }
+                try { Spray.SimpleHit(hp, dir, energy, sz, body.Root, through); } catch (Exception ex) { Fault("simple splats", ex); }
+                try { if (body.Dead && body.PoolMade) Bodies.HitPool(body, hp, strength); } catch (Exception ex) { Fault("hit pool", ex); }
+                return;
+            }
             if (Plugin.Wounds.Value)
             {
                 var wound = Bodies.AddWound(body, bone, hp, hn, false, strength * kIn);
-                if (UnityEngine.Random.value < Artery.Chance(bpc.BodyPartColliderType) * Plugin.ArterialChance.Value) Artery.Open(body, wound);
+                if (UnityEngine.Random.value < Artery.Chance(q.PartCol) * Plugin.ArterialChance.Value) Artery.Open(body, wound);
                 else if (UnityEngine.Random.value < Plugin.SquirtChance.Value * (!body.Dead ? 1f : Time.time - body.DeadAt < 4f ? 0.6f : 0f)) Artery.Squirt(body, wound);
                 BodyPaint.Add(new BodyPaint.Stamp { B = body, P = hp, N = hn, Size = 0.045f * Mathf.Lerp(cal, punch * 0.8f, 0.5f) * Plugin.WoundSize.Value * kIn * (Bodies.Wet ? 0.55f : 1f), H = 0.15f, Tex = BodyPaint.Pick(Tex.Entry) }, true);
             }
-            bool bare = hi == null || hi.Material == MaterialType.Body;
-            bool cutHere = Atsuko.Gore.Plugin.CutReplacesPaint(p as Player, bpc.BodyPartType, neck);
+            bool bare = q.Bare;
+            bool cutHere = Atsuko.Gore.Plugin.CutReplacesPaint(p as Player, q.Part, neck);
             if (cutHere) bare = false;
-            try { if (bare && World.Ready) Flesh.Hit(body, p as Player, bone, hp, hn, strength * kIn, bpc.BodyPartType, false, neck); } catch (Exception ex) { Fault("flesh wound", ex); }
+            try { if (bare && World.Ready) Flesh.Hit(body, p as Player, bone, hp, hn, strength * kIn, q.Part, false, neck); } catch (Exception ex) { Fault("flesh wound", ex); }
             try { Spray.Squirt(hp, hn, dir, energy, sz, body.Root); } catch (Exception ex) { Fault("entry squirt", ex); }
             try { Squib.Burst(hp, -dir.normalized * 0.88f + (hn.sqrMagnitude > 0.5f ? hn.normalized * 0.12f : Vector3.zero), punch * 0.6f, false); } catch (Exception ex) { Fault("entry burst", ex); }
             try { Spray.AllRound(hp, hn, energy, sz, body.Root); } catch (Exception ex) { Fault("all-round drops", ex); }
             try { Spray.Under(hp, dir, energy, sz, body.Root); } catch (Exception ex) { Fault("splat under the hit", ex); }
-            if (bpc.BodyPartType == EBodyPart.Head) { body.HeadHitAt = Time.time; body.HeadPunch = Mathf.Max(body.HeadPunch, punch); }
+            if (q.Part == EBodyPart.Head) { body.HeadHitAt = Time.time; body.HeadPunch = Mathf.Max(body.HeadPunch, punch); }
             try { if (body.Dead && body.PoolMade) Bodies.HitPool(body, hp, strength); } catch (Exception ex) { Fault("hit pool", ex); }
 
-            float pExit = ExitOdds(Mathf.Max(Mathf.InverseLerp(15f, 50f, s.PenetrationPower) * Mathf.Lerp(0.5f, 1f, energy), Mathf.InverseLerp(0.75f, 1.2f, punch)), bpc.BodyPartType == EBodyPart.Head);
+            float pExit = ExitOdds(Mathf.Max(Mathf.InverseLerp(15f, 50f, q.Pen) * Mathf.Lerp(0.5f, 1f, energy), Mathf.InverseLerp(0.75f, 1.2f, punch)), q.Part == EBodyPart.Head);
             pExit *= CalMods.Now(CalMods.K("exitodds"));
             if (UnityEngine.Random.value < pExit)
             {
@@ -396,11 +447,11 @@ namespace Atsuko.BloodFlow
                     {
                         if (World.Ready && !cutHere)
                         {
-                            Flesh.Hit(body, p as Player, bone, ep, en, strength * Mathf.Lerp(1.1f, 1.7f, big) * kOut, bpc.BodyPartType, true, neck);
+                            Flesh.Hit(body, p as Player, bone, ep, en, strength * Mathf.Lerp(1.1f, 1.7f, big) * kOut, q.Part, true, neck);
                             if (punch > 1.25f)
                             {
                                 Vector3 side = Vector3.ProjectOnPlane(UnityEngine.Random.onUnitSphere, en).normalized * UnityEngine.Random.Range(0.015f, 0.03f) * punch;
-                                Flesh.Hit(body, p as Player, bone, ep + side, en, strength * Mathf.Lerp(0.8f, 1.3f, big) * kOut, bpc.BodyPartType, true, neck);
+                                Flesh.Hit(body, p as Player, bone, ep + side, en, strength * Mathf.Lerp(0.8f, 1.3f, big) * kOut, q.Part, true, neck);
                             }
                         }
                     }

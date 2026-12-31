@@ -21,4 +21,7 @@
     <Compile Include="../unity/BloodFlowAssets/Assets/BloodShared/*.cs" />
     <Compile Include="../unity/BloodFlowAssets/Assets/Gore/Shared/*.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="studio/*.*" LogicalName="studio.%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

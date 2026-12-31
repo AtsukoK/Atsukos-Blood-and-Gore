@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 public static class BloodFlowBuild
 {
     const string Out = "Build";
-    static readonly string[] Shaders = { "Assets/Shaders/BloodRun.shader", "Assets/Shaders/BloodPool.shader", "Assets/Shaders/BloodSplat.shader", "Assets/Shaders/BloodWound.shader", "Assets/Shaders/BloodFlesh.shader", "Assets/Shaders/BloodDrop.shader", "Assets/Shaders/BloodStream.shader", "Assets/Shaders/BloodSquib.shader", "Assets/Shaders/BloodMist.shader", "Assets/Shaders/BloodStamp.shader", "Assets/Shaders/BloodCrown.shader", "Assets/Shaders/BloodCutEdge.shader", "Assets/Gore/GoreBodyCopy.shader", "Assets/Shaders/BloodDrag.shader" };
+    static readonly string[] Shaders = { "Assets/Shaders/BloodRun.shader", "Assets/Shaders/BloodPool.shader", "Assets/Shaders/BloodSplat.shader", "Assets/Shaders/BloodWound.shader", "Assets/Shaders/BloodFlesh.shader", "Assets/Shaders/BloodDrop.shader", "Assets/Shaders/BloodStream.shader", "Assets/Shaders/BloodSquib.shader", "Assets/Shaders/BloodMist.shader", "Assets/Shaders/BloodStamp.shader", "Assets/Shaders/BloodCrown.shader", "Assets/Shaders/BloodCutEdge.shader", "Assets/Gore/GoreBodyCopy.shader", "Assets/Shaders/BloodDrag.shader", "Assets/Shaders/BloodRill.shader" };
     static readonly (string path, string prop, string on)[] Pics = {
         ("Assets/Textures/FleshGut.png", "_GutTex", null), ("Assets/Textures/FleshMuscle.png", "_MuscleTex", "_MuscleOn"),
         ("Assets/Textures/FleshRibs.png", "_RibTex", "_RibsOn"), ("Assets/Textures/FleshLung.png", "_LungTex", "_LungOn") };

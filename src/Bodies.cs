@@ -258,8 +258,10 @@ namespace Atsuko.BloodFlow
 
         static float Rand(float a, float b) => UnityEngine.Random.Range(a, b);
 
+        internal static bool NoHole;
         static bool CutMarksHole(Body b, Transform bone)
         {
+            if (NoHole) return false;
             try
             {
                 if (!(Atsuko.Gore.Plugin.New || Atsuko.Gore.Voxels.OwnHoles) || !Atsuko.Gore.Plugin.CutAlways || Atsuko.Gore.Plugin.CutNoPaint == null || !Atsuko.Gore.Plugin.CutNoPaint.Value || !Atsuko.Gore.SkinPaint.On) return false;

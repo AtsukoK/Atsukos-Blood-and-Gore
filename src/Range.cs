@@ -137,7 +137,7 @@ namespace Atsuko.BloodFlow
             if (Pressed(Plugin.RangeWallCloserKey, "test range wall closer")) MoveWall(-0.25f);
             if (Pressed(Plugin.RangeWallFurtherKey, "test range wall further")) MoveWall(0.25f);
             if (Plugin.RangeClickFire != null && Plugin.RangeClickFire.Value && Input.GetMouseButtonDown(0) && !WeaponOut && !FlightPaths.Drawing
-                && Cursor.lockState == CursorLockMode.Locked && !KeyGate.Blocked) Designer.ClickFire();
+                && Cursor.lockState == CursorLockMode.Locked && !KeyGate.Blocked) { if (Designer.AimOn) Designer.AimFire(); else Designer.ClickFire(); }
             if (Pressed(Plugin.RangeKillKey, "test range next hit kills")) { KillArmed = !KillArmed; Say(KillArmed ? "Next hit on the dummy kills" : "Dummy does not die again"); }
         }
 
@@ -351,7 +351,7 @@ namespace Atsuko.BloodFlow
             DrawLegend(new Rect(Screen.width - 292, 12, 280, 0), true);
             if (Time.unscaledTime < noteUntil && Note.Length > 0)
                 GUI.Label(new Rect(Screen.width / 2f - 300f, Screen.height * 0.18f, 600, 34), Note, small);
-            DrawHint();
+            if (!Designer.AimHud()) DrawHint();
         }
 
         static GUIStyle hint, hintKey;

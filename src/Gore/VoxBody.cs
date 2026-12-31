@@ -67,9 +67,10 @@ namespace Atsuko.Gore
         struct Bone { public Vector3 A, B; public float R0, R1; public bool Torso; }
 
         sealed class Block { public float[] Carve; public int Stamp; public BoneWeight[] FW; public int[] FI; public int State = -1; public bool Dirty; public List<Vector3> V, N; public List<Vector4> U0, U1, U2; public List<int> C; public List<int> I; }
-        struct Shot { public Vector3 A, D; public float R, Depth; public Transform LimbBone; public Vector3 WAt, WDir; public string J0, J1; public float Push, Weight, Limit; public int Bullet; public bool Stump, Limb; }
+        struct Shot { public Vector3 A, D; public float R, Depth; public Transform LimbBone; public Vector3 WAt, WDir; public string J0, J1; public float Push, Weight, Limit; public int Bullet; public bool Stump, Limb, Thru; public Vector3 WEnd; public Vector3[] Way; public Matrix4x4[] Pose; }
         sealed class Inst
         {
+            public List<(Vector3 a, Vector3 b, float r)> Bored; public int BoredAt; public HashSet<int> BoredV;
             public Player P; public GoreBody G; public Transform Root; public Tpl T; public List<SkinnedMeshRenderer> Src;
             public Transform[] Bones; public GameObject Go; public SkinnedMeshRenderer R; public Mesh M;
             public readonly Dictionary<int, Block> Blocks = new Dictionary<int, Block>(); public readonly List<Shot> Queue = new List<Shot>();
@@ -108,6 +109,61 @@ namespace Atsuko.Gore
                 b.Queue.Add(s); Shots++; if (Test) Made.Add((src, ra));
             }
             catch (Exception e) { if (logs++ < 20) Plugin.Log.LogWarning("[Gore] solid body: " + e); }
+        }
+
+        internal static bool Through(Player p, SkinnedMeshRenderer sa, Vector3 a, SkinnedMeshRenderer sb, Vector3 c, float r)
+        {
+            if (!On || p == null || !all.TryGetValue(((Component)p).transform, out var b)) return false; Vector3 way = c - a; float len = way.magnitude; if (len < 0.01f || len > 0.8f) return false; way /= len;
+            bool Rest(SkinnedMeshRenderer s, Vector3 at, Vector3 to, out Vector3 x, out Vector3 y, out float k) { x = y = Vector3.zero; k = 1f; return s != null && SkinPaint.ConvertAt(s, at, at + to * 0.1f, Vector3.Cross(to, Vector3.up) + Vector3.right * 0.01f, at, -to, out x, out y, out _, out _, out k, out _, out _, out _); }
+            if (!Rest(sa, a, way, out var a0, out var a1, out float ka) || !Rest(sb, c, -way, out var c0, out var c1, out float kc)) return false;
+            float sc = Mathf.Max((ka + kc) * 0.5f, 1e-3f), R = Mathf.Max(r / sc, b.T.C * 0.75f), span = (c0 - a0).magnitude; Vector3 da = (a1 - a0).normalized * span, dc = (c1 - c0).normalized * span; const int N = 12; var q = new Vector3[N + 1];
+            for (int i = 0; i <= N; i++) { float t = i / (float)N, m = t * t * (3f - 2f * t); q[i] = Vector3.Lerp(a0 + da * t, c0 + dc * (1f - t), m); }
+            var pose = new Matrix4x4[b.Bones.Length]; for (int i = 0; i < pose.Length; i++) pose[i] = (b.Bones[i] != null ? b.Bones[i] : b.Root).localToWorldMatrix * b.T.Bind[i];
+            b.Queue.Add(new Shot { A = a0, D = da.normalized, R = R, WAt = a, WDir = way, WEnd = c, Way = q, Pose = pose, Limit = Far, Bullet = Bullets, Weight = 1f, Thru = true });
+            Shots++; Throughs++; return true;
+        }
+        internal static int Throughs;
+        static void BoreInside(Inst b)
+        {
+            if (b.Bored == null || b.Bored.Count == 0) return; var d = b.T.In; if (d == null) return;
+            if (b.BoredAt < b.Bored.Count)
+            {
+                if (b.BoredV == null) b.BoredV = new HashSet<int>();
+                for (int n = b.BoredAt; n < b.Bored.Count; n++)
+                {
+                    var (x, y, r) = b.Bored[n]; Vector3 lo = Vector3.Min(x, y) - Vector3.one * r, hi = Vector3.Max(x, y) + Vector3.one * r;
+                    foreach (var I in new[] { d.IRib, d.IGut }) for (int i = 0; i + 2 < I.Length; i += 3)
+                    {
+                        Vector3 A = d.P[I[i]], C = d.P[I[i + 1]], E = d.P[I[i + 2]];
+                        if (A.x < lo.x && C.x < lo.x && E.x < lo.x || A.y < lo.y && C.y < lo.y && E.y < lo.y || A.z < lo.z && C.z < lo.z && E.z < lo.z || A.x > hi.x && C.x > hi.x && E.x > hi.x || A.y > hi.y && C.y > hi.y && E.y > hi.y || A.z > hi.z && C.z > hi.z && E.z > hi.z) continue;
+                        bool hit = false; for (int u = 0; u <= 4 && !hit; u++) for (int v = 0; v <= 4 - u && !hit; v++) { Vector3 p = A + (C - A) * (u * 0.25f) + (E - A) * (v * 0.25f), s = y - x; p -= x + s * Mathf.Clamp01(Vector3.Dot(p - x, s) / Mathf.Max(s.sqrMagnitude, 1e-8f)); hit = p.sqrMagnitude < r * r; }
+                        if (hit) { b.BoredV.Add(I[i]); b.BoredV.Add(I[i + 1]); b.BoredV.Add(I[i + 2]); }
+                    }
+                }
+                b.BoredAt = b.Bored.Count;
+            }
+            foreach (int i in b.BoredV) { var q = oC[i]; if (q.w > -0.03f) { q.w = -0.03f; oC[i] = q; } if (!b.InLost[i]) { b.InLost[i] = true; lost.Add(i); } }
+        }
+        static void Bore(Inst b, Shot s)
+        {
+            var t = b.T; var q = s.Way; int N = q.Length - 1; float worst = 0f;
+            for (int i = 0; i <= N; i++)
+            {
+                Vector3 want = Vector3.Lerp(s.WAt, s.WEnd, i / (float)N), r = q[i], best = r; float bd = float.MaxValue;
+                for (int k = 0; k < 6; k++)
+                {
+                    Vector3 g = (r - t.Min) / t.C; int cell = t.At(Mathf.Clamp((int)g.x, 0, t.X - 1), Mathf.Clamp((int)g.y, 0, t.Y - 1), Mathf.Clamp((int)g.z, 0, t.Z - 1)), c = Corner(t, cell, r); BoneWeight w; lock (t.Near) w = t.W[c];
+                    var M = new Matrix4x4(); void Add(int bone, float x) { if (x > 0f && bone >= 0 && bone < s.Pose.Length) { var p = s.Pose[bone]; for (int e = 0; e < 16; e++) M[e] += p[e] * x; } }
+                    Add(w.boneIndex0, w.weight0); Add(w.boneIndex1, w.weight1); Add(w.boneIndex2, w.weight2); Add(w.boneIndex3, w.weight3); if (!(M.m33 > 0.01f)) break; float m33 = M.m33; for (int e = 0; e < 16; e++) M[e] /= m33;
+                    Vector3 off = want - M.MultiplyPoint3x4(r); float d = off.magnitude; if (d < bd) { bd = d; best = r; } if (d < 0.0015f || !(Mathf.Abs(M.determinant) > 1e-9f)) break; r += M.inverse.MultiplyVector(off) * (k < 3 ? 1f : 0.6f);
+                }
+                if (bd < 0.12f) q[i] = best; worst = Mathf.Max(worst, bd);
+            }
+            if (forced || Atsuko.BloodFlow.Designer.MenuTest) Plugin.Log.LogInfo($"[Gore] solid body: a clean hole, {(s.WEnd - s.WAt).magnitude * 100f:0} cm long, {s.R * 200f:0.0} cm wide, at most {worst * 1000f:0} mm beside the bullet's line");
+            for (int i = 0; i < N; i++)
+            {
+                Vector3 x = q[i], y = q[i + 1]; if (i == 0) x -= (y - x).normalized * 0.03f; if (i == N - 1) y += (y - x).normalized * 0.03f; Dig(b, x, y, s.R, s.R, Far, true); (b.Bored ?? (b.Bored = new List<(Vector3, Vector3, float)>())).Add((x, y, s.R * 0.95f));
+            }
         }
 
         static float CellFor(Player p)
@@ -301,7 +357,7 @@ namespace Atsuko.Gore
             oCarved = false; works++; Fresh();
             var sw = System.Diagnostics.Stopwatch.StartNew(); double q0;
             bool cut = workHalf && !b.SlabTried && b.UpI >= 0 && b.LowI >= 0 && CutWaist(b);
-            for (int i = 0; i < take.Count; i++) { var s = take[i]; if (s.Stump) continue; s.Limit = Limit(b, s, out bool seen); take[i] = s; if (seen && !b.Hollowed) OpenTorso(b); }
+            for (int i = 0; i < take.Count; i++) { var s = take[i]; if (s.Stump || s.Thru) continue; s.Limit = Limit(b, s, out bool seen); take[i] = s; if (seen && !b.Hollowed) OpenTorso(b); }
             foreach (var s in take) Carve(b, s); q0 = sw.Elapsed.TotalMilliseconds; tCarve += q0;
             foreach (var s in take) if (s.Limb) limbLeft.Add((s, Left(b, s))); tLeft += sw.Elapsed.TotalMilliseconds - q0; q0 = sw.Elapsed.TotalMilliseconds;
             if (limbLeft.Count > 0) limbReady = true;
@@ -651,6 +707,7 @@ namespace Atsuko.Gore
         static string Near0(Inst b, Shot s) { float m = 9f, at = 0f; for (float k = -0.03f; k < 0.3f; k += 0.004f) { float f = Now(b, s.A + s.D * k, false); if (f < m) { m = f; at = k; } } return $"{m * 100f:0.0} cm at {at * 100f:0.0} cm along"; }
         static void Carve(Inst b, Shot s)
         {
+            if (s.Thru) { Bore(b, s); return; }
             var t = b.T; const float St = 0.004f; float e = -1f, x1 = -1f;
             for (float k = -0.03f; k < 0.3f; k += St) if (Now(b, s.A + s.D * k) < 0f) { e = k; break; }
             Vector3 uq = s.A, un = Vector3.up; bool under = !s.Stump && Under(b, s.A, out uq, out un);
@@ -683,7 +740,7 @@ namespace Atsuko.Gore
             return Now(b, q, false) < 0.006f && (q - p).magnitude < 0.09f;
         }
         static readonly object digLock = new object();
-        static void Dig(Inst b, Vector3 a, Vector3 c, float r0, float r1, float limit = Far)
+        static void Dig(Inst b, Vector3 a, Vector3 c, float r0, float r1, float limit = Far, bool clean = false)
         {
             var t = b.T; float reach = r0 * 1.4f + t.C * 3f; Vector3 lo = Vector3.Min(a, c) - Vector3.one * reach, hi = Vector3.Max(a, c) + Vector3.one * reach;
             Vector3 l0 = (lo - t.Min) / t.C, h0 = (hi - t.Min) / t.C; int bx = (t.X + B - 1) / B, by = (t.Y + B - 1) / B, bz = (t.Z + B - 1) / B;
@@ -700,9 +757,12 @@ namespace Atsuko.Gore
                     int q = x % B + B * (y % B + B * (z % B)); if (cr == null) { cr = new float[B * B * B]; for (int i = 0; i < cr.Length; i++) cr[i] = Far; made = true; }
                     if (d - 0.2476f * r0 >= cr[q]) continue;
                     float dep = -t.Base(x, y, z); if (limit < 1f && dep - limit - 0.0036f >= cr[q]) continue;
+                    if (!clean)
+                    {
                     d += (Noise(p / (r0 * 0.75f)) - 0.45f) * r0 * 0.55f;
                     float bs = d > t.C * 2f || d < -r0 * 0.8f ? 1f : BoneAt(t, p, dep, near); if (bs < 0.004f) d += r0 * 0.55f * Mathf.Clamp01((0.004f - bs) / 0.006f);
                     if (limit < 1f) d = Mathf.Max(d, dep - limit - (Noise(p / 0.011f) - 0.5f) * 0.007f);
+                    }
                     if (d >= cr[q]) continue; bool shows = d < Band; cr[q] = d; if (!shows) continue;
                     if (x < mx0) mx0 = x; if (x > mx1) mx1 = x; if (y < my0) my0 = y; if (y > my1) my1 = y; if (z < mz0) mz0 = z; if (z > mz1) mz1 = z;
                 }
