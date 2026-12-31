@@ -8,9 +8,10 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    internal static class Designer
+    internal static partial class Designer
     {
         internal static bool Open;
+        static Vector3 Fast_(Transform t, Vector3 p) => Fast.TPoint(t, p);
 
         sealed class Stage { public string Id, Title; public readonly List<ConfigEntryBase> E = new List<ConfigEntryBase>(); }
         enum Test { Shot, Kill, Knife, Blast, Limb, Dead }
@@ -23,7 +24,7 @@ namespace Atsuko.BloodFlow
         {
             (2, "entry", "Entry wound and bleeding"), (4, "spray", "Spray, drops and mist"), (5, "behind", "Splatter behind the hit"), (-1, "floor", "Floor"),
             (3, "art", "Arteries and gushes"), (6, "look", "Splat pictures"), (7, "headblood", "Head blowout blood"), (8, "open", "Open area kills"),
-            (9, "xblood", "Explosion blood"), (10, "pools", "Pools, runs and drips"), (12, "goregen", "Gore: general"), (13, "chest", "Gore: chest and belly"),
+            (9, "xblood", "Explosion blood"), (10, "pools", "Pools, runs and drips"), (12, "goregen", "Gore: general"), (13, "chest", "Gore: chest and belly"), (113, "voxel", "Gore: solid voxel body and realistic holes"),
             (14, "head", "Gore: head"), (15, "limbs", "Gore: limbs"), (16, "xgore", "Gore: explosions"), (17, "pieces", "Gore: pieces"), (18, "rag", "Ragdolls"),
             (1, "general", "General"), (11, "game", "Game and HollywoodFX blood"), (19, "perf", "Performance"), (21, "special", "Special requests"),
             (22, "designer", "Hit designer"), (20, "tests", "Tests and debug")
@@ -57,7 +58,10 @@ namespace Atsuko.BloodFlow
             if (cam == null || Dummy.P == null) { info = "Pick: no dummy or picture"; return; }
             float u = (mouse.x - drawn.x) / drawn.width, v = 1f - (mouse.y - drawn.y) / drawn.height;
             if (u < 0f || u > 1f || v < 0f || v > 1f) { info = "Pick: click on the picture"; return; }
-            var ray = cam.ViewportPointToRay(new Vector3(u, v, 0f));
+            PickRay(cam.ViewportPointToRay(new Vector3(u, v, 0f)));
+        }
+        static void PickRay(Ray ray)
+        {
             BodyPartCollider best = null; RaycastHit bh = default; float bd = float.MaxValue;
             foreach (var h in Physics.RaycastAll(ray, 30f, ~0, QueryTriggerInteraction.Collide))
             {
@@ -85,6 +89,7 @@ namespace Atsuko.BloodFlow
         {
             try
             {
+                if (HandOn) { HandTest(); return; }
                 var ev = events[Mathf.Clamp(evIx, 0, events.Length - 1)];
                 if (ev.T != Test.Blast && ev.T != Test.Knife) MapRounds(ev);
                 Press(false);
@@ -125,7 +130,7 @@ namespace Atsuko.BloodFlow
         }
         static readonly Ev[] events =
         {
-            new Ev { Id = "body", Name = "Body shot", Sub = "a round into a living body", St = new[] { "entry", "spray", "behind", "floor", "art", "look", "goregen", "chest" }, T = Test.Shot, Part = 2, Round = 1 },
+            new Ev { Id = "body", Name = "Body shot", Sub = "a round into a living body", St = new[] { "entry", "spray", "behind", "floor", "art", "look", "goregen", "chest", "voxel" }, T = Test.Shot, Part = 2, Round = 1 },
             new Ev { Id = "head", Name = "Head shot", Sub = "not a blowout", St = new[] { "entry", "spray", "behind", "floor", "head", "look" }, T = Test.Shot, Part = 0, Round = 1 },
             new Ev { Id = "kill", Name = "Killing blow", Sub = "the shot that kills", St = new[] { "entry", "spray", "behind", "floor", "open", "pools", "limbs", "rag" }, T = Test.Kill, Part = 2, Round = 2 },
             new Ev { Id = "blow", Name = "Head blowout", Sub = "half head or whole head", St = new[] { "head", "headblood", "floor", "pieces", "rag" }, T = Test.Kill, Part = 0, Round = 4 },
@@ -164,7 +169,8 @@ namespace Atsuko.BloodFlow
                 if (e == Plugin.DecalPicks || e == Plugin.ImpactUses) { stageOf[e] = "look"; continue; }
                 if (e == Plugin.ImpactLib) continue;
                 string sec = kv.Key.Section; int dot = sec.IndexOf('.');
-                if (dot <= 0 || !int.TryParse(sec.Substring(0, dot), out int n) || n == 0) continue;
+                int n = 113;
+                if (dot <= 0 || !sec.StartsWith("13a.") && !int.TryParse(sec.Substring(0, dot), out n) || n == 0) continue;
                 allEntries.Add(e); byKey[kv.Key.Key] = e;
                 string id = floorKeys.Contains(kv.Key.Key) ? "floor" : bySec.TryGetValue(n, out var s) ? s : "general";
                 stages[id].E.Add(e); stageOf[e] = id;
@@ -196,11 +202,13 @@ namespace Atsuko.BloodFlow
             }
             else if (Range.Active && Plugin.RangeRightClick != null && Plugin.RangeRightClick.Value && Input.GetMouseButtonDown(1) && !Range.WeaponOut
                 && !FlightPaths.Drawing && (Open || (Cursor.lockState == CursorLockMode.Locked && !KeyGate.Blocked))) Show(!Open);
+            if (!Open) AimTick();
             if (!Open) { if (Range.Active && (wantFire || queue.Count > 0)) RunQueue(); return; }
             if (!World.Ready) { Show(false); return; }
             Map();
             bool live = Range.Active && TestRoom.Built;
             if (TestRoom.Live != live) TestRoom.SetLive(live);
+            if (Simple) { SceneTick(); return; }
             RunQueue();
             Rings();
         }
@@ -210,11 +218,11 @@ namespace Atsuko.BloodFlow
             if (on)
             {
                 Open = true; TestRoom.SetLive(Range.Active && TestRoom.Built);
-                Plugin.Log.LogInfo("[Blood & Gore] hit designer open");
+                Plugin.Log.LogInfo("[Blood & Gore] hit designer open"); if (Simple) OpenStudio(true); if (scene != null && scene.Id.StartsWith("flow_")) wantAt = Time.unscaledTime + 0.1f;
             }
             else
             {
-                Open = false; TestRoom.SetLive(false); SaveSoon(true);
+                OpenStudio(false); Open = false; TestRoom.SetLive(false); SaveSoon(true); TestRoom.Props("");
                 SetSpeed(1f);
             }
         }
@@ -365,6 +373,7 @@ namespace Atsuko.BloodFlow
         static readonly List<(ConfigEntryBase e, object old, float at)> undo = new List<(ConfigEntryBase, object, float)>();
         static void Set(ConfigEntryBase e, object v)
         {
+            PeekOff();
             if (Equals(e.BoxedValue, v)) return;
             var last = undo.Count > 0 ? undo[undo.Count - 1] : default;
             if (!(last.e == e && Time.unscaledTime - last.at < 1.2f)) undo.Add((e, e.BoxedValue, Time.unscaledTime));
@@ -378,12 +387,14 @@ namespace Atsuko.BloodFlow
         static float saveAt = -1f;
         static void SaveSoon(bool now)
         {
+            if (peekE != null) return;
             if (saveAt < 0f || (!now && Time.unscaledTime < saveAt)) return;
             saveAt = -1f;
             try { Plugin.Cfg?.Save(); } catch (Exception ex) { Plugin.Log.LogWarning("[Blood & Gore] hit designer save: " + ex.Message); }
         }
         static void Undo()
         {
+            PeekOff();
             if (undo.Count == 0) return;
             var u = undo[undo.Count - 1]; undo.RemoveAt(undo.Count - 1);
             try { u.e.BoxedValue = u.old; info = $"Undone: {u.e.Definition.Key}"; } catch { }
@@ -453,6 +464,7 @@ namespace Atsuko.BloodFlow
         {
             if (!Open) return;
             Styles();
+            if (Simple) { StudioGUI(); return; }
             Cursor.visible = true; Cursor.lockState = CursorLockMode.None;
             float s = Mathf.Max(1f, Screen.height / 1080f);
             var keep = GUI.matrix;
@@ -481,6 +493,7 @@ namespace Atsuko.BloodFlow
             if (Time.unscaledTime < savedUntil) GUILayout.Label((savedOk ? "<color=#7dff8a><b>" : "<color=#ff6b6b><b>") + savedMsg + "</b></color>", sSmall);
             else if (Presets.Status.Length > 0) GUILayout.Label(Presets.Status, sHelp);
             GUILayout.FlexibleSpace();
+            if (Plugin.NewMenu != null && GUILayout.Button("New menu", GUILayout.Width(90))) { queue.Clear(); wantFire = false; Set(Plugin.NewMenu, true); OpenStudio(true); }
             if (GUILayout.Button("Close", GUILayout.Width(70))) Show(false);
             GUILayout.EndHorizontal();
             GUILayout.EndArea();
@@ -734,6 +747,7 @@ namespace Atsuko.BloodFlow
                     Q(Atsuko.Gore.Plugin.ShaderHoles, "openings drawn by the body shader instead of cut into the mesh"),
                     Q(Plugin.WoundSize, "size of every wound"),
                     Q(Plugin.ExitAlways, "an exit wound on every hit that goes through"),
+                    Q(Atsuko.Gore.Plugin.SolidExit, "voxel wounds: size of the holes where bullets come out"),
                     Q(Plugin.ExitChance, "how often hits go through (x; low = rare exits, ammo still counts)"),
                     Q(Atsuko.Gore.Plugin.ExitHoles, "exit wounds also cut a hole"),
                     Q(Plugin.FleshWounds, "deep layered wounds (skin, fat, flesh)"),

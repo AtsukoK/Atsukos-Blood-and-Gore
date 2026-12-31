@@ -36,7 +36,7 @@ Shader "Atsuko/BloodFlow/Run"
             #pragma target 4.0
             #include "BloodCommon.cginc"
 
-            static float gTan, gK;
+            static float gTan, gK, gCalm;
             static float gAmp, gFreq, gPhase, gHead, gStyle, gSplitAt, gSplitSide, gSplitEnd, gBreakAt, gGap;
             #define M_TOP 1.6
             float bendAt(float s) { return gTan * gK * (1 - exp(-max(s, 0) / gK)); }
@@ -48,7 +48,7 @@ Shader "Atsuko/BloodFlow/Run"
                 gFreq = lerp(2.5, 6.0, h1);
                 gPhase = h2 * 40;
                 gHead = lerp(0.85, 1.3, h3);
-                gStyle = h4 < 0.62 ? 0 : h4 < 0.84 ? 1 : 2;
+                gStyle = gCalm > 0 || h4 < 0.62 ? 0 : h4 < 0.84 ? 1 : 2;
                 gSplitAt = lerp(0.04, 0.35, h1);
                 gSplitSide = h2 < 0.5 ? -1 : 1;
                 gSplitEnd = lerp(0.55, 0.95, h0);
@@ -60,7 +60,7 @@ Shader "Atsuko/BloodFlow/Run"
             {
                 float u = saturate(s / max(L, 1e-3));
                 float wave = (vnoise(s * gFreq + gPhase) - 0.5) * 1.4 + (vnoise(s * gFreq * 2.3 + gPhase * 1.7) - 0.5) * 0.5;
-                return wave * W * gAmp * (0.15 + 0.85 * sqrt(u)) + (vnoise(s * 30 + seed * 13.1) - 0.5) * W * 0.08 + bendAt(s);
+                return wave * W * gAmp * (0.15 + 0.85 * sqrt(u)) * (1 - gCalm * smoothstep(0.7, 1.0, u)) + (vnoise(s * 30 + seed * 13.1) - 0.5) * W * 0.08 + bendAt(s);
             }
 
             float beadAt(float x, float s, float cx, float tip, float bead)
@@ -75,7 +75,7 @@ Shader "Atsuko/BloodFlow/Run"
                 float lenNorm = saturate(s / max(L, 1e-3));
                 float c = centreAt(s, W, L, seed);
                 float slope = gTan * exp(-max(s, 0) / gK);
-                float halfw = 0.5 * W * lerp(0.7, 0.25, sqrt(lenNorm)) * (0.8 + 0.4 * vnoise(s * 30 + seed * 7.7)) * sqrt(1 + slope * slope);
+                float halfw = 0.5 * W * lerp(0.7, gCalm > 0 ? 0.5 : 0.25, sqrt(lenNorm)) * (0.8 + 0.4 * vnoise(s * 30 + seed * 7.7)) * sqrt(1 + slope * slope);
                 bool dotted = gStyle > 1.5 && s > gBreakAt * L;
                 if (dotted) halfw *= 0.12;
                 float ds = s > tip || s < 0 ? 1e3 : abs(x - c) - halfw;
@@ -122,7 +122,7 @@ Shader "Atsuko/BloodFlow/Run"
                 bool falls = i.data.z < 0;
                 float L = 2 * i.size.z - 2 * M_TOP * W;
                 float s = sf.l.z + i.size.z - M_TOP * W;
-                runStyle(seed);
+                gCalm = i.d4.x; runStyle(seed);
                 gTan = i.d3.x; gK = max(i.d3.y, 1e-3);
                 float x = sf.l.x + i.d3.z;
 
@@ -131,7 +131,7 @@ Shader "Atsuko/BloodFlow/Run"
                 float grown = 1 - (1 - saturate(fit)) * (1 - saturate(fit));
                 float tip = L * grown;
                 float done = step(1, t);
-                float tipw = 0.5 * W * lerp(0.7, 0.25, sqrt(grown));
+                float tipw = 0.5 * W * lerp(0.7, gCalm > 0 ? 0.5 : 0.25, sqrt(grown));
                 float bead = lerp(max(tipw * 1.35, W * 0.28), falls ? W * 0.12 : max(tipw * 1.2, W * 0.24), done);
 
                 float dist = runDist(x, s, W, L, tip, seed, bead);

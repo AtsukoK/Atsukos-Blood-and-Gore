@@ -13,19 +13,24 @@ namespace Atsuko.BloodFlow
             try
             {
                 var t = new Thread(Run) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal, Name = "Blood & Gore warm-up" };
-                t.Start();
+                Quit.Own(t).Start();
             }
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] warm-up not started: " + e.Message); }
         }
 
         static void Run()
         {
-            Atsuko.BloodFlow.Spt5.Attach();
+            Spt5.Attach();
+            try { Work(); } finally { Spt5.Detach(); }
+        }
+        static void Work()
+        {
             var sw = System.Diagnostics.Stopwatch.StartNew();
             int done = 0, failed = 0;
             try
             {
-                Thread.Sleep(2000);
+                for (int i = 0; i < 20 && !Quit.Ending; i++) Thread.Sleep(100);
+                if (Quit.Ending) return;
                 Type[] types;
                 try { types = typeof(Warmup).Assembly.GetTypes(); }
                 catch (ReflectionTypeLoadException e) { types = e.Types; }
@@ -38,6 +43,7 @@ namespace Atsuko.BloodFlow
                     catch { continue; }
                     foreach (var m in ms)
                     {
+                        if (Quit.Ending) return;
                         if (m.IsAbstract || m.ContainsGenericParameters || (m.MethodImplementationFlags & MethodImplAttributes.InternalCall) != 0 || (m.Attributes & MethodAttributes.PinvokeImpl) != 0) continue;
                         try { RuntimeHelpers.PrepareMethod(m.MethodHandle); done++; }
                         catch { failed++; }
@@ -66,7 +72,7 @@ namespace Atsuko.BloodFlow
             for (int table = 0; table < 3; table++)
             {
                 int prefix = table == 0 ? 0x1B000000 : table == 1 ? 0x0A000000 : 0x2B000000;
-                for (int i = 1, misses = 0; i < 400000 && misses < 50; i++)
+                for (int i = 1, misses = 0; i < 400000 && misses < 50 && !Quit.Ending; i++)
                 {
                     try
                     {
@@ -105,6 +111,7 @@ namespace Atsuko.BloodFlow
             int done = 0, failed = 0;
             foreach (var m in methods)
             {
+                if (Quit.Ending) return;
                 try
                 {
                     if (m.IsAbstract || m.ContainsGenericParameters || (m.MethodImplementationFlags & MethodImplAttributes.InternalCall) != 0 || (m.Attributes & MethodAttributes.PinvokeImpl) != 0) continue;
@@ -147,7 +154,7 @@ namespace Atsuko.BloodFlow
             for (int table = 0; table < 2; table++)
             {
                 int prefix = table == 0 ? 0x01000000 : 0x0A000000;
-                for (int i = 1, misses = 0; i < 200000 && misses < 50; i++)
+                for (int i = 1, misses = 0; i < 200000 && misses < 50 && !Quit.Ending; i++)
                 {
                     try
                     {

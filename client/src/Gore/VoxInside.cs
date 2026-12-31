@@ -209,7 +209,7 @@ namespace Atsuko.Gore
                     oC[at0] = new Vector4(p.x, p.y, p.z, s); if (s < 0f && !b.InLost[at0]) { b.InLost[at0] = true; lost.Add(at0); }
                 }
             }
-            oCarved = true;
+            BoreInside(b); oCarved = true;
         }
         static void PutInside(Inst b)
         {

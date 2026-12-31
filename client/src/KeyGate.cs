@@ -75,6 +75,7 @@ namespace Atsuko.BloodFlow
                         UnhookWindowsHookEx(hook);
                     }
                     catch (Exception e) { hookOk = false; Debug.Log($"[{typeof(KeyGate).Namespace}] keyboard hook: {e.Message}"); }
+                    finally { Atsuko.BloodFlow.Spt5.Detach(); }
                 }) { IsBackground = true, Name = "KeyGate hook" };
                 thread.Start();
             }

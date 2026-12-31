@@ -94,6 +94,12 @@ namespace Atsuko.BloodFlow
             return false;
         }
 
+        internal static void PreviewWalk(Vector3 from, Vector3 dir, float maxX)
+        {
+            int steps = Mathf.Max(1, Mathf.RoundToInt(Plugin.FootSteps.Value)); float stride = 0.38f * Mathf.Max(0.6f, Plugin.FootSize.Value); bool left = false;
+            for (int i = 0; i < steps; i++) { Vector3 p = from + dir * (stride * (i + 1)); if (p.x > maxX) break; Print(p, dir, left, (steps - i) / (float)steps, 0); left = !left; }
+        }
+
         static void Print(Vector3 pos, Vector3 dir, bool left, float k, int tread)
         {
             int mask = Spray.WorldMask;

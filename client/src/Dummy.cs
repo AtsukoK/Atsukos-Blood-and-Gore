@@ -46,6 +46,7 @@ namespace Atsuko.BloodFlow
         internal static bool Dirty { get => DirtyA[Target]; set => DirtyA[Target] = value; }
         internal static string State => States[Target];
         internal static bool Alive => AliveAt(Target);
+        internal static bool ReadyAt(int i) => Time.unscaledTime >= readyAt[i];
         internal static bool AliveAt(int i) => Ps[i] != null && Ps[i].HealthController != null && Ps[i].HealthController.IsAlive;
         internal static bool Can => Range.Active;
         internal static int SlotOf(Player p) { if (p == null) return -1; for (int i = 0; i < 2; i++) if (Ps[i] == p) return i; return -1; }
@@ -298,9 +299,10 @@ namespace Atsuko.BloodFlow
             if (i < 0) return;
             const EDamageType hits = EDamageType.Bullet | EDamageType.Melee | EDamageType.Explosion | EDamageType.GrenadeFragment | EDamageType.Sniper
                 | EDamageType.Blunt | EDamageType.Landmine | EDamageType.Impact | EDamageType.ThermobaricExplosion | EDamageType.Artillery | EDamageType.Btr;
+            if (plainKill) return;
             if ((damageInfo.DamageType & hits) == 0) { damage = 0f; return; }
             DirtyA[i] = true; Range.Hit();
-            if (Mortal(i)) return;
+            if (Designer.RealHits(i)) return;
             if (Range.KillArmed) { Range.KillArmed = false; killUntil = Time.time + 0.3f; killSlot = i; }
             bool kill = (KillNext && i == Target) || (Time.time < killUntil && i == killSlot);
             damage = kill ? damage * 60f + 200f : 0f;
@@ -419,10 +421,12 @@ namespace Atsuko.BloodFlow
             catch (Exception e) { Plugin.Log.LogWarning("[Blood & Gore] test round: " + e); return "shot failed (log)"; }
         }
 
+        static bool plainKill;
         internal static string KillPlain()
         {
             var p = Ps[Target]; if (p == null || p.ActiveHealthController == null) return "no dummy";
-            try { p.ActiveHealthController.ApplyDamage(EBodyPart.Head, 1000f, new DamageInfo { DamageType = EDamageType.Fall, Damage = 1000f }); return null; } catch (Exception e) { return e.Message; }
+            plainKill = true;
+            try { p.ActiveHealthController.ApplyDamage(EBodyPart.Head, 1000f, new DamageInfo { DamageType = EDamageType.Fall, Damage = 1000f }); return null; } catch (Exception e) { return e.Message; } finally { plainKill = false; }
         }
 
         internal static string Knife(EBodyPartColliderType t, Vector3 from)

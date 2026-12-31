@@ -59,6 +59,7 @@ namespace Atsuko.BloodFlow
             }
         }
         static readonly System.Collections.Generic.List<Renderer> hid = new System.Collections.Generic.List<Renderer>();
+        internal static void Look(string name, Vector3 at, Vector3 from) => Shot(name, at, from, 60f);
         static void Shot(string name, Vector3 at, Vector3 from, float fov)
         {
             try
@@ -159,6 +160,68 @@ namespace Atsuko.BloodFlow
             if (main != null) foreach (var b in main.GetCommandBuffers(UnityEngine.Rendering.CameraEvent.BeforeLighting)) if (b.name.StartsWith("Deferred decals")) had.Add(b);
             foreach (var b in had) snapCam.AddCommandBuffer(UnityEngine.Rendering.CameraEvent.BeforeLighting, b);
             try { Shot(name, at, from, fov); } finally { foreach (var b in had) snapCam.RemoveCommandBuffer(UnityEngine.Rendering.CameraEvent.BeforeLighting, b); }
+        }
+        static readonly bool FaceTest = System.Environment.GetEnvironmentVariable("BG_FACETEST") == "1"; static int faceN, faceStep;
+        static void FaceStep(float now)
+        {
+            if (faceN >= 4) { BodyPaint.SkinAsCloth = false; running = false; Plugin.Log.LogInfo($"[KillTest] done: {faceN} faces"); if (AtStart.Value && QuitAfter.Value) quitAt = now + 3f; return; }
+            bool old = faceN % 2 == 0, shot = faceN >= 2; string nm = $"face_{(shot ? "shot" : "spray")}_{(old ? "old" : "new")}"; BodyPaint.SkinAsCloth = old;
+            Dummy.Target = 0;
+            if (faceStep == 0) { if (!Dummy.AliveAt(0)) { Dummy.EnsureAll(); nextAt = now + 0.5f; return; } faceStep = 1; nextAt = now + 2.5f; return; }
+            var p = Dummy.Ps[0] as EFT.Player; var head = p != null ? p.PlayerBones?.Head?.Original : null; if (head == null) { faceStep = 0; nextAt = now + 0.5f; return; }
+            Vector3 c = head.position, f = p.Transform.forward; f.y = 0f; f.Normalize(); Vector3 side = Vector3.Cross(Vector3.up, f);
+            if (faceStep == 1)
+            {
+                var pc = Dummy.PartCollider(EBodyPartColliderType.HeadCommon); var k = pc != null ? (pc.Collider != null ? pc.Collider : pc.GetComponent<Collider>()) : null; if (k != null) c = k.bounds.center;
+                if (shot) { Dummy.KillNext = true; Dummy.Shoot(Dummy.IndexOf("Caliber9x19PARA"), -1, c + f * 3f + Vector3.up * 0.05f, c + Vector3.up * 0.03f + side * 0.02f); }
+                else
+                {
+                    var b = Bodies.Get(p); var at = new[] { new Vector2(-0.05f, 0.03f), new Vector2(0.05f, -0.01f), new Vector2(0.01f, 0.07f), new Vector2(-0.03f, -0.07f), new Vector2(0.03f, -0.16f), new Vector2(-0.02f, -0.33f) };
+                    for (int i = 0; i < at.Length; i++)
+                    {
+                        Vector3 q = c + side * at[i].x + Vector3.up * at[i].y + f * 0.09f;
+                        BodyPaint.Add(new BodyPaint.Stamp { B = b, P = q, N = (f + side * at[i].x * 4f).normalized, Size = i == 4 ? 0.025f : 0.09f * (0.6f + 0.1f * i), H = 0.08f, Tex = BodyPaint.Pick(Tex.Soak) }, true);
+                    }
+                }
+                faceStep = 2; nextAt = now + (shot ? 5f : 1.5f); return;
+            }
+            Dummy.KillNext = false; Vector3 fa = head.position; 
+            if (shot) { Shot(nm + "_above", fa, fa + Vector3.up * 0.75f + f * 0.02f, 38f); Shot(nm + "_side", fa, fa + (Vector3.up + side).normalized * 0.7f, 38f); Shot(nm + "_other", fa, fa + (Vector3.up - side).normalized * 0.7f, 38f); }
+            else { Shot(nm, fa + Vector3.up * 0.04f, fa + Vector3.up * 0.06f + f * 0.75f, 38f); Shot(nm + "_chest", fa - Vector3.up * 0.25f, fa + f * 1.1f, 50f); }
+            try { Dummy.RemoveAt(0); TestRoom.ClearBlood(); } catch { }
+            faceN++; faceStep = 0; nextAt = now + 1f;
+        }
+        internal static readonly bool ExitTest = System.Environment.GetEnvironmentVariable("BG_EXITTEST") == "1"; static int exN = int.TryParse(System.Environment.GetEnvironmentVariable("BG_EXITFROM"), out var ef) ? ef : 0, exStep; static readonly int[] exSum = new int[6];
+        static void ExitStep(float now)
+        {
+            string[] cals = { "Caliber127x99", "Caliber545x39", "Caliber9x19PARA", "Caliber127x99" }; float[] turn = { 0f, 40f, 180f, 180f };
+            if (exN >= 8)
+            {
+                Atsuko.Gore.Shots.OldExits = false; Dummy.KillNext = false; running = false;
+                for (int o = 0; o < 2; o++) Plugin.Log.LogInfo($"[KillTest] exits {(o == 0 ? "old" : "new")}: {exSum[o * 3]} shots, {exSum[o * 3 + 1]} leave the body, {exSum[o * 3 + 2]} have a hole there");
+                Plugin.Log.LogInfo("[KillTest] done: exits"); if (AtStart.Value && QuitAfter.Value) quitAt = now + 3f; return;
+            }
+            bool old = exN % 2 == 0; int c = exN / 2; string nm = $"exit_{c}_{cals[c].Substring(7)}_{(old ? "old" : "new")}"; Atsuko.Gore.Shots.OldExits = old; Dummy.Target = 0;
+            if (exStep == 0) { if (!Dummy.AliveAt(0)) { Dummy.EnsureAll(); nextAt = now + 0.5f; return; } exStep = 1; nextAt = now + 2f; return; }
+            var p = Dummy.Ps[0] as EFT.Player; var spine = p != null ? p.PlayerBones?.Spine3?.Original : null; if (spine == null) { exStep = 0; nextAt = now + 0.5f; return; }
+            Vector3 f = Quaternion.AngleAxis(turn[c], Vector3.up) * Vector3.ProjectOnPlane(p.Transform.forward, Vector3.up).normalized, side = Vector3.Cross(Vector3.up, f), m = spine.position; int cal = Dummy.IndexOf(cals[c]);
+            if (exStep == 1)
+            {
+                Atsuko.Gore.Shots.TestShots = Atsuko.Gore.Shots.TestOut = Atsuko.Gore.Shots.TestHoles = 0; Plugin.Log.LogInfo($"[ExitTest] {nm} standing"); Dummy.KillNext = true;
+                foreach (var q in new[] { new Vector2(0.07f, 0.06f), new Vector2(-0.07f, -0.03f), new Vector2(0.05f, -0.14f), new Vector2(-0.04f, -0.26f) }) { Vector3 to = m + side * q.x + Vector3.up * q.y; Dummy.Shoot(cal, -1, to + f * 3f, to); }
+                exStep = 2; nextAt = now + 0.45f; return;
+            }
+            if (exStep == 2) { Shot(nm + "_front", m, m + f * 1.5f, 50f); Shot(nm + "_back", m, m - f * 1.5f, 50f); exStep = 3; nextAt = now + 3f; return; }
+            if (exStep == 3)
+            {
+                Dummy.KillNext = false; Plugin.Log.LogInfo($"[ExitTest] {nm} on the floor"); Vector3 up = (spine.position - p.PlayerBones.Pelvis.Original.position).normalized, across = Vector3.Cross(up, Vector3.up).normalized;
+                foreach (var q in new[] { new Vector2(0.06f, 0.05f), new Vector2(-0.06f, 0f), new Vector2(0.03f, -0.12f), new Vector2(-0.03f, -0.22f) }) { Vector3 to = m + across * q.x + up * q.y; Dummy.Shoot(cal, -1, to + Vector3.up * 2f + across * 0.4f, to); }
+                exStep = 4; nextAt = now + 1f; return;
+            }
+            Shot(nm + "_floor", m, m + Vector3.up * 1.6f, 50f); Shot(nm + "_under", m, m - Vector3.up * 1.3f, 55f);
+            int i0 = old ? 0 : 3; exSum[i0] += Atsuko.Gore.Shots.TestShots; exSum[i0 + 1] += Atsuko.Gore.Shots.TestOut; exSum[i0 + 2] += Atsuko.Gore.Shots.TestHoles;
+            try { Dummy.RemoveAt(0); TestRoom.ClearBlood(); } catch { }
+            exN++; exStep = 0; nextAt = now + 1f;
         }
         static void RoomStep(float now)
         {
@@ -522,6 +585,9 @@ namespace Atsuko.BloodFlow
             if (now < nextAt) return;
             if (SkinTest) { SkinStep(now); return; }
             if (RoomTest) { RoomStep(now); return; }
+            if (Designer.MenuTest) { if (Designer.MenuTestStep(now)) { running = false; Plugin.Log.LogInfo("[KillTest] done: menu"); if (AtStart.Value && QuitAfter.Value) quitAt = now + 3f; } return; }
+            if (FaceTest) { FaceStep(now); return; }
+            if (ExitTest) { ExitStep(now); return; }
             if (BoomTest) { BoomStep(now); return; }
             if (phase == 0)
             {

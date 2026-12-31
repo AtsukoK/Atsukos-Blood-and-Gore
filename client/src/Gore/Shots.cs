@@ -16,6 +16,7 @@ namespace Atsuko.Gore
             public float Strength, Due, Until, Energy, Pen, Frag; public int Tries, Frame, Pellets = 1; public object ShotRef;
             public string Cal;
             public int Round = 1; public string Shooter; public float Born, Dist; public List<(Vector3 At, Vector3 Dir, float E)> Pel;
+            public bool Slow;
             public bool Told;
             public int Auth, Seed, ForcedGate = 9;
         }
@@ -108,12 +109,16 @@ namespace Atsuko.Gore
                     int au = BodySync.On ? GoreSync.Authority(shooter0) : 0;
                     if (au != 2) Ragdolls.Shot(col, dir, s.HitPoint, e > 0f ? e : 1500f * energy, p, true, au == 1);
                 }
+                var botMode = Atsuko.BloodFlow.BotShots.Of(s);
+                if (botMode == Atsuko.BloodFlow.BotShots.Mode.Simple || botMode == Atsuko.BloodFlow.BotShots.Mode.Off) return;
+                bool slow = botMode == Atsuko.BloodFlow.BotShots.Mode.Spread && !Atsuko.BloodFlow.BotShots.Close(s.HitPoint);
                 int round = 1; try { round = Mathf.Max(1, (s.Ammo?.Template.As<EFT.InventoryLogic.AmmoTemplate>())?.ProjectileCount ?? 1); } catch { }
                 bool neck = bpc.BodyPartColliderType == EBodyPartColliderType.NeckFront || bpc.BodyPartColliderType == EBodyPartColliderType.NeckBack;
                 var hb = round > 1 && bpc.BodyPartType == EBodyPart.Head && !neck ? p.PlayerBones?.Head?.Original : null;
                 foreach (var q in pending)
                     if (q.P == p && q.Part == bpc.BodyPartType && (q.Frame == Time.frameCount && (round > 1 || q.Round > 1 || bpc.BodyPartType == EBodyPart.Head || !Voxels.OwnHoles || ReferenceEquals(q.ShotRef, s)) || round > 1 && q.Round > 1 && q.Shooter == shooter0 && Time.time - q.Born < 0.05f))
                     {
+                        if (!slow) q.Slow = false;
                         if (Spt5.Same(q.ShotRef, s))
                         {
                             q.Energy = Mathf.Max(q.Energy, e); q.Pen = Mathf.Max(q.Pen, s.PenetrationPower); q.Frag = Mathf.Max(q.Frag, s.FragmentationChance);
@@ -128,9 +133,15 @@ namespace Atsuko.Gore
                 string shooter = shooter0;
                 bool killedNow = !alive && JustDied(p);
                 if (killedNow && justKilledLogs++ < 12) Plugin.Detail($"[Gore] killing shot on {p.Profile?.Nickname} {bpc.BodyPartType}: died with this hit");
+                if (slow)
+                {
+                    int waiting = 0, oldest = -1;
+                    for (int k = 0; k < pending.Count; k++) if (pending[k].Slow) { waiting++; if (oldest < 0 || pending[k].Born < pending[oldest].Born) oldest = k; }
+                    if (waiting >= Atsuko.BloodFlow.BotShots.MostGore) { pending.RemoveAt(oldest); Atsuko.BloodFlow.BotShots.Dropped++; }
+                }
                 pending.Add(new Pending
                 {
-                    Auth = GoreSync.Authority(shooter), Cal = Atsuko.BloodFlow.CalMods.CurrentCal,
+                    Slow = slow, Auth = GoreSync.Authority(shooter), Cal = Atsuko.BloodFlow.CalMods.CurrentCal,
                     P = p, Bone = bone, Col = col, Part = bpc.BodyPartType, Round = round, Shooter = shooter0, Born = Time.time, Dist = Vector3.Distance(s.MasterOrigin, s.HitPoint) + Atsuko.BloodFlow.FarShot.Metres,
                     Pel = hb != null ? new List<(Vector3, Vector3, float)> { (hb.InverseTransformPoint(s.HitPoint), hb.InverseTransformDirection(dir), e) } : null,
                     Neck = neck,
@@ -307,7 +318,9 @@ namespace Atsuko.Gore
             float now = Time.time;
             tickWatch.Restart(); int did = 0;
             try {
-            double budget = Mathf.Max(1f, Plugin.GoreFrameMs.Value); if (pending.Count <= 8) budget = Math.Min(budget, 0.8);
+            int quick = 0; bool playersFirst = false;
+            foreach (var q in pending) if (!q.Slow) { quick++; if (now - q.Born < 0.25f) playersFirst = true; }
+            double budget = Mathf.Max(1f, Plugin.GoreFrameMs.Value); if (quick <= 8) budget = Math.Min(budget, 0.8);
             for (int i = pending.Count - 1; i >= 0; i--)
             {
                 if (i >= pending.Count) continue;
@@ -320,7 +333,7 @@ namespace Atsuko.Gore
                     bool liveOk = Plugin.Cutting && d.Auth != 2 && Bot(d.P) && !d.Neck && d.Part != EBodyPart.Head;
                     bool bigNow = liveOk && Plugin.CutLivingBig.Value && (d.Energy > 1f ? Punch(d.Energy, d.Strength) : d.Strength / 0.92f) >= Plugin.CutAtOnce.Value;
                     bool cutOnlyNow = liveOk && !bigNow && Plugin.CutAlways && (now >= d.Born + CutOnlyWait || Time.frameCount >= d.Frame + 3 && now >= d.Born + 0.02f && GoreSync.OwnsBots());
-                    if (bigNow || cutOnlyNow)
+                    if ((bigNow || cutOnlyNow) && (!d.Slow || Atsuko.BloodFlow.BotShots.Turn(d.Born, playersFirst || did > 0)))
                     {
                         pending.RemoveAt(i);
                         if (liveLogs++ < 12) Plugin.Detail($"[Gore] {(bigNow ? "big round" : "cut mode hit")} on living {d.P.Profile?.Nickname} {d.Part}: cut at once");
@@ -337,6 +350,7 @@ namespace Atsuko.Gore
                     }
                     continue;
                 }
+                if (d.Slow && !Atsuko.BloodFlow.BotShots.Turn(d.Born, playersFirst || did > 0)) continue;
                 if (d.WasAlive && lateLogs < 12) { lateLogs++; Plugin.Detail($"[Gore] death known {(now - (d.Until - 2.5f)) * 1000f:0} ms after the hit"); }
                 pending.RemoveAt(i);
                 if (d.Auth == 2) { netWaits++; continue; }
@@ -517,6 +531,31 @@ namespace Atsuko.Gore
         internal static bool KeepApplied;
         internal static readonly Dictionary<int, (SkinnedMeshRenderer s, int a, int b, int c, float u, float v)> OnCloth = new Dictionary<int, (SkinnedMeshRenderer, int, int, int, float, float)>();
         internal static bool IsLiving(Player p) => Living(p);
+        internal static bool OldExits;
+        static readonly List<(float k, SkinnedMeshRenderer s, bool enter)> lineX = new List<(float, SkinnedMeshRenderer, bool)>();
+        static bool TrueExit(Player p, Vector3 at, Vector3 dir, float energy, out Vector3 exit)
+        {
+            exit = at; const float back = 0.14f; Vector3 o = at - dir * back;
+            Cutter.Crossings(p, o, dir, back + (energy >= 4500f ? 0.65f : 0.5f), lineX);
+            float best = -1f;
+            for (int i = 0; i < lineX.Count; i++)
+            {
+                if (lineX[i].enter || lineX[i].k < back + 0.03f) continue;
+                float k = lineX[i].k, gap = i + 1 < lineX.Count ? lineX[i + 1].k - k : float.MaxValue;
+                best = k;
+                if (gap > 0.05f && k - back >= 0.08f) break;
+            }
+            if (best < 0f) return false;
+            exit = o + dir * best; return true;
+        }
+        internal static int TestShots, TestOut, TestHoles;
+        static void ExitCheck(Pending d, GoreBody b, Vector3 at, Vector3 dir)
+        {
+            TestShots++; if (!TrueExit(d.P, at, dir, d.Energy, out var x)) { Plugin.Log.LogInfo($"[ExitTest] {d.Part}: no way out found"); return; }
+            TestOut++; float near = 9f, hr = 0f; foreach (var h in b.Holes) if (h.bone != null) { float q = Vector3.Distance(h.bone.TransformPoint(h.local), x) - h.r * 0.3f; if (q < near) { near = q; hr = h.r; } }
+            bool ok = near < 0.02f; if (ok) TestHoles++;
+            Plugin.Log.LogInfo($"[ExitTest] {d.Part} {d.Energy:0} J: leaves after {Vector3.Dot(x - at, dir) * 100f:0} cm, nearest hole {near * 100f:0.0} cm, radius {hr * 100f:0.0} cm{(ok ? "" : "  MISSING")}");
+        }
         static void SolidShot(Pending d, GoreBody b, bool limb, Vector3 at, Vector3 dir, Vector3 n, bool exits, Vector3 ep, Vector3 en)
         {
             if (Atsuko.BloodFlow.KillTest.Off("SOLID")) return;
@@ -534,10 +573,15 @@ namespace Atsuko.Gore
             if (limb && Limb.IsArm(d.Bone)) r = Mathf.Min(r, 0.012f);
             var hb = d.Bone; if (d.Neck) while (hb.parent != null && (hb.name.Contains("Neck") || hb.name.Contains("Head"))) hb = hb.parent;
             float cr = Plugin.HoleR(d.Strength) * wide * (pop ? 1.6f : 1f); if (limb && Plugin.LimbInsides.Value && Limb.IsArm(d.Bone)) cr = Mathf.Min(cr, 0.012f);
+            float odds = exits && !pop && Plugin.SolidThru != null ? Plugin.SolidThru.Value : 0f; bool clean = odds > 0f && new System.Random(d.Seed ^ 0x5bd1e995).NextDouble() < odds;
+            float wayR = cr < 0.03f ? r : cr; if (wayR > 0.015f) wayR = 0.015f + (wayR - 0.015f) * 0.35f;
+            SkinnedMeshRenderer inS = null; Vector3 inW = at;
+            void Pierce(SkinnedMeshRenderer s, Vector3 w) { if (clean && inS != null) VoxBody.Through(d.P, inS, inW, s, w, wayR * Plugin.SolidThruSize.Value); inS = null; }
             void Both(SkinnedMeshRenderer s, Vector3 w, Vector3 into, Vector3 axis, bool exit)
             {
                 float mul = exit && exits ? Plugin.ExitMul(d.Strength) : 1f;
                 double h0 = sw.Elapsed.TotalMilliseconds;
+                if (clean) BodyCopy.MarkThrough(((Component)d.P).transform, hb, w, cr * mul);
                 try { if (!Cutter.HoleNear(b, w, 0.3f)) { Ensured++; long ph = Prof.Now; Cutter.PlainHole(d.P, b, w, axis, hb, cr * mul, limb && Plugin.LimbInsides.Value); Prof.Add("PlainHole", ph); } }
                 catch (Exception e) { Plugin.Log.LogError("[Gore] hole for every bullet: " + e.Message); }
                 double h1 = sw.Elapsed.TotalMilliseconds; tHole += h1 - h0;
@@ -548,16 +592,16 @@ namespace Atsuko.Gore
             bool stump = b.Halved && b.HalfRoot != null && VoxBody.Stump(d.P, d.Bone.IsChildOf(b.HalfRoot), o, dir, end, exits, r, energy, Plugin.ExitMul(d.Strength), ref n0);
             foreach (var (k, s, enter) in crossed)
             {
-                if (enter) { if (lastIn >= 0f && k - lastIn < 0.03f) continue; lastIn = k; Both(s, o + dir * k, dir, n, false); }
+                if (enter) { if (lastIn >= 0f && k - lastIn < 0.03f) continue; lastIn = k; Both(s, o + dir * k, dir, n, false); if (inS == null) { inS = s; inW = o + dir * k; } }
                 else
                 {
                     bool more = false; foreach (var q in crossed) if (!q.enter && q.k > k + 1e-4f && q.k - k < 0.03f) { more = true; break; }
-                    if (more || !exits && k > 0.24f) continue; lastOut = k; Both(s, o + dir * k, -dir, dir, true);
+                    if (more || !exits && k > 0.24f) continue; lastOut = k; Both(s, o + dir * k, -dir, dir, true); Pierce(s, o + dir * k);
                 }
                 if (n0 >= 8) break;
             }
-            if (lastIn < 0f && !stump && Cutter.EntrySide(d.P, at, dir, out var a1)) Both(Cutter.EntryOn, a1, dir, n, false);
-            if (exits && lastOut < 0f && Cutter.EntrySide(d.P, ep, -dir, out var a2)) Both(Cutter.EntryOn, a2, -dir, dir, true);
+            if (lastIn < 0f && !stump && Cutter.EntrySide(d.P, at, dir, out var a1)) { var on = Cutter.EntryOn; Both(on, a1, dir, n, false); if (inS == null) { inS = on; inW = a1; } }
+            if (exits && lastOut < 0f && Cutter.EntrySide(d.P, ep, -dir, out var a2)) { var on = Cutter.EntryOn; Both(on, a2, -dir, dir, true); Pierce(on, a2); }
             if (n0 == 0) EnsureHoles(d, b, limb, at, n, exits, ep, en);
             if (pop)
             {
@@ -628,7 +672,8 @@ namespace Atsuko.Gore
                 float thru = Vector3.Dot(far - at, dir);
                 if (thru > 0.03f && thru < 0.22f) { ep = far; en = dir; exits = true; }
             }
-            if (exits && (d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach) && !d.Neck && Cutter.FarSide(d.P, at, dir, Plugin.ShotHole.Value, out var tfar))
+            bool byLine = VoxBody.On && Voxels.OwnHoles && !OldExits && !d.Neck && (d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach), lineOk = false;
+            if (exits && !byLine && (d.Part == EBodyPart.Chest || d.Part == EBodyPart.Stomach) && !d.Neck && Cutter.FarSide(d.P, at, dir, Plugin.ShotHole.Value, out var tfar))
             {
                 float colThru = Vector3.Dot(ep - at, dir), thru = Vector3.Dot(tfar - at, dir);
                 if (thru > colThru - 0.06f && thru < colThru + 0.12f) { ep = tfar; en = dir; exitOnCloth++; }
@@ -642,6 +687,8 @@ namespace Atsuko.Gore
                 if (KeepApplied && Applied.Count > 0) { Applied[Applied.Count - 1] = (d.Bone, d.Bone.InverseTransformPoint(at), d.Part); OnCloth[Applied.Count - 1] = (Cutter.EntryOn, Cutter.EntryA, Cutter.EntryB, Cutter.EntryC, Cutter.EntryU, Cutter.EntryV); }
                 Vector3 lean = n - dir; if (lean.sqrMagnitude > 0.01f) n = lean.normalized;
             }
+            if (byLine && TrueExit(d.P, at, dir, d.Energy, out var tx)) { ep = tx; en = dir; exits = lineOk = true; exitOnCloth++; }
+            if (byLine && !lineOk && exits) { if (Cutter.EntrySide(d.P, ep, -dir, out var bx) && Vector3.Dot(bx - at, dir) > 0.03f) { ep = bx; en = dir; } exitOnCollider++; }
             bool full = b.Holes.Count >= Plugin.MaxHoles.Value && !Voxels.On;
             bool ptc = Plugin.PaintFirst;
             float punchNow = d.Energy > 1f ? Punch(d.Energy, d.Strength) : d.Strength / 0.92f;
@@ -753,7 +800,7 @@ namespace Atsuko.Gore
 
             if (!Plugin.Cutting) return;
             if (Plugin.HeadBurstByRound.Value && d.Energy > 1f) d.Strength = 0.92f * Punch(d.Energy, d.Strength);
-            if (VoxBody.On && Voxels.OwnHoles && !ptc) { SolidShot(d, b, limb, at, dir, n, exits, ep, en); made++; return; }
+            if (VoxBody.On && Voxels.OwnHoles && !ptc) { SolidShot(d, b, limb, at, dir, n, exits, ep, en); if (Atsuko.BloodFlow.KillTest.ExitTest && !limb) ExitCheck(d, b, at, dir); made++; return; }
             bool exitCut = exits && Plugin.ExitHoles.Value && d.Part != EBodyPart.Head && !d.Neck;
             try
             {

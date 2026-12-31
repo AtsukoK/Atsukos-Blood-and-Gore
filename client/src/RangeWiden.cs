@@ -15,6 +15,7 @@ namespace Atsuko.BloodFlow
         static readonly string[] want = { "size", "width", "thick", "length", "long", "amount", "how many", "speed", "reach", "strength", "spread", "(m)", "(x)", " x ",
             "radius", "far", "big", "more", "scale", "stretch", "pieces", "drops", "mist", "flow", "pool", "run", "drip", "spray", "splat", "streak", "blood", "push", "fling", "force" };
         static bool done;
+        internal static readonly Dictionary<ConfigEntryBase, float> Old = new Dictionary<ConfigEntryBase, float>();
 
         internal static void Apply()
         {
@@ -34,7 +35,7 @@ namespace Atsuko.BloodFlow
                 string key = kv.Key.Key.ToLowerInvariant();
                 if (skip.Any(key.Contains) || !want.Any(key.Contains)) continue;
                 if (r.MinValue < 0f || r.MaxValue <= 0f) continue;
-                try { accField.SetValue(e.Description, new AcceptableValueRange<float>(r.MinValue, r.MaxValue * k)); widened[e] = r.MaxValue; }
+                try { accField.SetValue(e.Description, new AcceptableValueRange<float>(r.MinValue, r.MaxValue * k)); widened[e] = r.MaxValue; Old[e] = r.MaxValue; }
                 catch { }
             }
             int back = 0;

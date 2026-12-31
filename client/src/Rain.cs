@@ -47,6 +47,7 @@ namespace Atsuko.BloodFlow
             Sweep(World.Streaks, perSec, ref rays);
             Sweep(World.Stamped, perSec, ref rays);
             Sweep(World.Drags, perSec, ref rays);
+            Sweep(World.Rills, perSec, ref rays);
             try { BodyPaint.Wash(perSec / (1f - Gone), Plugin.RainBodyFloor.Value, Open); } catch (Exception e) { Plugin.Log.LogWarning("[BloodFlow] rain on bodies: " + e.Message); }
         }
 
@@ -84,6 +85,7 @@ namespace Atsuko.BloodFlow
                 st.Last[s] = t;
                 st.F[s] -= dt * perSec;
                 if (st.F[s] <= Gone) { World.Free(k, s, id); st.Own[s] = 0; Washed++; continue; }
+                if (k == World.Rills) { if (st.F[s] < 0.55f) { World.Free(k, s, id); st.Own[s] = 0; Washed++; } continue; }
                 if (st.Applied[s] - st.F[s] >= Step)
                 {
                     if (World.Wash(k, s, st.F[s] / st.Applied[s])) { st.Applied[s] = st.F[s]; Shrunk++; }

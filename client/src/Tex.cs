@@ -6,7 +6,7 @@ namespace Atsuko.BloodFlow
     internal static class Tex
     {
         internal static Texture2D Stain, Pool, Drop, Run, Spatter, Blob, Needle;
-        internal static Texture2D Entry, Exit, Dot, Soak;
+        internal static Texture2D Entry, Exit, Dot, Soak; internal static readonly Texture2D[] SkinDrops = new Texture2D[3];
         internal static Texture2D FlatNormal;
         internal const int StainRows = 2, PoolRows = 2, DropRows = 1, RunRows = 4, SpatterRows = 2, NeedleRows = 5, BlobRows = 4;
         internal static bool WorldUsable, BodyUsable;
@@ -79,6 +79,29 @@ namespace Atsuko.BloodFlow
                 var sp = Splat(u, v, s, 0.40f, 0.35f, 0);
                 return new Vector2(0.7f * sp.x, sp.y * 0.85f);
             });
+            for (int i = 0; i < SkinDrops.Length; i++) SkinDrops[i] = Make(256, 256, c, 720 + i * 40, SkinShape(720 + i * 40));
+        }
+
+        static Func<float, float, int, Vector2> SkinShape(int seed)
+        {
+            const int count = 46; var d = new (float x, float y, float cos, float sin, float r, float len, float sh)[count];
+            for (int i = 0; i < count; i++)
+            {
+                float a = H(i, 1, seed) * Mathf.PI * 2f, far = 0.03f + 0.40f * Mathf.Pow(H(i, 2, seed), 0.75f), big = H(i, 3, seed);
+                float r = Mathf.Lerp(0.006f, 0.042f, big * big * big * big) * Mathf.Lerp(1.15f, 0.7f, far / 0.43f), turn = a + (H(i, 4, seed) - 0.5f) * 0.7f;
+                d[i] = (0.5f + Mathf.Cos(a) * far, 0.5f + Mathf.Sin(a) * far, Mathf.Cos(turn), Mathf.Sin(turn), r, 1f + 3.5f * H(i, 5, seed) * H(i, 6, seed), 0.95f + 0.35f * H(i, 7, seed));
+            }
+            return (u, v, s) =>
+            {
+                float best = 0f, shade = 0.8f, wob = 1f + 0.35f * (N(u * 38f, v * 38f, s) - 0.5f);
+                foreach (var q in d)
+                {
+                    float x = u - q.x, y = v - q.y; if (x * x + y * y > 0.012f) continue;
+                    float l = (x * q.cos + y * q.sin) / q.len, w = -x * q.sin + y * q.cos;
+                    float a = Mathf.Clamp01((q.r * wob - Mathf.Sqrt(l * l + w * w)) / 0.005f + 0.5f); if (a > best) { best = a; shade = q.sh; }
+                }
+                return new Vector2(shade, best);
+            };
         }
 
         static Color Vivid(Color c)

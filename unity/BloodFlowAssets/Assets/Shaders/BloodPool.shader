@@ -36,6 +36,7 @@ Shader "Atsuko/BloodFlow/Pool"
             #pragma target 4.0
             #include "BloodCommon.cginc"
 
+            static float gRef;
             float armDist(float2 p, float ang, float len, float shown, float w, float seed)
             {
                 if (len <= 0 || shown <= 0) return 1e3;
@@ -59,7 +60,7 @@ Shader "Atsuko/BloodFlow/Pool"
 
             float poolDist(float2 p, float r, float maxR, float aspect, float4 arms01, float4 arms23, float armG, float w, float seed)
             {
-                float fs = 3.0 / max(maxR, 0.05);
+                float fs = 3.0 / max(gRef > 0 ? gRef : maxR, 0.05);
                 float2 wp = p + (float2(vnoise2(p * fs + seed * 1.7), vnoise2(p * fs + seed * 2.9 + 5.3)) - 0.5) * r * 0.28
                               + (float2(vnoise2(p * fs * 3.1 + seed), vnoise2(p * fs * 3.1 + seed + 9.1)) - 0.5) * r * 0.07;
                 float2 cs = wp / max(length(wp), 1e-4);
@@ -114,6 +115,7 @@ Shader "Atsuko/BloodFlow/Pool"
                 if (_BloodFlowDebug > 0.5 && _BloodFlowDebug < 1.5) { fo d; d.g0 = half4(1, 0, 1, 1); d.g1 = 0; d.g2 = half4(0.5, 0.5, 0.5, 0); d.g3 = 1; return d; }
                 Surf sf = surfacePos(i);
                 float start = i.data.x, tau = max(i.data.y, 0.1), seed = i.data.z, maxR = i.data.w;
+                gRef = i.d5.w;
                 float stopAt = i.d5.x, aspect = i.d5.y, armSpeed = max(i.d5.z, 0.05);
                 float now = min(_BloodFlowTime, stopAt);
                 float t = max(0, now - start);
@@ -132,7 +134,11 @@ Shader "Atsuko/BloodFlow/Pool"
                 nearest = min(nearest, armFar(p, i.d4.zw, armG) - 2.3 * w - slop);
                 float dist = nearest;
                 [branch] if (nearest < 0.002) dist = poolDist(p, r, maxR, aspect, i.d3, i.d4, armG, w, seed);
-                float dSat = g > 0.35 ? satDist(p, maxR, seed) : 1e3;
+                {
+                    float room = i.size.y * (0.62 + 0.36 * (vnoise2(p * 11 + seed) * 0.65 + vnoise2(p * 37 + seed * 1.7) * 0.35)) - abs(sf.l.y);
+                    dist = max(dist, room > 0 ? -room * 25 : -room * 2.5);
+                }
+                float dSat = g > 0.35 && gRef <= 0 ? satDist(p, maxR, seed) : 1e3;
                 float aa = max(fwidth(dist), 3e-4);
                 float aaS = clamp(1.2 * max(length(ddx(p)), length(ddy(p))), 3e-4, 0.02);
                 float age = max(0, _BloodFlowTime - start - tau * 2);
@@ -141,7 +147,7 @@ Shader "Atsuko/BloodFlow/Pool"
                 float dt = age / BFDryTime(_DryTime);
                 float dry = saturate((dt - 0.55 * u) / 0.3);
                 bfAge01 = dry; dry *= 1 - _BloodFlowNoDry;
-                float cov = max(nearest < 0.002 ? saturate(0.5 - dist / aa) : 0, saturate(0.5 - dSat / aaS)) * saturate(0.8 + 0.2 * thickS + 0.2 * dry);
+                float cov = max(nearest < 0.002 ? saturate(0.5 - dist / aa) : 0, saturate(0.5 - dSat / aaS) * step(abs(sf.l.y), i.size.y * 0.8)) * saturate(0.8 + 0.2 * thickS + 0.2 * dry);
                 clip(cov - 0.002);
                 bfNormal(sf, i);
                 cov *= sf.facing;

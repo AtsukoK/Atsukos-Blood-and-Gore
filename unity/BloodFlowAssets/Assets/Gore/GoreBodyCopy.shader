@@ -160,7 +160,7 @@ Shader "Atsuko/Gore/BodyCopy SMap_Decal"
             }
             if (d >= r * 1.31) continue;
             bool plain = _HoleA[i].w < 0.03 && _RHoleD[i].w < 1.5;
-            if (back && _RHoleD[i].w < 1.5 && _HoleA[i].w < 0.05) continue;
+            if (back && _RHoleD[i].w < 1.5 && _HoleA[i].w < 0.05 && frac(_RHoleD[i].w) < 0.12) continue;
             float ks = (_BGOld > 0.5 && plain) ? _BGCutScale : 1;
             if (wall && hasRest && _RHoleA[i].w > 0 && d / r < whBest) { whBest = d / r; wh = i; }
             bool opens = _RHoleD[i].w > 1.5 || _HoleA[i].w >= 0.05;

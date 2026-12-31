@@ -37,12 +37,23 @@ namespace Atsuko.BloodFlow
         public static string Il2Name(object o) { try { return o is Il2CppObjectBase b ? b.Cast<Il2CppSystem.Object>().GetIl2CppType().Name : null; } catch { return null; } }
         public static T[] Arr<T>(this Il2CppStructArray<T> a) where T : unmanaged { if (a == null) return null; var r = new T[a.Length]; for (int i = 0; i < r.Length; i++) r[i] = a[i]; return r; }
         public static T[] Arr<T>(this Il2CppReferenceArray<T> a) where T : Il2CppObjectBase { if (a == null) return null; var r = new T[a.Length]; for (int i = 0; i < r.Length; i++) r[i] = a[i]; return r; }
-        [ThreadStatic] static bool attached;
+        [ThreadStatic] static bool attached; [ThreadStatic] static IntPtr mine;
         public static void Attach()
         {
             if (attached) return;
             attached = true;
-            try { Il2CppInterop.Runtime.IL2CPP.il2cpp_thread_attach(Il2CppInterop.Runtime.IL2CPP.il2cpp_domain_get()); } catch { }
+            try
+            {
+                if (Il2CppInterop.Runtime.IL2CPP.il2cpp_thread_current() != IntPtr.Zero) return;
+                mine = Il2CppInterop.Runtime.IL2CPP.il2cpp_thread_attach(Il2CppInterop.Runtime.IL2CPP.il2cpp_domain_get());
+            }
+            catch { }
+        }
+        public static void Detach()
+        {
+            if (mine == IntPtr.Zero) return;
+            var t = mine; mine = IntPtr.Zero; attached = false;
+            try { Il2CppInterop.Runtime.IL2CPP.il2cpp_thread_detach(t); } catch { }
         }
         public static float MassOf(EFT.Ballistics.Shot s)
         {

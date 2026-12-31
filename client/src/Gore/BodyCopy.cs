@@ -17,6 +17,7 @@ namespace Atsuko.Gore
             public Transform Bone2; public Vector3 A2, B2, U2; public float W;
             public float SF, Born, RS; public Vector3 RA, RB, RU, RD; public int RestTry;
             public float VoxR;
+            public bool Thru;
             public bool Exit;
             public bool Open;
             bool Two => W > 0f && Bone2 != null;
@@ -81,7 +82,7 @@ namespace Atsuko.Gore
         static bool Wanted => Plugin.BodyShader != null && (Plugin.BodyCopyTest != null && Plugin.BodyCopyTest.Value || Plugin.ShaderHoles != null && Plugin.ShaderHoles.Value || forcedAny);
         static readonly int _BGSkinMesh = Shader.PropertyToID("_BGSkinMesh"), _BGSolid = Shader.PropertyToID("_BGSolid");
         static readonly Dictionary<Renderer, bool> skinMesh = new Dictionary<Renderer, bool>(Atsuko.BloodFlow.Spt5.PtrEq<Renderer>.I);
-        static bool SkinMesh(Renderer r)
+        internal static bool SkinMesh(Renderer r)
         {
             if (r == null) return false;
             if (skinMesh.TryGetValue(r, out var v)) return v;
@@ -307,8 +308,28 @@ namespace Atsuko.Gore
             var m = r.As<SkinnedMeshRenderer>() is SkinnedMeshRenderer q ? q.sharedMesh : null;
             return $"holes {st.Holes.Count} (rest {rest}, failed {failed}, waiting {wait}, in the grid {vox}, {(nn > 0 ? off / nn * 100f : -1f):0.0} cm off), mode {st.Mode}, rest ok {st.RestOk}, sent {st.LastHoles}, own {(st.Own != null ? st.Own.Length : -1)}, inside {st.Inside}, mesh {(m != null ? m.name + " " + m.vertexCount : "-")}";
         }
+        internal static string HoleSay(Transform root)
+        {
+            var o = new System.Text.StringBuilder(); foreach (var kv in states) if (kv.Key != null && kv.Value.Holes.Count > 0 && kv.Key.transform.IsChildOf(root)) { o.Append($"\n   {kv.Key.name} inside {kv.Value.Inside}:"); foreach (var h in kv.Value.Holes) o.Append($" [r {h.R * 100f:0.0} x{h.Stretch:0.0}{(h.Thru ? " through" : "")}{(h.Open ? " open" : "")} rest {h.RestTry} sf {h.SF:0.00} deep {(h.PB - h.PA).magnitude * 100f:0}]"); } return o.ToString();
+        }
         internal static int HolesOf(Renderer r) => r != null && states.TryGetValue(r, out var st) ? st.Holes.Count : 0;
 
+        static readonly List<(Transform root, Transform bone, Vector3 at, float r, float until)> through = new List<(Transform, Transform, Vector3, float, float)>();
+        internal static void MarkThrough(Transform root, Transform bone, Vector3 w, float r)
+        {
+            if (root == null || bone == null) return; float now = Time.time; for (int i = through.Count - 1; i >= 0; i--) if (through[i].until < now || through[i].root == null) through.RemoveAt(i);
+            r = Mathf.Max(r * 0.6f, 0.012f); through.Add((root, bone, bone.InverseTransformPoint(w), r, now + 4f));
+            foreach (var kv in states)
+            {
+                if (kv.Key == null || kv.Value.Holes.Count == 0 || !kv.Key.transform.IsChildOf(root)) continue; var l = kv.Value.Holes;
+                for (int i = 0; i < l.Count; i++) { var h = l[i]; if (h.Thru || h.Bone == null || (Vector3.Lerp(h.PA, h.PB, h.SF) - w).sqrMagnitude > r * r) continue; h.Thru = true; l[i] = h; dataVer++; }
+            }
+        }
+        static bool IsThrough(SkinnedMeshRenderer s, Vector3 w)
+        {
+            if (through.Count == 0 || s == null) return false; float now = Time.time;
+            foreach (var m in through) if (m.until >= now && m.root != null && m.bone != null && s.transform.IsChildOf(m.root) && (m.bone.TransformPoint(m.at) - w).sqrMagnitude < m.r * m.r) return true; return false;
+        }
         internal static bool MakingExit;
         internal static bool LastMade;
         internal static string NearRest(SkinnedMeshRenderer s, Vector3 rp, out float off)
@@ -384,6 +405,7 @@ namespace Atsuko.Gore
             var nh = Hole.At(bone, bone2, w2, a, b, side.normalized);
             nh.R = R; nh.Stretch = stretch; nh.Seed = shape.Seed;
             nh.SF = SFOf(a, b, at + shift); nh.Born = Time.time;
+            nh.Thru = IsThrough(s, at + shift);
             nh.Exit = MakingExit;
             nh.Open = opening;
             var stn = StateOf(s);
@@ -877,7 +899,7 @@ namespace Atsuko.Gore
                 {
                     if (h.Bone == null || st.Holes.Count >= MaxHoles) continue;
                     st.Holes.Add(new Hole { Bone = t, A = t.InverseTransformPoint(h.PA), B = t.InverseTransformPoint(h.PB),
-                                            U = t.InverseTransformDirection(h.DU), R = h.R, Stretch = h.Stretch, Seed = h.Seed, SF = h.SF, Born = h.Born, RestTry = -1, Exit = h.Exit, Open = h.Open });
+                                            U = t.InverseTransformDirection(h.DU), R = h.R, Stretch = h.Stretch, Seed = h.Seed, SF = h.SF, Born = h.Born, RestTry = -1, Thru = h.Thru, Exit = h.Exit, Open = h.Open });
                 }
         }
 
@@ -1107,8 +1129,8 @@ namespace Atsuko.Gore
                         }
                         if (!arr) continue;
                         float born = h.Born > 0f ? h.Born : Time.time - 60f;
-                        if (h.RestTry > 0) { RA[n] = new Vector4(h.RA.x, h.RA.y, h.RA.z, h.RS); RB[n] = new Vector4(h.RB.x, h.RB.y, h.RB.z, born); RU[n] = new Vector4(h.RU.x, h.RU.y, h.RU.z, h.SF); RD[n] = new Vector4(h.RD.x, h.RD.y, h.RD.z, (h.Exit ? 1f : 0f) + (h.Open ? 2f : 0f)); }
-                        else { RA[n] = Vector4.zero; RB[n] = new Vector4(0f, 0f, 0f, born); RU[n] = new Vector4(0f, 0f, 0f, h.SF); RD[n] = new Vector4(0f, -1f, 0f, (h.Exit ? 1f : 0f) + (h.Open ? 2f : 0f)); }
+                        if (h.RestTry > 0) { RA[n] = new Vector4(h.RA.x, h.RA.y, h.RA.z, h.RS); RB[n] = new Vector4(h.RB.x, h.RB.y, h.RB.z, born); RU[n] = new Vector4(h.RU.x, h.RU.y, h.RU.z, h.SF); RD[n] = new Vector4(h.RD.x, h.RD.y, h.RD.z, (h.Thru ? 0.25f : 0f) + (h.Exit ? 1f : 0f) + (h.Open ? 2f : 0f)); }
+                        else { RA[n] = Vector4.zero; RB[n] = new Vector4(0f, 0f, 0f, born); RU[n] = new Vector4(0f, 0f, 0f, h.SF); RD[n] = new Vector4(0f, -1f, 0f, (h.Thru ? 0.25f : 0f) + (h.Exit ? 1f : 0f) + (h.Open ? 2f : 0f)); }
                     }
                     n++;
                 }

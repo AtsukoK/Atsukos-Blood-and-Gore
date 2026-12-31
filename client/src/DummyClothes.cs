@@ -90,7 +90,11 @@ namespace Atsuko.BloodFlow
             return list.FirstOrDefault(c => c.Id == id);
         }
 
-        static void StepClothes(bool top, int by)
+        internal static string ClothesSay(bool top)
+        {
+            var c = Worn(top); if (c == null) return Can ? "the scav's own" : "no dummy"; return NameOf(c);
+        }
+        internal static void StepClothes(bool top, int by)
         {
             Lists();
             var list = top ? tops : legs;
