@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><AssemblyName>Atsuko.BloodAndGore</AssemblyName><Version>5.11.4</Version>
+  <PropertyGroup><AssemblyName>Atsuko.BloodAndGore</AssemblyName><Version>5.11.5</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks><UseSpt>true</UseSpt><NoWarn>$(NoWarn);CS0618;CS0649;CS0169;CS0414;CS0162</NoWarn></PropertyGroup>
   <Import Project="$(MSBuildThisFileDirectory)../../kit/Spt5Client.props" />
   <ItemGroup>
