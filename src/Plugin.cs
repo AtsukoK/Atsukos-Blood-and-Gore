@@ -11,7 +11,7 @@ using UnityEngine;
 
 namespace Atsuko.BloodFlow
 {
-    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "1.4.7")]
+    [BepInPlugin("atsuko.bloodandgore", "AtsukoK-BloodAndGore", "5.11.5")]
     public class Plugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;

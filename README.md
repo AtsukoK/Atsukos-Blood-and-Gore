@@ -8,10 +8,10 @@ Client mod for SPT Tarkov, made with VR (SPT-VR) in mind, works flat too. Blood 
 
 | Your SPT version | Download | Source code |
 |---|---|---|
-| **SPT 4.1.x** | [Blood & Gore 1.4.7](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases/tag/v1.4.7) | branch [`spt-4.1`](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/tree/spt-4.1) |
-| **SPT 5.0.x** | [Blood & Gore 5.11.4](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases/tag/v5.11.4) | branch [`spt-5`](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/tree/spt-5) |
+| **SPT 4.1.x** | [Blood & Gore 5.11.5 for SPT 4.1](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases/download/v5.11.5/Atsukos-Blood-and-Gore-5.11.5-for-SPT-4.1.zip) | branch [`spt-4.1`](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/tree/spt-4.1) |
+| **SPT 5.0.x** | [Blood & Gore 5.11.5 for SPT 5.0](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/releases/download/v5.11.5/Atsukos-Blood-and-Gore-5.11.5-for-SPT-5.0.zip) | branch [`spt-5`](https://github.com/AtsukoK/Atsukos-Blood-and-Gore/tree/spt-5) |
 
-The two are **not interchangeable**: the wrong one will not load. Versions that start with **1** are for SPT 4.1, versions that start with **5** are for SPT 5.
+The two are **not interchangeable**: the wrong one will not load. Since 5.11.5 both have the same version number, so look at the SPT version in the file name. Older versions: those that start with **1** are for SPT 4.1, those that start with **5** are for SPT 5.
 
 ## Install
 
